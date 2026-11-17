@@ -63,7 +63,7 @@ Settled. Reopen one by changing this section, not by drifting.
 | Workspaces | In the data model from the start. A workspace owns repos, context and conversations; a key acts in one. |
 | Tickets | Linear stays the tracker. nit keeps only what Linear can't know (which worker has a ticket, its PR). |
 | Planning documents | Specs, roadmaps and design notes live in Linear, not in nit and not in version control. A ticket's linked documents travel with it into the agent's context. |
-| Shared context | nit holds what agents are *given* — skills and conventions — because that needs exact versions. It is not a general document store. |
+| Shared context | Narrowed (2026-11-17): a small set of **harness skills** — prefilled instructions for working inside nit's harness, which you can edit. Not a general skills library and not a document store. See "Skills, narrowed". |
 | Repos | Named on the server, under a workspace. Not identified by remote URL. |
 | Spawning | `spawn` means "on the server". |
 | Local worktrees | Stay a first-class, serverless part of the CLI. |
@@ -134,7 +134,7 @@ and they want different homes:
 
 | | Context given to agents | Planning documents |
 |---|---|---|
-| Examples | Skills, conventions | Specs, roadmaps, design notes |
+| Examples | The harness skills (see "Skills, narrowed") | Specs, roadmaps, design notes |
 | Read by | Every agent, automatically, at spawn | You and an agent, working on it; tickets point at it |
 | Needs | Exact versions, so a correction can be traced to the text that caused it | A good editor, and links to and from tickets |
 | Home | nit | Linear |
@@ -161,15 +161,46 @@ versions can be read through the API.
 This ties nit to Linear more closely: with another tracker there would be
 no planning documents.
 
+### Skills, narrowed
+
+Decided 2026-11-17: shipping a general skills store in Phase 1 was hasty.
+There is no use for a free-form library of skills yet.
+
+What is wanted instead is what `jig init` does today, made editable:
+
+- **A prefilled set of harness skills.** The instructions an agent needs
+  to work inside nit's harness — how to check its work, open a draft PR,
+  find and update its ticket, respond to review. jig seeds four
+  (`check`, `draft`, `issues`, `review`) plus `AGENTS.md`; that set is
+  the starting point.
+- **They ship with nit and are there from the start**: a new workspace
+  has them without anyone writing anything.
+- **You can edit them**, per workspace, and get back to the shipped
+  version.
+- **They are installed into a worktree at spawn** (Phase 2).
+
+What this means for what Phase 1 built:
+
+- The store, its versioning, the procedures, `nit docs` and the web
+  editor stay as they are. They become the place the harness skills are
+  kept and edited, and versions still matter: Phase 7 traces a correction
+  back to the text an agent was given.
+- No code changes yet. When Phase 2 needs skills, the work is: ship the
+  defaults, seed them into a workspace, add "reset to the shipped
+  version", and decide whether free-form paths and tags stay or the store
+  is closed down to the known set.
+- Until then, nothing depends on the store, and nothing more should be
+  built on it.
+
 ### Phase 1 — Shared context (done)
 
 Documents, their procedures, the CLI and the web editor are built; see
 "Built" above. Left over, for the phases that need them:
 
-- **What makes a document a *skill*.** Today a tag or a path is only a
-  convention. Phase 2 needs a rule for which documents go into a
-  worktree, and where. With planning documents in Linear, everything in
-  nit's store is a candidate, which makes the rule simpler.
+- **Shipping and seeding the harness skills** (see "Skills, narrowed"):
+  the defaults, seeding a workspace, resetting one to its shipped
+  version. That also answers which documents go into a worktree: the
+  harness skills, all of them.
 - **Editing niceties**: a warning before leaving with unsaved changes, a
   diff between versions, renaming a document, a folder tree instead of a
   flat list.
@@ -185,8 +216,8 @@ editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
 - Repos registered on the server, by name, under a workspace.
 - A worker: a worktree, an environment, an agent in a multiplexer
   session. The server's own core for this (not jig's).
-- Shared context placed into the worktree at spawn, with the versions
-  recorded against the worker.
+- The harness skills installed into the worktree at spawn, with the
+  versions recorded against the worker.
 - `nit spawn` from the CLI; worker state in the database, not event logs.
 - Agent hooks report to the server through a small CLI command.
 - A minimal multiplexer contract: start a session, type into it, tell if
@@ -314,6 +345,8 @@ propose, a person decides".
 - **Stacks: one session or several?** Does the coordinator write all the
   layers itself by default, spawning children only when the work is
   parallel?
+- **The harness skill set**: exactly which skills ship, and whether the
+  store stays free-form or is closed to that set.
 - **Linear overlap**: Linear now has its own agent, shareable agent
   skills, and diffs for pull requests. How much of the review loop
   (Phase 4) and of skills should lean on those rather than be built here
