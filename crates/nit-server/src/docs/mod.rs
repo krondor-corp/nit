@@ -52,7 +52,7 @@ pub struct Summary {
 }
 
 /// One change to a document.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Version {
     pub version: i64,
     /// The author's email, if the account still exists.
@@ -422,27 +422,16 @@ pub async fn history(
     let row = find(&mut *db.acquire().await?, workspace_id, path)
         .await?
         .ok_or_else(|| DocError::NotFound(path.to_string()))?;
-    let rows: Vec<(i64, Option<String>, String, bool, i64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT v.version, u.email, v.via, v.deleted, length(CAST(v.content AS BLOB)), v.created_at \
+    let versions = sqlx::query_as(
+        "SELECT v.version, u.email AS author, v.via, v.deleted, \
+         length(CAST(v.content AS BLOB)) AS size, v.created_at \
          FROM document_versions v LEFT JOIN users u ON u.id = v.author_id \
          WHERE v.document_id = ? ORDER BY v.version DESC",
     )
     .bind(row.id)
     .fetch_all(&**db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(version, author, via, deleted, size, created_at)| Version {
-                version,
-                author,
-                via,
-                deleted,
-                size,
-                created_at,
-            },
-        )
-        .collect())
+    Ok(versions)
 }
 
 fn check_expected(path: &DocPath, expected: Option<i64>, actual: i64) -> Result<(), DocError> {
