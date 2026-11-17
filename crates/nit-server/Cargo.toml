@@ -1,0 +1,53 @@
+[package]
+name = "nit-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The nit server: accounts, workspaces, and the procedure surface (/rpc + /mcp)"
+
+[[bin]]
+name = "nit-server"
+path = "src/main.rs"
+
+[features]
+# Trust-mode login for local dev (`NIT_AUTH=dev-trust`): any typed email
+# signs in as an admin. Without this feature the `/auth/dev/*` routes and
+# the provider do not exist in the binary at all, so a release build cannot
+# be configured into it.
+dev-login = []
+
+[dependencies]
+nit-api = { workspace = true }
+
+tokio = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+tower-http = { workspace = true }
+askama = { version = "0.12", features = ["with-axum"] }
+askama_axum = "0.4"
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+
+sqlx = { workspace = true }
+reqwest = { workspace = true }
+
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+rand = { workspace = true }
+sha2 = { workspace = true }
+base64 = { workspace = true }
+jsonwebtoken = { workspace = true }
+urlencoding = { workspace = true }
+url = "2.5"
+
+[dev-dependencies]
+tower = { workspace = true }
+tempfile = { workspace = true }
+http-body-util = "0.1"
+urlencoding = { workspace = true }

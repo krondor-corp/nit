@@ -1,0 +1,19 @@
+//! nit-core — the local half of nit: git worktrees on this machine.
+//!
+//! Nothing here talks to a server, and nothing here is async. `nit worktree`
+//! works offline, in any git repository, with no login.
+//!
+//! * [`git`]: running `git` and reading what it says.
+//! * [`repo`]: finding the repository a directory belongs to.
+//! * [`config`]: the repo's optional `nit.toml`.
+//! * [`worktree`]: creating, listing and removing worktrees under `.nit/`.
+
+pub mod config;
+pub mod git;
+pub mod repo;
+pub mod worktree;
+
+pub use config::RepoConfig;
+pub use git::GitError;
+pub use repo::Repo;
+pub use worktree::{CreateOptions, Created, Source, Worktree, WorktreeError};

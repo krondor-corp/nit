@@ -1,0 +1,52 @@
+//! A repo's optional `nit.toml`.
+//!
+//! ```toml
+//! [worktree]
+//! base = "origin/main"        # what new branches fork from
+//! copy = [".env"]             # untracked files to copy into a new worktree
+//! on_create = "npm install"   # run in a new worktree, after the copy
+//! ```
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use serde::Deserialize;
+
+use crate::worktree::WorktreeError;
+
+pub const CONFIG_FILE: &str = "nit.toml";
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct RepoConfig {
+    pub worktree: WorktreeConfig,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct WorktreeConfig {
+    /// What a new branch forks from. Unset: the remote's default branch,
+    /// else `HEAD`.
+    pub base: Option<String>,
+    /// Paths (relative to the repo root) copied into a new worktree: the
+    /// untracked files a checkout needs, like `.env`.
+    pub copy: Vec<String>,
+    /// A shell command run in a new worktree once it exists.
+    pub on_create: Option<String>,
+}
+
+impl RepoConfig {
+    /// `<root>/nit.toml`, or the defaults when there isn't one.
+    pub fn load(root: &Path) -> Result<Self, WorktreeError> {
+        let path = root.join(CONFIG_FILE);
+        match fs::read_to_string(&path) {
+            Ok(text) => toml::from_str(&text).map_err(|e| WorktreeError::Config {
+                path,
+                msg: e.to_string(),
+            }),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(source) => Err(WorktreeError::Io { path, source }),
+        }
+    }
+}

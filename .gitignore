@@ -1,0 +1,7 @@
+/target
+/data
+.env
+.nit/
+*.db
+*.db-shm
+*.db-wal

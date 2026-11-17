@@ -1,0 +1,14 @@
+[package]
+name = "nit-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "nit's local half: git worktrees, with no server involved"
+
+[dependencies]
+serde = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

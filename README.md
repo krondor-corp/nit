@@ -1,0 +1,75 @@
+# nit
+
+A server for coordinating coding agents, and a local tool for git
+worktrees. `nit` is an interim name.
+
+**Where this is going is in [ROADMAP.md](ROADMAP.md).** What exists today
+is the foundation: the CLI, sign-in, the procedure and MCP surface, and
+local worktrees.
+
+## Local worktrees
+
+No server, no login. In any git repository:
+
+```bash
+nit wt create feat/login          # a new branch, in .nit/feat/login
+nit wt create theirs              # or one that's on the remote: tracked
+nit wt ls
+cd "$(nit wt path feat/login)"
+nit wt rm feat/login              # the branch is kept
+```
+
+A new branch forks from `--base`, else `nit.toml`'s base, else the
+remote's default branch, else `HEAD`. Optional `nit.toml` at the repo
+root:
+
+```toml
+[worktree]
+base = "origin/main"       # what new branches fork from
+copy = [".env"]            # untracked files to copy into a new worktree
+on_create = "npm install"  # run in a new worktree, after the copy
+```
+
+## The server
+
+```bash
+make dev        # nit-server on http://127.0.0.1:7410, dev sign-in
+```
+
+Then, in another terminal:
+
+```bash
+nit login --server http://127.0.0.1:7410   # a browser approves this machine
+nit whoami
+nit info
+nit mcp tools                              # what an agent would see
+nit mcp config                             # the entry for an agent's MCP config
+```
+
+`make dev` builds with the `dev-login` feature and sets
+`NIT_AUTH=dev-trust`: type any email to sign in. That provider does not
+exist in a release build and refuses to start off loopback.
+
+For real sign-in, set `NIT_AUTH=google` (the default) with
+`GOOGLE_O_AUTH_CLIENT_ID`, `GOOGLE_O_AUTH_CLIENT_SECRET`, and
+`NIT_ADMIN_EMAILS` (who may sign in). See `.env.example` and
+`crates/nit-server/src/config.rs`.
+
+## Layout
+
+| Crate | What |
+|---|---|
+| `crates/nit` | The `nit` CLI |
+| `crates/nit-core` | Local worktrees. Synchronous, no server. |
+| `crates/nit-api` | The typed contract for every procedure, shared by server and clients |
+| `crates/nit-server` | The server: accounts, workspaces, `/rpc`, `/mcp`, `/auth/*` |
+
+## Development
+
+```bash
+make check      # fmt, clippy, tests — with and without dev-login
+make test
+make install    # the nit CLI into ~/.cargo/bin
+```
+
+Conventions are in [docs/PATTERNS.md](docs/PATTERNS.md).

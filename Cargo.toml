@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = ["crates/nit", "crates/nit-api", "crates/nit-core", "crates/nit-server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/krondor-corp/nit"
+
+[workspace.dependencies]
+# Internal
+nit-api = { path = "crates/nit-api" }
+nit-core = { path = "crates/nit-core" }
+
+# Async runtime (server only — the CLI and nit-core are synchronous)
+tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+async-trait = "0.1"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+schemars = "0.8"
+toml = "0.8"
+
+# Web framework
+axum = { version = "0.7", features = ["macros"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace"] }
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "macros", "migrate", "uuid", "chrono"] }
+
+# HTTP client
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# Utilities
+thiserror = "1.0"
+uuid = { version = "1.8", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+rand = "0.9"
+sha2 = "0.10"
+base64 = "0.22"
+jsonwebtoken = "9"
+urlencoding = "2"
+clap = { version = "4", features = ["derive", "env"] }
+colored = "2"
+directories = "5"
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -1,0 +1,252 @@
+# nit roadmap
+
+`nit` is an interim name. This file is the plan of record: what nit is for,
+what has been decided, what is built, and what comes next, in order.
+Change it when a decision changes.
+
+Last updated: 2026-11-17.
+
+## What nit is for
+
+One person coordinating many coding agents, mostly on a remote machine,
+from wherever they are. The work is:
+
+1. **Create work.** Well-scoped tickets are the control plane. They live
+   in Linear.
+2. **Run it.** A server spawns agents on tickets, each in its own worktree
+   and environment, and runs each ticket once.
+3. **Review it.** Look at what an agent changed, say what's wrong with a
+   specific piece of it, talk it through with the agent that wrote it, see
+   what it does about it, repeat. This is where the friction is today, and
+   it is the centre of the product.
+4. **Get better at it.** The server keeps those conversations, and they
+   feed back into the prompts and skills agents are given.
+
+Alongside that, `nit` stays a plain local tool for git worktrees that
+needs no server.
+
+## Where this came from
+
+nit follows [jig](https://github.com/krondor-corp/jig), which did the
+orchestration half as a local CLI with a helper daemon. Three things
+learned there shape nit:
+
+- **The work moved to a server.** jig assumed you worked on the machine
+  the agents ran on. In practice one remote machine runs the agents and
+  several machines are sat at. That is client and server, not a mesh of
+  equal peers — jig's peer "fleet" solved a symmetry that doesn't exist.
+- **Getting into an agent's terminal is the multiplexer's job.** jig tried
+  to own attaching to sessions across machines and multiplexers, and it
+  got complicated fast. Rex and herdr already reach sessions on other
+  machines. nit starts sessions, types into them, and knows if they're
+  alive; it does not carry terminals.
+- **State in files doesn't scale to this.** jig rebuilt each worker's
+  state by folding an append-only event log. Everything nit wants to do
+  (an API, a web client, "what needs me", conversations) wants a database.
+
+nit is a new codebase. It does not link or port jig's code. What carries
+over is what jig learned; see "Lessons to carry over" below.
+
+## Decisions
+
+Settled. Reopen one by changing this section, not by drifting.
+
+| Decision | Choice |
+|---|---|
+| Codebase | New repo, from scratch. No jig code. |
+| Shape | A server with clients: a CLI, an MCP surface for agents, later a web client. |
+| Structure | zim's: a CLI crate, a typed API crate, a core crate, a server crate. |
+| Web client | Yew + WASM, as in zim. Not server-rendered pages. The only templates are the few sign-in pages. |
+| Procedures | Every operation is a typed procedure, served over `/rpc` and (when catalogued) `/mcp` — pack's pattern. No bespoke endpoints. |
+| Database | SQLite. Postgres only if embeddings earn it. |
+| Sign-in | Google OAuth; a dev-trust provider for local dev (zim's design). The CLI logs in by device authorization. |
+| Workspaces | In the data model from the start. A workspace owns repos, context and conversations; a key acts in one. |
+| Tickets | Linear stays the tracker. nit keeps only what Linear can't know (which worker has a ticket, its PR). |
+| Repos | Named on the server, under a workspace. Not identified by remote URL. |
+| Spawning | `spawn` means "on the server". |
+| Local worktrees | Stay a first-class, serverless part of the CLI. |
+| Conversations | Owned by the server, not by GitHub. GitHub reviews (bots, people) are still pulled in and answered. |
+| Terminals | Not carried by nit. No full-terminal relay. Rex is the main multiplexer; others can host sessions. |
+| Name | `nit` for now. The intent is to take over the `pack` name. |
+
+## Built
+
+Phase 0, the foundation. Everything here is tested and has been run end to
+end.
+
+- **CLI** (`crates/nit`): the `Op` pattern, results on stdout (`--json`),
+  progress on stderr.
+- **Local worktrees** (`crates/nit-core`, `nit worktree` / `nit wt`):
+  create (an existing branch, one on the remote, or a new one from a
+  base), list, path, remove. Worktrees live under `.nit/`, kept out of
+  `git status` without touching `.gitignore`. `nit.toml` can copy files
+  in and run an `on_create` command. No server, no login, no network.
+- **Server** (`crates/nit-server`): one process, SQLite, graceful
+  shutdown.
+- **Sign-in**: Google OAuth with a CSRF-guarded round trip; dev-trust
+  behind a cargo feature and refused off loopback; a chooser that returns
+  you where you were going; no account linking across providers.
+- **Device login** (`nit login`): the CLI asks for a code, a browser
+  approves it into a workspace, the CLI collects an API key once.
+- **Workspaces**: a personal one per account; keys bound to a workspace;
+  the call context carries it.
+- **Procedures**: the registry, `/rpc` (JSON-RPC 2.0), and `/mcp` (an
+  opt-in catalogue as MCP tools). Two procedures so far: `whoami` and
+  `server_info`.
+- **MCP from the CLI**: `nit mcp config` prints an agent's config entry;
+  `nit mcp tools` shows what an agent would see.
+
+## Next, in order
+
+The order is by what depends on what, then by value. Each phase should end
+with something usable.
+
+### Phase 1 — Shared context
+
+*Why first: it is wanted more than any client UI, and it is the half pack
+already proved.*
+
+- Documents (skills, later docs and roadmaps) stored per workspace, with
+  tags and versions.
+- Procedures to list, read, write and edit them; catalogued for MCP, so
+  an agent can read and propose changes.
+- A web page to edit them (the first piece of the Yew client).
+- Versioning, so a later phase can record exactly what an agent was given.
+
+Prior art: the old `krondor-corp/pack` repo (document and tag model, the
+editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
+
+### Phase 2 — Repos and running work
+
+- Repos registered on the server, by name, under a workspace.
+- A worker: a worktree, an environment, an agent in a multiplexer
+  session. The server's own core for this (not jig's).
+- Shared context placed into the worktree at spawn, with the versions
+  recorded against the worker.
+- `nit spawn` from the CLI; worker state in the database, not event logs.
+- Agent hooks report to the server through a small CLI command.
+- A minimal multiplexer contract: start a session, type into it, tell if
+  it's alive. Rex first.
+
+### Phase 3 — Tickets and the PR loop
+
+- Linear as the source of tickets: spawn from a ticket, by rule or on
+  request, once.
+- GitHub by API, not by shelling out to `gh`: PRs, checks, reviews.
+- The PR loop: CI failures, conflicts and review comments reach the
+  worker.
+- Background jobs for the polling (Apalis, as in generic and pack).
+
+### Phase 4 — The review loop
+
+*The centre of the product. Its model is the hard part: prototype it
+before building much on top.*
+
+- **Snapshots**: the server records a worktree's exact state (committed or
+  not) as a git object, so a comment has something fixed to point at.
+- **Threads**: anchored to a snapshot, file and lines; open, answered,
+  addressed, resolved; from you, a GitHub reviewer, or a bot.
+- **Delivery**: a comment goes, with its code, into the session of the
+  agent that wrote it.
+- **Answers**: captured two ways — the end of the agent's turn (a hook),
+  and an explicit tool for replying to a specific thread.
+- **What changed since**: the diff between the snapshot you commented on
+  and now.
+- **An inbox**: threads waiting on you, across every worker.
+- **The harness adapter**: deliver a message, know when a turn ends and
+  what was said, expose tools. Claude Code first.
+
+### Phase 5 — GitHub reviews in the same model
+
+- Outside reviews pulled in as threads.
+- The agent's replies posted back to the GitHub thread.
+
+### Phase 6 — Learning from the conversations
+
+- Record which context versions each worker had.
+- **Promote a correction**: one action on a thread turns it into an edit
+  to a skill.
+- **Spot patterns**: the same correction across workers and repos.
+- **Draft the fix**: an agent proposes the skill edit; a person accepts.
+- The MCP surface is the way in for all of it: an external agent (and
+  later an internal one) reads conversations and proposes changes through
+  the same tools.
+
+This changes jig's earlier "curation is human-only" decision to "agents
+propose, a person decides".
+
+### Later
+
+- **The web client beyond the editor**: workers, diffs and threads.
+- **Peek and type**: see a session's screen and send it keys through the
+  server, for any multiplexer.
+- **Isolation**: sandboxing agents beyond a worktree. Needed before
+  inviting anyone you don't fully trust (see below).
+- **Invites and roles**: other people in a workspace.
+- **Server-side key management**: list and revoke keys; `nit logout`
+  revoking the key, not only forgetting it.
+- **Shell integration**: `cd` into a worktree from `nit wt`.
+- **One binary**: `nit server run`, instead of a separate `nit-server`.
+
+## Not doing
+
+- A terminal UI as the main client.
+- Carrying a full terminal through the server.
+- A peer mesh between orchestrating machines, or assigning tickets to
+  machines.
+- Remote attach for tmux or herdr.
+- Being an issue tracker.
+- Identifying repos by their remote URL.
+
+## Open questions
+
+- **Delivery timing**: when you comment while an agent is mid-task, queue
+  the comment until it's idle, or interrupt?
+- **Who can reach the server**: only your tailnet, or the open internet
+  with real logins? This decides how much the auth has to carry.
+- **`nit spawn` with no server configured**: refuse, or run locally and
+  unmonitored?
+- **Rex**: is the client an integration with Rex (actions, a block), or
+  just something you run inside it? And does a session on a remote Rex
+  server show up in the local app the way this plan assumes?
+- **jig**: does nit's CLI replace it for local worktrees, or do the two
+  coexist?
+- **The name**: taking `pack` means archiving or renaming the old repo and
+  site first.
+
+## Known limits
+
+- **A workspace separates data, not execution.** Once the server runs
+  agents, every workspace's workers will run as the same user on the same
+  machine, with the same credentials. Invite only people you trust until
+  isolation exists.
+- **Google's ID token signature is not verified.** It comes straight from
+  Google's token endpoint over TLS, which the OpenID Connect spec allows;
+  the audience and issuer are checked. Noted so it is a choice, not an
+  oversight.
+- **Device-login grants are in memory.** One server process only; a
+  restart drops logins in progress.
+- **Google sign-in admits only `NIT_ADMIN_EMAILS`**, as admins. There is
+  no other way to get an account until invites exist.
+- **Google sign-in has not been run against Google.** Its decisions are
+  tested (who gets an account, the CSRF guard, the redirect); the real
+  round trip needs an OAuth client and has not been exercised.
+
+## Lessons to carry over from jig
+
+Requirements, so they aren't rediscovered:
+
+- Worktree setup has phases (create, copy files, run the hook, launch the
+  agent). Each can fail, and the failure must be recorded and shown, with
+  its output, not lost.
+- A worktree whose setup failed is kept, so it can be looked at.
+- A ticket must run once. Two things deciding to spawn it at the same
+  moment must not both win.
+- State a long-running process reads at startup goes stale. jig's daemon
+  never noticed repos added after it started. Read it when it's needed.
+- An agent stuck on a prompt (a trust dialog) looks exactly like an agent
+  that is thinking. "Needs you" has to be detected, not assumed.
+- Hooks are the reliable signal of what an agent is doing. Scraping a
+  terminal is not.
+- Tests that start real processes need their own config, data and ports,
+  or they collide with each other and with the developer's own setup.

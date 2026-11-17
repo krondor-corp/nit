@@ -1,0 +1,129 @@
+# Patterns
+
+How nit's code is put together, and why. The reference projects are
+[zim](https://github.com/krondor-corp/zim) (structure, auth),
+pack (procedures, MCP) and generic (the server runtime).
+
+## Crates
+
+| Crate | Depends on | Async? |
+|---|---|---|
+| `nit-api` | nothing of ours | no — data shapes only, compiles to wasm |
+| `nit-core` | nothing of ours | no |
+| `nit-server` | `nit-api` | yes (tokio) |
+| `nit` (CLI) | `nit-api`, `nit-core` | no — a blocking HTTP client |
+
+The async runtime stays in the server. The CLI and `nit-core` are plain
+synchronous Rust.
+
+## Procedures
+
+Every operation a client or an agent can ask the server for is a
+**procedure**: typed input, typed output, one `run`.
+
+1. **The contract**, in `nit-api`: an input struct implementing `Method`
+   (`const NAME`, `type Output`), in its own file. The input struct *is*
+   the method.
+2. **The execution**, in `nit-server/src/server/procedures/`, mirroring
+   that path: `impl Procedure for <Input>` — a description written for an
+   agent choosing a tool, an input schema, and `run(self, ctx)`.
+3. **Registration**, once, in `procedures::registry()`.
+4. **For agents**, add its name to `MCP_CATALOGUE` in `state.rs`.
+
+Two transports serve the one registry:
+
+- `POST /rpc` — JSON-RPC 2.0; `method` is the procedure name, `result` is
+  its output. What the CLI calls.
+- `POST /mcp` — the catalogued procedures as MCP tools, with the
+  `content` / `structuredContent` / `isError` envelope.
+
+A procedure's error is one of three: `InvalidParams` (the caller's
+mistake), `Failed` (a domain failure — over MCP this is an `isError`
+result the agent can read, not a protocol error), `Internal`.
+
+A procedure gets a `Ctx`: the user, the workspace the call acts in, the
+API key if one was used, and the app state. It never sees HTTP.
+
+Don't add a bespoke endpoint for something a procedure can do. The
+endpoints that aren't procedures are the ones that can't be: the sign-in
+flows and health.
+
+## Subjects and delivery
+
+`nit-server` is organized by **subject** — `auth`, `workspaces` — each
+owning its models and queries. `server/` is the delivery layer: HTTP
+handlers and procedures. Delivery depends on subjects; a subject never
+imports from `server/`.
+
+Models have private fields and public getters. Queries are methods on the
+model (`User::find_by_email`), taking `&Database`.
+
+## Workspaces
+
+Everything that isn't an account belongs to a workspace. New tables carry
+`workspace_id`. A call acts in exactly one workspace: an API key's, or
+for a browser session the one named in `x-nit-workspace` (else the
+caller's first).
+
+A workspace separates data. It does not isolate execution; see
+ROADMAP.md.
+
+## Sign-in
+
+- **Providers** are a list (`NIT_AUTH`). Each mounts its own routes; a
+  disabled one 404s. Configuration fails closed: an unknown provider,
+  missing credentials, or a loopback-only provider on a public host
+  refuses to start.
+- **`dev-trust`** exists only in `--features dev-login` builds.
+- **One place mints sessions** (`http/auth/session.rs`), whichever
+  provider asserted the email. An account belongs to the provider that
+  created it; they are never linked.
+- **`next`** carries where the visitor was going through sign-in, and is
+  always a same-origin path (`http/auth/return_to.rs`).
+- **Extractors** by what they demand: `OptionalUser`, `RequireUser`
+  (a browser; redirects to sign in), `Caller` (the API; answers with
+  status codes, never redirects).
+- **The CLI** logs in by device authorization: it never sees a password,
+  and gets an API key bound to a workspace.
+
+The sign-in pages are the only server-rendered HTML (askama, in
+`crates/nit-server/templates/auth/`). The web client proper will be a
+separate wasm app.
+
+## Services
+
+Anything long-running implements `runtime::Service` and is spawned with a
+clone of the shutdown receiver. `ShutdownHandle` turns SIGINT/SIGTERM
+into that signal and waits for services to drain. One service today:
+`HttpServer`.
+
+## The CLI
+
+Every subcommand is a struct implementing `Op` (`run(&self, ctx) ->
+Result<Output, Error>`); `command_enum!` stitches them into one enum.
+
+- Results go to **stdout**; under `--json`, as JSON. A result type
+  implements `Render` for its human form.
+- Progress and errors go to **stderr**, through `ui`.
+- **Local commands** (`nit worktree`) use `nit-core` and never touch the
+  network. **Server commands** go through `client::Client::call` with a
+  `nit_api::Method`.
+
+## Code conventions
+
+- Imports at the top of the file; no fully-qualified paths inline.
+- Errors are `thiserror` enums per module, with messages a person can act
+  on. A lower-level error is a `#[source]`, not flattened into a string.
+- `NOTE(canonical)` in a doc comment marks the one place something is
+  done. Search for it before adding a second.
+- Comments say why, or what isn't obvious. Not what the next line does.
+
+## Tests
+
+- Named for the behaviour, in plain words:
+  `a_device_can_only_be_approved_into_your_own_workspace`.
+- `nit-core`: real git, in temp repos.
+- `nit-server`: the real router over an in-memory database
+  (`tests/common`). `tests/flow.rs` needs `--features dev-login`.
+- A test for a bug is run against the unfixed code first, to see it fail.
+- Both feature sets must pass: `make test` runs each.

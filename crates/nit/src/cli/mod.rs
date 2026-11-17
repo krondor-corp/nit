@@ -1,0 +1,72 @@
+//! The `nit` command line.
+//!
+//! Two kinds of command:
+//!
+//! * **Local** (`nit worktree …`): `nit-core` only. No server, no login,
+//!   no network.
+//! * **Server** (`nit login`, `whoami`, `info`, `mcp`): a typed client
+//!   ([`client`]) over the server's procedures.
+//!
+//! Every subcommand is a struct implementing [`op::Op`]. Results go to
+//! stdout (as JSON under `--json`); progress and errors go to stderr.
+
+pub mod client;
+pub mod commands;
+pub mod config;
+pub mod ctx;
+pub mod op;
+pub mod ui;
+
+use clap::Parser;
+
+use commands::{info, login, logout, mcp, version, whoami, worktree};
+use op::command_enum;
+
+#[derive(Parser)]
+#[command(
+    name = "nit",
+    about = "Local worktrees, and a client for a nit server",
+    disable_help_subcommand = true
+)]
+pub struct Cli {
+    /// The nit server's URL (over NIT_SERVER and the saved login)
+    #[arg(long, global = true, env = "NIT_SERVER")]
+    pub server: Option<String>,
+
+    /// API key (over NIT_API_KEY and the saved login)
+    #[arg(long, global = true, env = "NIT_API_KEY", hide_env_values = true)]
+    pub api_key: Option<String>,
+
+    /// Print results as JSON
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Plain output: no color or symbols (for scripts)
+    #[arg(long, global = true)]
+    pub plain: bool,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+command_enum! {
+    #[derive(clap::Subcommand)]
+    pub enum Command {
+        /// Worktrees in this repository, under .nit/ (no server needed)
+        #[command(subcommand, visible_alias = "wt")]
+        Worktree(worktree::WorktreeCommand),
+        /// Log in to a nit server (a browser approves this device)
+        Login(login::Login),
+        /// Forget the saved login
+        Logout(logout::Logout),
+        /// Who the server says you are, and which workspace you act in
+        Whoami(whoami::Whoami),
+        /// What the server is and what it can be asked
+        Info(info::Info),
+        /// Connect an agent to the server over MCP
+        #[command(subcommand)]
+        Mcp(mcp::McpCommand),
+        /// Print the version
+        Version(version::Version),
+    }
+}

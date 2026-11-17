@@ -1,0 +1,11 @@
+{% extends "auth/base.html" %}
+{% block body %}
+<p>Signed in as <strong>{{ email }}</strong>.</p>
+<p class="dim">Workspaces:{% for workspace in workspaces %} {{ workspace }}{% if !loop.last %},{% endif %}{% endfor %}</p>
+<p>There is no web app yet. Connect the CLI:</p>
+<pre>nit login --server {{ host }}
+nit whoami</pre>
+<p>Then point an agent at the MCP endpoint:</p>
+<pre>nit mcp config</pre>
+<form method="post" action="/auth/logout"><button type="submit" class="btn">Sign out</button></form>
+{% endblock %}
