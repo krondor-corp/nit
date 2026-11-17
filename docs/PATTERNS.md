@@ -12,6 +12,7 @@ pack (procedures, MCP) and generic (the server runtime).
 | `nit-core` | nothing of ours | no |
 | `nit-server` | `nit-api` | yes (tokio) |
 | `nit` (CLI) | `nit-api`, `nit-core` | no — a blocking HTTP client |
+| `nit-web` (`crates/nit-server/web`) | `nit-api` | the browser's — its own workspace, wasm only |
 
 The async runtime stays in the server. The CLI and `nit-core` are plain
 synchronous Rust.
@@ -108,8 +109,37 @@ the caller's mistake (`InvalidParams`), not a domain failure.
   and gets an API key bound to a workspace.
 
 The sign-in pages are the only server-rendered HTML (askama, in
-`crates/nit-server/templates/auth/`). The web client proper will be a
-separate wasm app.
+`crates/nit-server/templates/auth/`). Everything else is the web client.
+
+## The web client
+
+A Yew app in `crates/nit-server/web`, after zim's. It is its own cargo
+workspace (wasm32 only), so the host `cargo build` never touches it.
+
+- **Build and serving.** Trunk builds it into `web/dist`. The server
+  embeds that with `rust_embed` (`server/http/spa.rs`) and serves it as
+  the router's fallback: hashed assets are public; the app itself goes
+  only to a signed-in user, and anyone else is sent to sign in and back.
+  Paths under the server's own prefixes (`/auth`, `/rpc`, `/mcp`,
+  `/_status`) are never the app. A debug server reads `dist` from disk,
+  so a client rebuild needs no server restart; a release build embeds
+  it, so `make build` builds the client first. The server's `build.rs`
+  only makes sure `dist` exists — it can't run Trunk, which would
+  deadlock on cargo's lock.
+- **Structure.** `api/` (the typed client) · `util/` · `components/`
+  (presentational) · `layouts/` (page shells) · `pages/` (route targets)
+  · `routes.rs` · `session.rs` (who is signed in, the workspace in use).
+- **Calls.** Only through `api::call` with a `nit_api::Method`, over
+  `/rpc`. The session cookie authenticates; the workspace in use is named
+  in `x-nit-workspace`. A 401 means the session ran out: go sign in.
+- **A document's content is untrusted.** People and agents write
+  documents. The preview is the one place content becomes HTML, and it
+  goes through `util::markdown::render`, which shows raw HTML as text and
+  lets links go only to http(s), mail, anchors and relative paths.
+- **Document links** are built by hand (`routes::doc_href`): the router
+  would percent-encode the `/` inside a path.
+- **Policy.** Every response carries a Content-Security-Policy: this
+  origin only, plus what wasm needs to start.
 
 ## Services
 
@@ -145,6 +175,9 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
   `a_device_can_only_be_approved_into_your_own_workspace`.
 - `nit-core`: real git, in temp repos.
 - `nit-server`: the real router over an in-memory database
-  (`tests/common`). `tests/flow.rs` needs `--features dev-login`.
+  (`tests/common`). `tests/flow.rs` needs `--features dev-login`. These
+  don't depend on the web client having been built.
+- `nit-web`: its pure functions on the host (`cargo test` in `web/`);
+  `make check-web` also lints it for wasm.
 - A test for a bug is run against the unfixed code first, to see it fail.
 - Both feature sets must pass: `make test` runs each.

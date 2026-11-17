@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+#
+# nit's dev loop: the server and the web client, each rebuilt when its
+# source changes.
+#
+#   - the server (cargo watch): restarts on a change under crates/, with
+#     dev sign-in on (any email signs in; loopback only)
+#   - the web client (trunk watch): rebuilds crates/nit-server/web into
+#     its dist/ on a change there
+#
+# A debug server reads the client's dist/ from disk on each request, so a
+# client change needs a browser reload, not a server restart. Ctrl-C stops
+# both.
+#
+# Everything the server reads from the environment can be set first:
+#   LISTEN_ADDRESS=127.0.0.1:7411 NIT_DATA_DIR=/tmp/nit ./bin/dev
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WEB="$ROOT/crates/nit-server/web"
+cd "$ROOT"
+
+need() {
+    command -v "$1" >/dev/null 2>&1 && return
+    echo "bin/dev: $1 is not installed. Run: $2" >&2
+    exit 1
+}
+need trunk "cargo install trunk"
+need cargo-watch "cargo install cargo-watch"
+rustup target list --installed 2>/dev/null | grep -q '^wasm32-unknown-unknown$' || {
+    echo "bin/dev: the wasm target is missing. Run: rustup target add wasm32-unknown-unknown" >&2
+    exit 1
+}
+
+export NIT_AUTH="${NIT_AUTH:-dev-trust}"
+
+# Build the client once before the server starts, so the first page load
+# has an app to serve.
+echo "==> building the web client" >&2
+(cd "$WEB" && trunk build)
+
+pids=()
+stop() {
+    trap - EXIT INT TERM
+    for pid in "${pids[@]:-}"; do
+        kill "$pid" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+}
+trap stop EXIT INT TERM
+
+echo "==> watching the web client (crates/nit-server/web)" >&2
+(cd "$WEB" && exec trunk watch) &
+pids+=($!)
+
+# The client has its own watcher and its own target dir: a change there
+# must not restart the server.
+echo "==> watching the server (crates/); sign-in: $NIT_AUTH" >&2
+cargo watch --quiet \
+    --watch crates --watch Cargo.toml \
+    --ignore 'crates/nit-server/web/*' \
+    --exec 'run -p nit-server --features dev-login' &
+pids+=($!)
+
+wait

@@ -98,7 +98,7 @@ end.
 - **MCP from the CLI**: `nit mcp config` prints an agent's config entry;
   `nit mcp tools` shows what an agent would see.
 
-Phase 1, in progress:
+Phase 1, shared context — done:
 
 - **Documents**: text at a path in a workspace, with tags. Every change is
   a version, kept forever, with who made it and through what; deleting
@@ -109,27 +109,35 @@ Phase 1, in progress:
   and change shared context. Their input schemas come from the input
   structs' doc comments.
 - **`nit docs`** in the CLI, including `nit docs edit` in `$EDITOR`.
+- **The web client** (`crates/nit-server/web`): a Yew + WASM app, built by
+  Trunk and embedded in the server, served only to a signed-in user. It
+  calls the same typed `nit-api` contract as the CLI. Its first page is
+  the document editor: a filterable list, an editor that saves against
+  the version it loaded, a Markdown preview that shows a document's own
+  HTML as text, and history with view and restore. A settings page shows
+  the account, workspaces, and how to connect the CLI and an agent.
+- **The dev loop** (`make dev`): the server restarts on a Rust change and
+  the web client rebuilds on a change to its source.
 
 ## Next, in order
 
 The order is by what depends on what, then by value. Each phase should end
 with something usable.
 
-### Phase 1 — Shared context
+### Phase 1 — Shared context (done)
 
-*Why first: it is wanted more than any client UI, and it is the half pack
-already proved.*
+Documents, their procedures, the CLI and the web editor are built; see
+"Built" above. Left over, for the phases that need them:
 
-- ~~Documents (skills, later docs and roadmaps) stored per workspace,
-  with tags and versions.~~ Done.
-- ~~Procedures to list, read, write and edit them; catalogued for MCP.~~
-  Done.
-- ~~Versioning, so a later phase can record exactly what an agent was
-  given.~~ Done.
-- **A web page to edit them** (the first piece of the Yew client). Next.
-- What makes a document a *skill*: today a tag or a path is only a
+- **What makes a document a *skill*.** Today a tag or a path is only a
   convention. Phase 2 needs a rule for which documents go into a
   worktree, and where.
+- **Editing niceties**: a warning before leaving with unsaved changes, a
+  diff between versions, renaming a document, a folder tree instead of a
+  flat list.
+- **Live updates**: the list and an open document don't notice a change
+  made elsewhere until a save or a reload. Server-sent events would fix
+  that, and the review loop will need them anyway.
 
 Prior art: the old `krondor-corp/pack` repo (document and tag model, the
 editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
@@ -234,7 +242,7 @@ propose, a person decides".
 
 ### Later
 
-- **The web client beyond the editor**: workers, diffs and threads.
+- **The web client beyond documents**: workers, diffs and threads.
 - **Peek and type**: see a session's screen and send it keys through the
   server, for any multiplexer.
 - **Isolation**: sandboxing agents beyond a worktree. Needed before
@@ -291,6 +299,11 @@ propose, a person decides".
   restart drops logins in progress.
 - **Google sign-in admits only `NIT_ADMIN_EMAILS`**, as admins. There is
   no other way to get an account until invites exist.
+- **The web client has no browser tests in the repo.** It was exercised
+  end to end by driving headless Chrome (28 checks: save, preview,
+  history, restore, a conflict, create, delete), but that script is not
+  checked in. Its pure functions, the Markdown sanitizer among them, are
+  unit-tested.
 - **Google sign-in has not been run against Google.** Its decisions are
   tested (who gets an account, the CSRF guard, the redirect); the real
   round trip needs an OAuth client and has not been exercised.

@@ -3,9 +3,10 @@
 A server for coordinating coding agents, and a local tool for git
 worktrees. `nit` is an interim name.
 
-**Where this is going is in [ROADMAP.md](ROADMAP.md).** What exists today
-is the foundation: the CLI, sign-in, the procedure and MCP surface, and
-local worktrees.
+**Where this is going is in [ROADMAP.md](ROADMAP.md).** What exists today:
+the CLI, sign-in, the procedure and MCP surface, local worktrees, and
+shared context — versioned documents you edit from the CLI, the web
+client, or an agent.
 
 ## Local worktrees
 
@@ -33,10 +34,17 @@ on_create = "npm install"  # run in a new worktree, after the copy
 ## The server
 
 ```bash
-make dev        # nit-server on http://127.0.0.1:7410, dev sign-in
+make dev        # http://127.0.0.1:7410, dev sign-in, rebuilding on change
 ```
 
-Then, in another terminal:
+`make dev` needs [Trunk](https://trunkrs.dev) and cargo-watch
+(`cargo install trunk cargo-watch`) and the wasm target
+(`rustup target add wasm32-unknown-unknown`). It watches both halves: the
+server restarts when its Rust changes, and the web client rebuilds when
+its source does (reload the page to see it).
+
+Open http://127.0.0.1:7410 for the web client. For the CLI, in another
+terminal:
 
 ```bash
 nit login --server http://127.0.0.1:7410   # a browser approves this machine
@@ -66,13 +74,16 @@ For real sign-in, set `NIT_AUTH=google` (the default) with
 | `crates/nit` | The `nit` CLI |
 | `crates/nit-core` | Local worktrees. Synchronous, no server. |
 | `crates/nit-api` | The typed contract for every procedure, shared by server and clients |
-| `crates/nit-server` | The server: accounts, workspaces, `/rpc`, `/mcp`, `/auth/*` |
+| `crates/nit-server` | The server: accounts, workspaces, documents, `/rpc`, `/mcp`, `/auth/*` |
+| `crates/nit-server/web` | The web client: a Yew + WASM app (its own workspace), embedded in the server |
 
 ## Development
 
 ```bash
-make check      # fmt, clippy, tests — with and without dev-login
+make check      # fmt, clippy, tests — both server shapes, and the web client
 make test
+make web        # build the web client once (make dev does this for you)
+make build      # release: the web client, then the server that embeds it
 make install    # the nit CLI into ~/.cargo/bin
 ```
 

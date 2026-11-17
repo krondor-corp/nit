@@ -26,7 +26,7 @@ toml = "0.8"
 # Web framework
 axum = { version = "0.7", features = ["macros"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["trace"] }
+tower-http = { version = "0.6", features = ["trace", "set-header"] }
 
 # Logging
 tracing = "0.1"

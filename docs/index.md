@@ -15,4 +15,5 @@ By source file:
 | `crates/nit-server/src/{auth,workspaces}/`, `migrations/` | PATTERNS.md § Subjects, § Workspaces |
 | `crates/nit-server/src/docs/`, `crates/nit-api/src/docs/` | PATTERNS.md § Documents |
 | `crates/nit/` | PATTERNS.md § The CLI |
+| `crates/nit-server/web/`, `crates/nit-server/src/server/http/spa.rs` | PATTERNS.md § The web client |
 | `crates/nit-core/` | README.md § Local worktrees |

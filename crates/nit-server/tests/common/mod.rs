@@ -3,7 +3,10 @@
 #![allow(dead_code)]
 
 use axum::body::Body;
-use axum::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
+use axum::http::header::{
+    ACCEPT, AUTHORIZATION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE,
+    WWW_AUTHENTICATE,
+};
 use axum::http::{Request, Response, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
@@ -30,6 +33,8 @@ pub struct Reply {
     pub location: Option<String>,
     pub set_cookies: Vec<String>,
     pub www_authenticate: Option<String>,
+    pub content_type: Option<String>,
+    pub content_security_policy: Option<String>,
     pub body: String,
 }
 
@@ -75,7 +80,9 @@ impl Server {
                 .map(str::to_string)
         };
         let location = header(LOCATION);
-        let www_authenticate = header(axum::http::header::WWW_AUTHENTICATE);
+        let www_authenticate = header(WWW_AUTHENTICATE);
+        let content_type = header(CONTENT_TYPE);
+        let content_security_policy = header(CONTENT_SECURITY_POLICY);
         let set_cookies = response
             .headers()
             .get_all(SET_COOKIE)
@@ -89,6 +96,8 @@ impl Server {
             location,
             set_cookies,
             www_authenticate,
+            content_type,
+            content_security_policy,
             body: String::from_utf8_lossy(&bytes).to_string(),
         }
     }

@@ -5,3 +5,7 @@
 *.db
 *.db-shm
 *.db-wal
+
+# The web client's build output and its own target dir.
+crates/nit-server/web/dist/
+crates/nit-server/web/target/
