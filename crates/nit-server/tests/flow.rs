@@ -183,7 +183,16 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
     assert_eq!(info["result"]["name"], "nit");
     assert_eq!(
         info["result"]["procedures"],
-        json!(["server_info", "whoami"])
+        json!([
+            "doc_cat",
+            "doc_edit",
+            "doc_history",
+            "doc_ls",
+            "doc_rm",
+            "doc_write",
+            "server_info",
+            "whoami"
+        ])
     );
 
     // Absent params are fine for a procedure that takes none.
@@ -235,9 +244,29 @@ async fn mcp_offers_the_catalogue_as_tools() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["server_info", "whoami"]);
-    assert!(list["result"]["tools"][1]["inputSchema"].is_object());
-    assert!(list["result"]["tools"][1]["outputSchema"].is_object());
+    assert_eq!(
+        names,
+        [
+            "doc_cat",
+            "doc_edit",
+            "doc_history",
+            "doc_ls",
+            "doc_rm",
+            "doc_write",
+            "server_info",
+            "whoami"
+        ]
+    );
+    // An agent picks a tool from its schema: the params and what each is
+    // for come from the input struct and its doc comments.
+    let write = &list["result"]["tools"][5];
+    assert_eq!(write["inputSchema"]["required"], json!(["content", "path"]));
+    let expect = &write["inputSchema"]["properties"]["expect_version"];
+    assert!(
+        expect["description"].as_str().unwrap().contains("0 means"),
+        "{expect}"
+    );
+    assert!(write["outputSchema"].is_object());
 
     let call = server
         .rpc(
@@ -392,4 +421,262 @@ async fn the_server_reports_its_health() {
         (health.status, health.body.as_str()),
         (StatusCode::OK, "ok")
     );
+}
+
+// ── Shared context ──────────────────────────────────────────────────
+
+/// One procedure call over `/rpc` with `key`.
+async fn call(server: &Server, key: &str, method: &str, params: Value) -> Value {
+    server.rpc("/rpc", key, method, params).await.json()
+}
+
+/// One tool call over `/mcp` with `key`.
+async fn tool(server: &Server, key: &str, name: &str, arguments: Value) -> Value {
+    server
+        .rpc(
+            "/mcp",
+            key,
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        )
+        .await
+        .json()
+}
+
+#[tokio::test]
+async fn a_document_is_written_read_edited_and_its_history_kept() {
+    let server = server().await;
+    let key = logged_in_key(&server).await;
+
+    let created = call(
+        &server,
+        &key,
+        "doc_write",
+        json!({ "path": "skills/errors.md", "content": "Use anyhow.", "tags": ["skill", "lang/rust"] }),
+    )
+    .await;
+    assert_eq!(
+        created["result"],
+        json!({ "path": "skills/errors.md", "version": 1, "changed": true, "created": true })
+    );
+
+    let listed = call(&server, &key, "doc_ls", json!({ "tags": ["skill"] })).await;
+    let doc = &listed["result"]["documents"][0];
+    assert_eq!(doc["path"], "skills/errors.md");
+    assert_eq!(doc["tags"], json!(["lang/rust", "skill"]));
+    assert_eq!(doc["size"], 11);
+
+    let edited = call(
+        &server,
+        &key,
+        "doc_edit",
+        json!({ "path": "skills/errors.md", "old": "anyhow", "new": "thiserror", "expect_version": 1 }),
+    )
+    .await;
+    assert_eq!(edited["result"]["version"], 2);
+
+    let read = call(
+        &server,
+        &key,
+        "doc_cat",
+        json!({ "path": "skills/errors.md" }),
+    )
+    .await;
+    assert_eq!(read["result"]["content"], "Use thiserror.");
+    assert_eq!(read["result"]["version"], 2);
+    let old = call(
+        &server,
+        &key,
+        "doc_cat",
+        json!({ "path": "skills/errors.md", "version": 1 }),
+    )
+    .await;
+    assert_eq!(old["result"]["content"], "Use anyhow.");
+
+    call(
+        &server,
+        &key,
+        "doc_rm",
+        json!({ "path": "skills/errors.md" }),
+    )
+    .await;
+    let gone = call(
+        &server,
+        &key,
+        "doc_cat",
+        json!({ "path": "skills/errors.md" }),
+    )
+    .await;
+    assert_eq!(gone["error"]["code"], -32000);
+
+    let history = call(
+        &server,
+        &key,
+        "doc_history",
+        json!({ "path": "skills/errors.md" }),
+    )
+    .await;
+    let versions = history["result"]["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 3);
+    assert_eq!(versions[0]["deleted"], true);
+    // Each change says who made it and through what.
+    assert_eq!(versions[2]["author"], "ada@example.com");
+    assert_eq!(versions[2]["via"], "nit cli on laptop");
+}
+
+#[tokio::test]
+async fn a_stale_write_is_refused_and_a_bad_path_is_the_callers_mistake() {
+    let server = server().await;
+    let key = logged_in_key(&server).await;
+    call(
+        &server,
+        &key,
+        "doc_write",
+        json!({ "path": "a.md", "content": "one" }),
+    )
+    .await;
+    call(
+        &server,
+        &key,
+        "doc_write",
+        json!({ "path": "a.md", "content": "two" }),
+    )
+    .await;
+
+    let stale = call(
+        &server,
+        &key,
+        "doc_write",
+        json!({ "path": "a.md", "content": "mine", "expect_version": 1 }),
+    )
+    .await;
+    assert_eq!(stale["error"]["code"], -32000);
+    assert!(
+        stale["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("version 2, not 1"),
+        "{stale}"
+    );
+
+    for bad in ["../etc/passwd", "/abs", "has space"] {
+        let reply = call(&server, &key, "doc_cat", json!({ "path": bad })).await;
+        assert_eq!(reply["error"]["code"], -32602, "{bad}");
+    }
+    let bad_tag = call(&server, &key, "doc_ls", json!({ "tags": ["Not A Tag"] })).await;
+    assert_eq!(bad_tag["error"]["code"], -32602);
+    let missing_field = call(&server, &key, "doc_write", json!({ "path": "a.md" })).await;
+    assert_eq!(missing_field["error"]["code"], -32602);
+}
+
+#[tokio::test]
+async fn an_agent_reads_a_refusal_as_a_tool_result_it_can_act_on() {
+    let server = server().await;
+    let key = logged_in_key(&server).await;
+
+    let wrote = tool(
+        &server,
+        &key,
+        "doc_write",
+        json!({ "path": "skills/a.md", "content": "one" }),
+    )
+    .await;
+    assert_eq!(wrote["result"]["isError"], false);
+    assert_eq!(wrote["result"]["structuredContent"]["version"], 1);
+
+    // A document that isn't there is not a protocol error: the agent gets
+    // a result saying so.
+    let missing = tool(
+        &server,
+        &key,
+        "doc_cat",
+        json!({ "path": "skills/nope.md" }),
+    )
+    .await;
+    assert_eq!(missing["result"]["isError"], true);
+    assert_eq!(
+        missing["result"]["content"][0]["text"],
+        "no document at skills/nope.md"
+    );
+    assert!(missing.get("error").is_none());
+
+    // An ambiguous edit tells it how to fix the call.
+    tool(
+        &server,
+        &key,
+        "doc_write",
+        json!({ "path": "skills/a.md", "content": "x and x" }),
+    )
+    .await;
+    let twice = tool(
+        &server,
+        &key,
+        "doc_edit",
+        json!({ "path": "skills/a.md", "old": "x", "new": "y" }),
+    )
+    .await;
+    assert_eq!(twice["result"]["isError"], true);
+    assert!(
+        twice["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("appears 2 times"),
+        "{twice}"
+    );
+}
+
+#[tokio::test]
+async fn documents_belong_to_the_workspace_the_key_acts_in() {
+    let server = server().await;
+    let ada = logged_in_key(&server).await;
+
+    // Grace, with a key in her own workspace.
+    let (cookie, _) = sign_in(&server, "grace@example.com", "/").await;
+    let (device, code) = device_code(&server, "desktop").await;
+    server
+        .form(
+            "/auth/device/approve",
+            &[("user_code", &code), ("workspace", "grace")],
+            Some(&cookie),
+        )
+        .await;
+    let grace = poll(&server, &device).await["api_key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    call(
+        &server,
+        &ada,
+        "doc_write",
+        json!({ "path": "plan.md", "content": "ada's" }),
+    )
+    .await;
+
+    let listed = call(&server, &grace, "doc_ls", json!({})).await;
+    assert_eq!(listed["result"]["documents"], json!([]));
+    let read = call(&server, &grace, "doc_cat", json!({ "path": "plan.md" })).await;
+    assert_eq!(read["error"]["code"], -32000);
+}
+
+#[tokio::test]
+async fn a_change_from_the_browser_is_recorded_as_a_session() {
+    let server = server().await;
+    let (cookie, _) = sign_in(&server, "ada@example.com", "/").await;
+    server
+        .post(
+            "/rpc",
+            json!({ "id": 1, "method": "doc_write", "params": { "path": "a.md", "content": "x" } }),
+            &[("cookie", &cookie)],
+        )
+        .await;
+    let history = server
+        .post(
+            "/rpc",
+            json!({ "id": 1, "method": "doc_history", "params": { "path": "a.md" } }),
+            &[("cookie", &cookie)],
+        )
+        .await
+        .json();
+    assert_eq!(history["result"]["versions"][0]["via"], "session");
 }

@@ -4,7 +4,7 @@
 //!
 //! * **Local** (`nit worktree …`): `nit-core` only. No server, no login,
 //!   no network.
-//! * **Server** (`nit login`, `whoami`, `info`, `mcp`): a typed client
+//! * **Server** (`nit login`, `whoami`, `info`, `docs`, `mcp`): a typed client
 //!   ([`client`]) over the server's procedures.
 //!
 //! Every subcommand is a struct implementing [`op::Op`]. Results go to
@@ -19,7 +19,7 @@ pub mod ui;
 
 use clap::Parser;
 
-use commands::{info, login, logout, mcp, version, whoami, worktree};
+use commands::{docs, info, login, logout, mcp, version, whoami, worktree};
 use op::command_enum;
 
 #[derive(Parser)]
@@ -63,6 +63,9 @@ command_enum! {
         Whoami(whoami::Whoami),
         /// What the server is and what it can be asked
         Info(info::Info),
+        /// The workspace's shared context: skills, docs, roadmaps
+        #[command(subcommand, visible_alias = "doc")]
+        Docs(docs::DocsCommand),
         /// Connect an agent to the server over MCP
         #[command(subcommand)]
         Mcp(mcp::McpCommand),

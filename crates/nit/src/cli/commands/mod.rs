@@ -1,5 +1,6 @@
 //! One module per command.
 
+pub mod docs;
 pub mod info;
 pub mod login;
 pub mod logout;

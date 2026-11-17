@@ -22,6 +22,7 @@
 //! procedure registered in [`registry`] — never a bespoke endpoint.
 
 pub mod auth;
+pub mod docs;
 pub mod server;
 
 use std::collections::HashMap;
@@ -84,6 +85,12 @@ impl From<sqlx::Error> for ProcedureError {
 /// The JSON Schema of a procedure's typed output, for `outputSchema`.
 pub fn schema_of<T: JsonSchema>() -> Value {
     serde_json::to_value(schemars::schema_for!(T)).unwrap_or_else(|_| json!({}))
+}
+
+/// The JSON Schema of a procedure's input struct, for `inputSchema`. The
+/// struct's doc comments become the field descriptions an agent reads.
+pub fn input_schema_of<T: JsonSchema>() -> Value {
+    schema_of::<T>()
 }
 
 /// The input schema of a procedure that takes no params.
@@ -210,6 +217,12 @@ pub fn registry() -> ProcedureRegistry {
     ProcedureRegistry::builder()
         .with::<auth::whoami::WhoAmI>()
         .with::<server::info::ServerInfo>()
+        .with::<docs::ls::DocLs>()
+        .with::<docs::cat::DocCat>()
+        .with::<docs::write::DocWrite>()
+        .with::<docs::edit::DocEdit>()
+        .with::<docs::rm::DocRm>()
+        .with::<docs::history::DocHistory>()
         .build()
 }
 

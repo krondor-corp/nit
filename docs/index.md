@@ -13,5 +13,6 @@ By source file:
 | `crates/nit-api/`, `crates/nit-server/src/server/procedures/` | PATTERNS.md § Procedures |
 | `crates/nit-server/src/server/http/auth/`, `config.rs` | PATTERNS.md § Sign-in |
 | `crates/nit-server/src/{auth,workspaces}/`, `migrations/` | PATTERNS.md § Subjects, § Workspaces |
+| `crates/nit-server/src/docs/`, `crates/nit-api/src/docs/` | PATTERNS.md § Documents |
 | `crates/nit/` | PATTERNS.md § The CLI |
 | `crates/nit-core/` | README.md § Local worktrees |

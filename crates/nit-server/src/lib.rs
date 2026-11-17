@@ -1,7 +1,7 @@
 //! nit-server — accounts, workspaces, and the procedure surface.
 //!
 //! One process. Code is organized by **subject** ([`auth`],
-//! [`workspaces`]): each subject owns its models and queries. The delivery
+//! [`workspaces`], [`docs`]): each subject owns its models and queries. The delivery
 //! layer ([`server`]) depends on subjects; subjects never import
 //! `server`.
 //!
@@ -15,6 +15,7 @@
 pub mod auth;
 pub mod config;
 pub mod db;
+pub mod docs;
 pub mod runtime;
 pub mod server;
 pub mod state;

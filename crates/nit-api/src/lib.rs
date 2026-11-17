@@ -11,6 +11,7 @@
 //! output.
 
 pub mod auth;
+pub mod docs;
 pub mod server;
 
 use schemars::JsonSchema;

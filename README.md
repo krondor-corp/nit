@@ -42,6 +42,10 @@ Then, in another terminal:
 nit login --server http://127.0.0.1:7410   # a browser approves this machine
 nit whoami
 nit info
+nit docs write skills/review.md -f review.md -t skill   # shared context
+nit docs ls
+nit docs edit skills/review.md             # in $EDITOR; every change is a version
+nit docs history skills/review.md
 nit mcp tools                              # what an agent would see
 nit mcp config                             # the entry for an agent's MCP config
 ```

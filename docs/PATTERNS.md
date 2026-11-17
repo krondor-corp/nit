@@ -37,6 +37,10 @@ Two transports serve the one registry:
 - `POST /mcp` — the catalogued procedures as MCP tools, with the
   `content` / `structuredContent` / `isError` envelope.
 
+An input struct derives `JsonSchema`, and its schema is the procedure's
+`inputSchema` (`input_schema_of::<Self>()`): the struct's doc comments are
+the parameter descriptions an agent reads, so write them for that reader.
+
 A procedure's error is one of three: `InvalidParams` (the caller's
 mistake), `Failed` (a domain failure — over MCP this is an `isError`
 result the agent can read, not a protocol error), `Internal`.
@@ -50,7 +54,7 @@ flows and health.
 
 ## Subjects and delivery
 
-`nit-server` is organized by **subject** — `auth`, `workspaces` — each
+`nit-server` is organized by **subject** — `auth`, `workspaces`, `docs` — each
 owning its models and queries. `server/` is the delivery layer: HTTP
 handlers and procedures. Delivery depends on subjects; a subject never
 imports from `server/`.
@@ -67,6 +71,23 @@ caller's first).
 
 A workspace separates data. It does not isolate execution; see
 ROADMAP.md.
+
+## Documents
+
+Shared context is text at a path in a workspace, with tags
+(`crates/nit-server/src/docs/`). Three rules:
+
+- **Every change is a version.** `documents` holds the latest;
+  `document_versions` holds all of them, each with its author and what it
+  came through. Changes go only through `docs::write`, `edit` and
+  `remove`.
+- **Deleting keeps the history.** The row is marked, not removed.
+- **A write can name the version it expects** (`expect_version`; 0 for
+  "nothing there"). Anything that reads then writes — an editor, an agent
+  — passes it, and gets a conflict instead of overwriting.
+
+Paths and tags are checked once, into `DocPath` and `Tag`; a bad one is
+the caller's mistake (`InvalidParams`), not a domain failure.
 
 ## Sign-in
 

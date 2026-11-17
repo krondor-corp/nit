@@ -5,6 +5,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use nit_api::{auth, docs, server};
+
 use crate::config::{AuthConfig, Config};
 use crate::db::Database;
 use crate::server::http::auth::device::DeviceStore;
@@ -17,7 +19,16 @@ use crate::server::procedures::{self, ProcedureRegistry};
 ///
 /// NOTE(canonical): making a procedure an agent tool is adding its name
 /// here, nothing else.
-pub const MCP_CATALOGUE: &[&str] = &[nit_api::auth::whoami::NAME, nit_api::server::info::NAME];
+pub const MCP_CATALOGUE: &[&str] = &[
+    auth::whoami::NAME,
+    server::info::NAME,
+    docs::ls::NAME,
+    docs::cat::NAME,
+    docs::write::NAME,
+    docs::edit::NAME,
+    docs::rm::NAME,
+    docs::history::NAME,
+];
 
 #[derive(Clone)]
 pub struct AppState {

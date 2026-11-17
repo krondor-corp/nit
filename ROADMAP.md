@@ -98,6 +98,18 @@ end.
 - **MCP from the CLI**: `nit mcp config` prints an agent's config entry;
   `nit mcp tools` shows what an agent would see.
 
+Phase 1, in progress:
+
+- **Documents**: text at a path in a workspace, with tags. Every change is
+  a version, kept forever, with who made it and through what; deleting
+  keeps the history. A write can name the version it expects, so two
+  editors don't silently overwrite each other.
+- **Six procedures** — `doc_ls`, `doc_cat`, `doc_write`, `doc_edit`,
+  `doc_rm`, `doc_history` — all catalogued for MCP, so an agent can read
+  and change shared context. Their input schemas come from the input
+  structs' doc comments.
+- **`nit docs`** in the CLI, including `nit docs edit` in `$EDITOR`.
+
 ## Next, in order
 
 The order is by what depends on what, then by value. Each phase should end
@@ -108,12 +120,16 @@ with something usable.
 *Why first: it is wanted more than any client UI, and it is the half pack
 already proved.*
 
-- Documents (skills, later docs and roadmaps) stored per workspace, with
-  tags and versions.
-- Procedures to list, read, write and edit them; catalogued for MCP, so
-  an agent can read and propose changes.
-- A web page to edit them (the first piece of the Yew client).
-- Versioning, so a later phase can record exactly what an agent was given.
+- ~~Documents (skills, later docs and roadmaps) stored per workspace,
+  with tags and versions.~~ Done.
+- ~~Procedures to list, read, write and edit them; catalogued for MCP.~~
+  Done.
+- ~~Versioning, so a later phase can record exactly what an agent was
+  given.~~ Done.
+- **A web page to edit them** (the first piece of the Yew client). Next.
+- What makes a document a *skill*: today a tag or a path is only a
+  convention. Phase 2 needs a rule for which documents go into a
+  worktree, and where.
 
 Prior art: the old `krondor-corp/pack` repo (document and tag model, the
 editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
