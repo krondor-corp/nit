@@ -62,6 +62,8 @@ Settled. Reopen one by changing this section, not by drifting.
 | Sign-in | Google OAuth; a dev-trust provider for local dev (zim's design). The CLI logs in by device authorization. |
 | Workspaces | In the data model from the start. A workspace owns repos, context and conversations; a key acts in one. |
 | Tickets | Linear stays the tracker. nit keeps only what Linear can't know (which worker has a ticket, its PR). |
+| Planning documents | Specs, roadmaps and design notes live in Linear, not in nit and not in version control. A ticket's linked documents travel with it into the agent's context. |
+| Shared context | nit holds what agents are *given* — skills and conventions — because that needs exact versions. It is not a general document store. |
 | Repos | Named on the server, under a workspace. Not identified by remote URL. |
 | Spawning | `spawn` means "on the server". |
 | Local worktrees | Stay a first-class, serverless part of the CLI. |
@@ -100,7 +102,8 @@ end.
 
 Phase 1, shared context — done:
 
-- **Documents**: text at a path in a workspace, with tags. Every change is
+- **Documents** (skills and conventions; see "Two kinds of document"
+  below): text at a path in a workspace, with tags. Every change is
   a version, kept forever, with who made it and through what; deleting
   keeps the history. A write can name the version it expects, so two
   editors don't silently overwrite each other.
@@ -124,6 +127,40 @@ Phase 1, shared context — done:
 The order is by what depends on what, then by value. Each phase should end
 with something usable.
 
+### Two kinds of document
+
+Decided 2026-11-17, after Phase 1 was built. Documents come in two kinds,
+and they want different homes:
+
+| | Context given to agents | Planning documents |
+|---|---|---|
+| Examples | Skills, conventions | Specs, roadmaps, design notes |
+| Read by | Every agent, automatically, at spawn | You and an agent, working on it; tickets point at it |
+| Needs | Exact versions, so a correction can be traced to the text that caused it | A good editor, and links to and from tickets |
+| Home | nit | Linear |
+
+Why Linear for the second kind (checked against Linear's docs):
+
+- A document attaches to a project, initiative, team, issue or cycle, so
+  a loose spec has a home (a team's documents, added June 2026).
+- It is mentioned from an issue's description or comments with `@`, and
+  mentions issues the same way.
+- It has a collaborative editor, inline comments, and a version history
+  you can revert from; an agent's edits are recorded as checkpoints.
+- Agents reach it today through Linear's MCP server, and its API reads
+  and writes a document's content as Markdown.
+
+What nit adds is in Phase 3: a ticket's documents go into its worker's
+context.
+
+Not verified: whether the API refuses a write against a stale version
+(nothing suggests it does — an agent's write could overwrite an edit made
+at the same moment, recoverable from history), and whether earlier
+versions can be read through the API.
+
+This ties nit to Linear more closely: with another tracker there would be
+no planning documents.
+
 ### Phase 1 — Shared context (done)
 
 Documents, their procedures, the CLI and the web editor are built; see
@@ -131,7 +168,8 @@ Documents, their procedures, the CLI and the web editor are built; see
 
 - **What makes a document a *skill*.** Today a tag or a path is only a
   convention. Phase 2 needs a rule for which documents go into a
-  worktree, and where.
+  worktree, and where. With planning documents in Linear, everything in
+  nit's store is a candidate, which makes the rule simpler.
 - **Editing niceties**: a warning before leaving with unsaved changes, a
   diff between versions, renaming a document, a folder tree instead of a
   flat list.
@@ -161,6 +199,11 @@ editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
 
 - Linear as the source of tickets: spawn from a ticket, by rule or on
   request, once.
+- **A ticket's documents travel with it.** When a worker is spawned on an
+  issue, the Linear documents the issue links or mentions (and its
+  project's) are read and put in the agent's context, beside the skills.
+  The worker gets Linear's MCP server too, so it can update the spec it
+  is working from.
 - GitHub by API, not by shelling out to `gh`: PRs, checks, reviews.
 - The PR loop: CI failures, conflicts and review comments reach the
   worker.
@@ -271,6 +314,10 @@ propose, a person decides".
 - **Stacks: one session or several?** Does the coordinator write all the
   layers itself by default, spawning children only when the work is
   parallel?
+- **Linear overlap**: Linear now has its own agent, shareable agent
+  skills, and diffs for pull requests. How much of the review loop
+  (Phase 4) and of skills should lean on those rather than be built here
+  is worth a look before Phase 4 starts.
 - **Delivery timing**: when you comment while an agent is mid-task, queue
   the comment until it's idle, or interrupt?
 - **Who can reach the server**: only your tailnet, or the open internet

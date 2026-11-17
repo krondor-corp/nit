@@ -5,8 +5,9 @@ worktrees. `nit` is an interim name.
 
 **Where this is going is in [ROADMAP.md](ROADMAP.md).** What exists today:
 the CLI, sign-in, the procedure and MCP surface, local worktrees, and
-shared context — versioned documents you edit from the CLI, the web
-client, or an agent.
+shared context — the skills and conventions agents are given, as
+versioned documents you edit from the CLI, the web client, or an agent.
+(Specs and roadmaps live in Linear; see the roadmap.)
 
 ## Local worktrees
 
