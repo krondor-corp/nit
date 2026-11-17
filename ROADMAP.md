@@ -66,6 +66,8 @@ Settled. Reopen one by changing this section, not by drifting.
 | Spawning | `spawn` means "on the server". |
 | Local worktrees | Stay a first-class, serverless part of the CLI. |
 | Conversations | Owned by the server, not by GitHub. GitHub reviews (bots, people) are still pulled in and answered. |
+| Stacked PRs | First-class. You state a preference (stack this, or don't); the agent decides how to split the work into layers. |
+| Coordination | One coordinating agent owns a piece of work end to end. Whatever it fans out to reports back to it. |
 | Terminals | Not carried by nit. No full-terminal relay. Rex is the main multiplexer; others can host sessions. |
 | Name | `nit` for now. The intent is to take over the `pack` name. |
 
@@ -127,6 +129,9 @@ editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
 - Agent hooks report to the server through a small CLI command.
 - A minimal multiplexer contract: start a session, type into it, tell if
   it's alive. Rex first.
+- **Don't hard-code the flat case** (for Phase 5): a worker's base can be
+  another worker's branch, not only the default branch, and a worker can
+  have a parent worker.
 
 ### Phase 3 — Tickets and the PR loop
 
@@ -136,6 +141,8 @@ editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
 - The PR loop: CI failures, conflicts and review comments reach the
   worker.
 - Background jobs for the polling (Apalis, as in generic and pack).
+- **Don't hard-code the flat case** (for Phase 5): a PR's base may be
+  another PR's branch.
 
 ### Phase 4 — The review loop
 
@@ -155,13 +162,47 @@ before building much on top.*
 - **An inbox**: threads waiting on you, across every worker.
 - **The harness adapter**: deliver a message, know when a turn ends and
   what was said, expose tools. Claude Code first.
+- **Don't hard-code the flat case** (for Phase 5): a thread can be routed
+  to a worker other than the one whose diff it was written on.
 
-### Phase 5 — GitHub reviews in the same model
+### Phase 5 — Stacks and coordination
+
+*jig can't make stacked PRs in a first-class way, and when one agent fans
+work out to others, their feedback never gets back to it. Both are fixed
+by the same two ideas: workers form a tree, and a stack is a thing the
+server knows about.*
+
+- **A stack**: an ordered chain of branches, each based on the one below,
+  each with a PR targeting the one below.
+- **You state a preference, the agent decides how.** A ticket or a spawn
+  can say "stack this" (or "one PR"); how the work splits into layers is
+  the coordinating agent's call.
+- **One coordinating agent** owns the work. It may write every layer
+  itself or spawn a worker per layer; either way it is their parent.
+- **Feedback goes up the tree.** A child's events — PR opened, CI failed,
+  a review comment, finished — are delivered into the coordinator's
+  session, by the same mechanism as a review comment.
+- **The coordinator works through MCP**: spawn a worker, read its threads,
+  reply, with permission over its own children only.
+- **Restacking**: when a lower layer changes, everything above is rebased.
+  Done mechanically where it applies cleanly; a layer's owner is told
+  when it doesn't.
+- **Routing a comment to the right layer**: a comment on layer 3 whose fix
+  belongs in layer 1 goes, by default, to whichever layer introduced the
+  code it is anchored to. The coordinator can overrule that.
+- **Merging bottom-up**, retargeting the PRs above as each lands — and
+  rebasing them when the merge was a squash.
+
+Tickets' blocked-by relation gets a second reading here: jig read it as
+"wait until the blocker has merged"; in a stack it means "start on top of
+the blocker's branch now".
+
+### Phase 6 — GitHub reviews in the same model
 
 - Outside reviews pulled in as threads.
 - The agent's replies posted back to the GitHub thread.
 
-### Phase 6 — Learning from the conversations
+### Phase 7 — Learning from the conversations
 
 - Record which context versions each worker had.
 - **Promote a correction**: one action on a thread turns it into an edit
@@ -200,6 +241,12 @@ propose, a person decides".
 
 ## Open questions
 
+- **Stacks: who restacks?** The server, mechanically, or each layer's
+  agent? And what happens to layers above while a lower one is being
+  reworked?
+- **Stacks: one session or several?** Does the coordinator write all the
+  layers itself by default, spawning children only when the work is
+  parallel?
 - **Delivery timing**: when you comment while an agent is mid-task, queue
   the comment until it's idle, or interrupt?
 - **Who can reach the server**: only your tailnet, or the open internet
