@@ -10,6 +10,8 @@ pub struct Ctx {
     server: Option<String>,
     /// `--api-key` / `NIT_API_KEY`, else the saved login's.
     api_key: Option<String>,
+    /// `--api-key` / `NIT_API_KEY` alone.
+    given_api_key: Option<String>,
     /// The config file as it is on disk.
     pub saved: Config,
 }
@@ -30,13 +32,24 @@ impl Ctx {
         Ok(Self {
             server: cli.server.clone().or_else(|| saved.server.clone()),
             api_key: cli.api_key.clone().or_else(|| saved.api_key.clone()),
+            given_api_key: cli.api_key.clone(),
             saved,
         })
     }
 
+    /// The configured server's URL.
+    pub fn server(&self) -> Result<&str, CtxError> {
+        self.server.as_deref().ok_or(CtxError::NoServer)
+    }
+
+    /// The key given on this invocation, ignoring the saved one: what
+    /// `nit login` is being asked to save.
+    pub fn given_api_key(&self) -> Option<&str> {
+        self.given_api_key.as_deref()
+    }
+
     /// A client for the configured server, with the key if there is one.
     pub fn client(&self) -> Result<Client, CtxError> {
-        let server = self.server.as_deref().ok_or(CtxError::NoServer)?;
-        Ok(Client::new(server, self.api_key.clone()))
+        Ok(Client::new(self.server()?, self.api_key.clone()))
     }
 }

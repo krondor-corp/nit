@@ -1,48 +1,195 @@
-//! The `nit-server` binary: read the config, open the database, serve
-//! until told to stop.
+//! The `nit-server` binary. With no arguments (or `serve`) it reads the
+//! config, opens the database and serves until told to stop. The other
+//! commands are the operator's: workspaces, and the keys that act in
+//! them ([`nit_server::admin`]).
 
+use std::fmt::Display;
 use std::process::ExitCode;
 
+use chrono::{DateTime, SecondsFormat, Utc};
+use clap::{Args, Parser, Subcommand};
+
+use nit_server::admin::{self, AdminError, KeyEntry};
 use nit_server::config::Config;
 use nit_server::db::Database;
 use nit_server::runtime::{Service, ShutdownHandle};
 use nit_server::server::HttpServer;
 use nit_server::state::AppState;
+use nit_server::workspaces::Workspace;
+
+#[derive(Parser)]
+#[command(
+    name = "nit-server",
+    about = "The nit server, and the commands its operator runs beside it",
+    disable_help_subcommand = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the server (the default)
+    Serve,
+    /// The workspaces on this server
+    #[command(subcommand)]
+    Workspace(WorkspaceCommand),
+    /// The API keys that may call this server
+    #[command(subcommand)]
+    Key(KeyCommand),
+}
+
+#[derive(Subcommand)]
+enum WorkspaceCommand {
+    /// Make a workspace
+    Create(WorkspaceCreate),
+    /// List the workspaces
+    Ls,
+}
+
+#[derive(Args)]
+struct WorkspaceCreate {
+    /// Its short name: lowercase letters, digits and dashes
+    slug: String,
+    /// What to call it (defaults to the slug)
+    #[arg(long)]
+    name: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum KeyCommand {
+    /// Mint a key. The token is printed once and can't be read back
+    Create(KeyCreate),
+    /// List keys, revoked ones included
+    Ls(KeyLs),
+    /// Stop a key working
+    Revoke(KeyRevoke),
+}
+
+#[derive(Args)]
+struct KeyCreate {
+    /// The workspace the key acts in
+    workspace: String,
+    /// What the key is for: a machine, an agent
+    #[arg(long, default_value = "default")]
+    name: String,
+}
+
+#[derive(Args)]
+struct KeyLs {
+    /// Only this workspace's keys
+    workspace: Option<String>,
+}
+
+#[derive(Args)]
+struct KeyRevoke {
+    /// The start of the key's token, as `key ls` shows it
+    prefix: String,
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    let cli = Cli::parse();
     let config = match Config::from_env() {
         Ok(config) => config,
-        Err(e) => {
-            eprintln!("nit-server: {e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return fail(e),
     };
-    tracing_subscriber::fmt()
-        .with_max_level(config.log_level)
-        .init();
-
+    let serving = matches!(cli.command, None | Some(Command::Serve));
+    if serving {
+        tracing_subscriber::fmt()
+            .with_max_level(config.log_level)
+            .init();
+    }
     let db = match Database::open(&config.database_path()).await {
         Ok(db) => db,
-        Err(e) => {
-            tracing::error!("{e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return fail(e),
     };
-    for provider in &config.auth.providers {
-        if let Some(warning) = provider.startup_warning() {
-            tracing::warn!("{warning}");
-        }
-    }
-    if config.auth.google().is_some() && config.auth.admin_emails.is_empty() {
-        tracing::warn!(
-            "google sign-in is on but NIT_ADMIN_EMAILS is empty: nobody can create an account"
-        );
-    }
 
-    let state = AppState::new(&config, db);
+    let done = match cli.command {
+        None | Some(Command::Serve) => {
+            serve(&config, db).await;
+            Ok(())
+        }
+        Some(Command::Workspace(command)) => workspace(command, &db).await,
+        Some(Command::Key(command)) => key(command, &db).await,
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(e),
+    }
+}
+
+fn fail(e: impl Display) -> ExitCode {
+    eprintln!("nit-server: {e}");
+    ExitCode::FAILURE
+}
+
+async fn serve(config: &Config, db: Database) {
+    let state = AppState::new(config.listen_address, db);
     let (mut handle, shutdown_rx) = ShutdownHandle::new();
     handle.push(HttpServer::spawn(state, shutdown_rx));
     handle.wait().await;
-    ExitCode::SUCCESS
+}
+
+async fn workspace(command: WorkspaceCommand, db: &Database) -> Result<(), AdminError> {
+    match command {
+        WorkspaceCommand::Create(args) => {
+            let made = Workspace::create(&args.slug, args.name.as_deref(), db).await?;
+            eprintln!("created the workspace {}", made.slug());
+            eprintln!("next: nit-server key create {}", made.slug());
+        }
+        WorkspaceCommand::Ls => {
+            for w in Workspace::list(db).await? {
+                println!("{:<24} {}", w.slug(), w.name());
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn key(command: KeyCommand, db: &Database) -> Result<(), AdminError> {
+    match command {
+        KeyCommand::Create(args) => {
+            let (entry, token) = admin::create_key(db, &args.workspace, &args.name).await?;
+            // The token alone on stdout, so it can be piped or captured.
+            println!("{token}");
+            eprintln!(
+                "a key \"{}\" for the workspace {}. This is the only time it is shown.",
+                entry.key.name(),
+                entry.workspace.slug()
+            );
+            eprintln!("on the machine that will use it: nit login --server <this server's url>");
+        }
+        KeyCommand::Ls(args) => {
+            for entry in admin::keys(db, args.workspace.as_deref()).await? {
+                println!("{}", key_line(&entry));
+            }
+        }
+        KeyCommand::Revoke(args) => {
+            let revoked = admin::revoke_key(db, &args.prefix).await?;
+            eprintln!("revoked \"{}\" ({})", revoked.name(), revoked.prefix());
+        }
+    }
+    Ok(())
+}
+
+fn key_line(entry: &KeyEntry) -> String {
+    let key = &entry.key;
+    let state = match (key.revoked_at(), key.last_used_at()) {
+        (Some(at), _) => format!("revoked {}", date(at)),
+        (None, Some(at)) => format!("last used {}", date(at)),
+        (None, None) => "never used".to_string(),
+    };
+    format!(
+        "{:<12} {:<20} {:<20} {}",
+        key.prefix(),
+        entry.workspace.slug(),
+        key.name(),
+        state
+    )
+}
+
+fn date(at: &DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }

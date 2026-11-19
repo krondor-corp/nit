@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use nit_api::docs::DocWritten;
 
-use super::{author, path, written};
+use super::{path, via, written};
 use crate::docs;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -32,7 +32,7 @@ impl Procedure for DocEdit {
             &self.old,
             &self.new,
             self.expect_version,
-            author(ctx),
+            via(ctx),
         )
         .await?;
         Ok(written(&path, done))

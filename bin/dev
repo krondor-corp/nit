@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 #
-# nit's dev loop: the server, restarted on a change under crates/, with
-# dev sign-in on (any email signs in; loopback only). Ctrl-C stops it.
+# nit's dev loop: the server, restarted on a change under crates/. Ctrl-C
+# stops it.
 #
-# Everything the server reads from the environment can be set first:
+# To call it you need a key. In another terminal, once:
+#   cargo run -p nit-server -- workspace create dev
+#   cargo run -p nit-server -- key create dev --name laptop
+#   nit login --server http://127.0.0.1:7410      # paste the key
+#
+# Everything the server reads from the environment can be set first (the
+# key commands above read the same NIT_DATA_DIR):
 #   LISTEN_ADDRESS=127.0.0.1:7411 NIT_DATA_DIR=/tmp/nit ./bin/dev
 
 set -euo pipefail
@@ -16,9 +22,7 @@ command -v cargo-watch >/dev/null 2>&1 || {
     exit 1
 }
 
-export NIT_AUTH="${NIT_AUTH:-dev-trust}"
-
-echo "==> watching the server (crates/); sign-in: $NIT_AUTH" >&2
+echo "==> watching the server (crates/)" >&2
 exec cargo watch --quiet \
     --watch crates --watch Cargo.toml \
-    --exec 'run -p nit-server --features dev-login'
+    --exec 'run -p nit-server'

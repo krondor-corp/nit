@@ -18,8 +18,10 @@ this section wins; the phases below have not been rewritten yet.
   a cargo feature.
 - **No web client.** It was built and removed. Everything is the CLI,
   later a terminal UI.
-- **No Google sign-in.** Still in the code; what replaces it is open
-  (see "Open questions").
+- **No user accounts and no sign-in.** A caller is an API key in a
+  workspace; keys are made and revoked on the server's machine
+  (`nit-server key …`). Google sign-in, sessions, device login and the
+  user tables were built and removed.
 - **Editing skills in nit is not a goal.** Skills are harness
   instructions written into a worktree at spawn. The document store is
   still in the code and has no planned use.
@@ -81,11 +83,11 @@ Settled. Reopen one by changing this section, not by drifting.
 | Codebase | New repo, from scratch. No jig code. |
 | Shape | A server with clients: a CLI, an MCP surface for agents, later a terminal UI. No web client. |
 | Structure | zim's: a CLI crate, a typed API crate, a core crate, a server crate. |
-| Web client | None (removed 2026-11-19). The only HTML is the few sign-in pages. |
+| Web client | None (removed 2026-11-19). The server serves no pages. |
 | Procedures | Every operation is a typed procedure, served over `/rpc` and (when catalogued) `/mcp` — pack's pattern. No bespoke endpoints. |
 | Database | SQLite. Postgres only if embeddings earn it. |
-| Sign-in | Google OAuth; a dev-trust provider for local dev (zim's design). The CLI logs in by device authorization. |
-| Workspaces | In the data model from the start. A workspace owns repos, context and conversations; a key acts in one. |
+| Callers | No user accounts. An API key acts in one workspace and is the whole of a caller's identity. Keys are minted, listed and revoked by commands on the server's machine; `nit login` saves one. |
+| Workspaces | In the data model from the start. A workspace holds the connections (Linear, GitHub) and the profiles and repos under them; a key acts in one. Made by the operator. |
 | Tickets | Linear stays the tracker. nit keeps only what Linear can't know (which worker has a ticket, its PR). |
 | Planning documents | Specs, roadmaps and design notes live in Linear, not in nit and not in version control. A ticket's linked documents travel with it into the agent's context. |
 | Shared context | Narrowed (2026-11-17): a small set of **harness skills** — prefilled instructions for working inside nit's harness, which you can edit. Not a general skills library and not a document store. See "Skills, narrowed". |
@@ -112,13 +114,13 @@ end.
   in and run an `on_create` command. No server, no login, no network.
 - **Server** (`crates/nit-server`): one process, SQLite, graceful
   shutdown.
-- **Sign-in**: Google OAuth with a CSRF-guarded round trip; dev-trust
-  behind a cargo feature and refused off loopback; a chooser that returns
-  you where you were going; no account linking across providers.
-- **Device login** (`nit login`): the CLI asks for a code, a browser
-  approves it into a workspace, the CLI collects an API key once.
-- **Workspaces**: a personal one per account; keys bound to a workspace;
-  the call context carries it.
+- **Keys**: `nit-server workspace create | ls` and `nit-server key create
+  | ls | revoke` on the server's machine; a token is shown once and only
+  its hash is kept. `/rpc` and `/mcp` take it as a bearer token.
+- **`nit login`**: given a key (a prompt that doesn't echo, stdin, or
+  `--api-key`), checks the server accepts it, saves it.
+- **Workspaces**: made by the operator; keys bound to one; the call
+  context carries it.
 - **Procedures**: the registry, `/rpc` (JSON-RPC 2.0), and `/mcp` (an
   opt-in catalogue as MCP tools). Two procedures so far: `whoami` and
   `server_info`.
@@ -333,10 +335,11 @@ propose, a person decides".
 - **Peek and type**: see a session's screen and send it keys through the
   server, for any multiplexer.
 - **Isolation**: sandboxing agents beyond a worktree. Needed before
-  inviting anyone you don't fully trust (see below).
-- **Invites and roles**: other people in a workspace.
-- **Server-side key management**: list and revoke keys; `nit logout`
-  revoking the key, not only forgetting it.
+  giving a key to anyone you don't fully trust (see below).
+- **People**: accounts, roles and scoped keys, if the server is ever
+  shared with someone who shouldn't have everything.
+- **Keys from the CLI**: `nit logout` revoking the key, not only
+  forgetting it.
 - **Shell integration**: `cd` into a worktree from `nit wt`.
 - **One binary**: `nit server run`, instead of a separate `nit-server`.
 
@@ -366,10 +369,6 @@ propose, a person decides".
   is worth a look before Phase 4 starts.
 - **Delivery timing**: when you comment while an agent is mid-task, queue
   the comment until it's idle, or interrupt?
-- **What sign-in becomes without Google**: keys minted on the server
-  (`nit-server key create`, pasted into the client), and whether user
-  records and browser sessions stay at all or a key simply belongs to a
-  workspace.
 - **What a profile holds**, exactly, and whether a repo can sit under
   more than one.
 - **The review loop (Phase 4)**: in the current span, or after the
@@ -388,19 +387,15 @@ propose, a person decides".
 
 - **A workspace separates data, not execution.** Once the server runs
   agents, every workspace's workers will run as the same user on the same
-  machine, with the same credentials. Invite only people you trust until
-  isolation exists.
-- **Google's ID token signature is not verified.** It comes straight from
-  Google's token endpoint over TLS, which the OpenID Connect spec allows;
-  the audience and issuer are checked. Noted so it is a choice, not an
-  oversight.
-- **Device-login grants are in memory.** One server process only; a
-  restart drops logins in progress.
-- **Google sign-in admits only `NIT_ADMIN_EMAILS`**, as admins. There is
-  no other way to get an account until invites exist.
-- **Google sign-in has not been run against Google.** Its decisions are
-  tested (who gets an account, the CSRF guard, the redirect); the real
-  round trip needs an OAuth client and has not been exercised.
+  machine, with the same credentials. Give keys only to people you trust
+  until isolation exists.
+- **A key is all-or-nothing.** Whoever holds one can do everything in its
+  workspace; there are no roles or scopes, and no record of which person
+  used it beyond the key's name.
+- **Keys travel in the clear unless you add TLS.** The server speaks
+  plain HTTP; off loopback it belongs behind a reverse proxy.
+- **Making a key needs a shell on the server.** There is no way to mint
+  one remotely.
 
 ## Lessons to carry over from jig
 

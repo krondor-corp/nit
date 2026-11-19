@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use crate::runtime::Service;
 use crate::state::AppState;
 
-/// The HTTP server: `/rpc`, `/mcp`, `/auth/*` and health, on
+/// The HTTP server: `/rpc`, `/mcp` and health, on
 /// `LISTEN_ADDRESS`.
 pub struct HttpServer;
 
@@ -29,7 +29,7 @@ impl Service for HttpServer {
                 return;
             }
         };
-        tracing::info!("listening on {address} ({})", state.auth.host_name);
+        tracing::info!("listening on {address}");
         let served = axum::serve(listener, http::router(state))
             .with_graceful_shutdown(async move {
                 let _ = shutdown_rx.changed().await;

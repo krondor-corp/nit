@@ -29,12 +29,8 @@ impl Render for DocHistoryOutput {
             };
             write!(
                 f,
-                "v{:<3} {}  {:>8}  {} via {}",
-                v.version,
-                v.created_at,
-                what,
-                v.author.as_deref().unwrap_or("(removed account)"),
-                v.via,
+                "v{:<3} {}  {:>8}  via {}",
+                v.version, v.created_at, what, v.via,
             )?;
         }
         Ok(())

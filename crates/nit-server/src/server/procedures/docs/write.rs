@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use nit_api::docs::DocWritten;
 
-use super::{author, path, tags, written};
+use super::{path, tags, via, written};
 use crate::docs;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -35,7 +35,7 @@ impl Procedure for DocWrite {
             &self.content,
             tags.as_deref(),
             self.expect_version,
-            author(ctx),
+            via(ctx),
         )
         .await?;
         Ok(written(&path, done))

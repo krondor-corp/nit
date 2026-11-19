@@ -45,12 +45,11 @@ A procedure's error is one of three: `InvalidParams` (the caller's
 mistake), `Failed` (a domain failure — over MCP this is an `isError`
 result the agent can read, not a protocol error), `Internal`.
 
-A procedure gets a `Ctx`: the user, the workspace the call acts in, the
-API key if one was used, and the app state. It never sees HTTP.
+A procedure gets a `Ctx`: the API key that is calling, the workspace it
+acts in, and the app state. It never sees HTTP.
 
 Don't add a bespoke endpoint for something a procedure can do. The
-endpoints that aren't procedures are the ones that can't be: the sign-in
-flows and health.
+only endpoint that isn't one is health.
 
 ## Subjects and delivery
 
@@ -60,14 +59,12 @@ handlers and procedures. Delivery depends on subjects; a subject never
 imports from `server/`.
 
 Models have private fields and public getters. Queries are methods on the
-model (`User::find_by_email`), taking `&Database`.
+model (`Workspace::find_by_slug`), taking `&Database`.
 
 ## Workspaces
 
-Everything that isn't an account belongs to a workspace. New tables carry
-`workspace_id`. A call acts in exactly one workspace: an API key's, or
-for a browser session the one named in `x-nit-workspace` (else the
-caller's first).
+Everything belongs to a workspace. New tables carry `workspace_id`. A
+call acts in exactly one workspace: its API key's.
 
 A workspace separates data. It does not isolate execution; see
 ROADMAP.md.
@@ -78,8 +75,8 @@ Shared context is text at a path in a workspace, with tags
 (`crates/nit-server/src/docs/`). Three rules:
 
 - **Every change is a version.** `documents` holds the latest;
-  `document_versions` holds all of them, each with its author and what it
-  came through. Changes go only through `docs::write`, `edit` and
+  `document_versions` holds all of them, each with the key it came
+  through. Changes go only through `docs::write`, `edit` and
   `remove`.
 - **Deleting keeps the history.** The row is marked, not removed.
 - **A write can name the version it expects** (`expect_version`; 0 for
@@ -89,27 +86,22 @@ Shared context is text at a path in a workspace, with tags
 Paths and tags are checked once, into `DocPath` and `Tag`; a bad one is
 the caller's mistake (`InvalidParams`), not a domain failure.
 
-## Sign-in
+## Keys
 
-- **Providers** are a list (`NIT_AUTH`). Each mounts its own routes; a
-  disabled one 404s. Configuration fails closed: an unknown provider,
-  missing credentials, or a loopback-only provider on a public host
-  refuses to start.
-- **`dev-trust`** exists only in `--features dev-login` builds.
-- **One place mints sessions** (`http/auth/session.rs`), whichever
-  provider asserted the email. An account belongs to the provider that
-  created it; they are never linked.
-- **`next`** carries where the visitor was going through sign-in, and is
-  always a same-origin path (`http/auth/return_to.rs`).
-- **Extractors** by what they demand: `OptionalUser`, `RequireUser`
-  (a browser; redirects to sign in), `Caller` (the API; answers with
-  status codes, never redirects).
-- **The CLI** logs in by device authorization: it never sees a password,
-  and gets an API key bound to a workspace.
+There are no user accounts, sessions or sign-in pages.
 
-The sign-in pages are the only server-rendered HTML (askama, in
-`crates/nit-server/templates/auth/`). There is no web client: people
-use the CLI.
+- **A caller is an API key.** A key acts in one workspace, and holding it
+  is the whole of the authority. `Caller` (`server/http/auth.rs`) is the
+  one extractor: a live bearer token, or a 401.
+- **Keys are made on the server's machine**, never over HTTP:
+  `nit-server workspace create`, `nit-server key create | ls | revoke`
+  (`src/admin.rs`, wired in `main.rs`). They open the database directly;
+  being able to run them is being able to read it. A running server sees
+  the change at once.
+- **A token is shown once.** Only its SHA-256 is stored; `key ls` shows
+  the first characters, which is also what `key revoke` takes.
+- **The CLI** (`nit login`) is given a key, checks the server accepts it,
+  and saves it. It never mints one.
 
 ## Services
 
@@ -142,9 +134,8 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
 ## Tests
 
 - Named for the behaviour, in plain words:
-  `a_device_can_only_be_approved_into_your_own_workspace`.
+  `a_revoked_key_stops_working_at_once`.
 - `nit-core`: real git, in temp repos.
 - `nit-server`: the real router over an in-memory database
-  (`tests/common`). `tests/flow.rs` needs `--features dev-login`.
+  (`tests/common`).
 - A test for a bug is run against the unfixed code first, to see it fail.
-- Both feature sets must pass: `make test` runs each.

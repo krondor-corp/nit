@@ -45,8 +45,6 @@ chrono = { version = "0.4", features = ["serde"] }
 rand = "0.9"
 sha2 = "0.10"
 base64 = "0.22"
-jsonwebtoken = "9"
-urlencoding = "2"
 clap = { version = "4", features = ["derive", "env"] }
 colored = "2"
 directories = "5"

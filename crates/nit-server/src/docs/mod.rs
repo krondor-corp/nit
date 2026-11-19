@@ -55,22 +55,12 @@ pub struct Summary {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Version {
     pub version: i64,
-    /// The author's email, if the account still exists.
-    pub author: Option<String>,
-    /// What the change came through: an API key's name, or `session`.
+    /// The name of the API key the change came through.
     pub via: String,
     /// This change deleted the document.
     pub deleted: bool,
     pub size: i64,
     pub created_at: DateTime<Utc>,
-}
-
-/// Who is making a change, for the record.
-#[derive(Debug, Clone, Copy)]
-pub struct Author<'a> {
-    pub user_id: Uuid,
-    /// An API key's name, or `session`.
-    pub via: &'a str,
 }
 
 /// What a write did.
@@ -262,7 +252,7 @@ pub async fn write(
     content: &str,
     tags: Option<&[Tag]>,
     expect_version: Option<i64>,
-    author: Author<'_>,
+    via: &str,
 ) -> Result<Written, DocError> {
     if content.len() > CONTENT_MAX {
         return Err(DocError::TooLarge(content.len()));
@@ -295,7 +285,7 @@ pub async fn write(
             .bind(now)
             .execute(&mut *tx)
             .await?;
-            record(&mut tx, id, 1, content, &tags, false, author, now).await?;
+            record(&mut tx, id, 1, content, &tags, false, via, now).await?;
             Written {
                 version: 1,
                 changed: true,
@@ -330,7 +320,7 @@ pub async fn write(
             .execute(&mut *tx)
             .await?;
             record(
-                &mut tx, row.id, version, content, &new_tags, false, author, now,
+                &mut tx, row.id, version, content, &new_tags, false, via, now,
             )
             .await?;
             Written {
@@ -353,7 +343,7 @@ pub async fn edit(
     old: &str,
     new: &str,
     expect_version: Option<i64>,
-    author: Author<'_>,
+    via: &str,
 ) -> Result<Written, DocError> {
     if old.is_empty() {
         return Err(DocError::EditEmpty);
@@ -380,7 +370,7 @@ pub async fn edit(
             actual: current.version,
         });
     }
-    write(db, workspace_id, path, &content, None, Some(pinned), author).await
+    write(db, workspace_id, path, &content, None, Some(pinned), via).await
 }
 
 /// Delete the document at `path`. Its history is kept; writing to the
@@ -390,7 +380,7 @@ pub async fn remove(
     workspace_id: Uuid,
     path: &DocPath,
     expect_version: Option<i64>,
-    author: Author<'_>,
+    via: &str,
 ) -> Result<i64, DocError> {
     let mut tx = db.begin().await?;
     let row = find(&mut tx, workspace_id, path)
@@ -407,7 +397,7 @@ pub async fn remove(
         .bind(row.id)
         .execute(&mut *tx)
         .await?;
-    record(&mut tx, row.id, version, "", &row.tags, true, author, now).await?;
+    record(&mut tx, row.id, version, "", &row.tags, true, via, now).await?;
     tx.commit().await?;
     Ok(version)
 }
@@ -423,9 +413,9 @@ pub async fn history(
         .await?
         .ok_or_else(|| DocError::NotFound(path.to_string()))?;
     let versions = sqlx::query_as(
-        "SELECT v.version, u.email AS author, v.via, v.deleted, \
+        "SELECT v.version, v.via, v.deleted, \
          length(CAST(v.content AS BLOB)) AS size, v.created_at \
-         FROM document_versions v LEFT JOIN users u ON u.id = v.author_id \
+         FROM document_versions v \
          WHERE v.document_id = ? ORDER BY v.version DESC",
     )
     .bind(row.id)
@@ -455,20 +445,19 @@ async fn record(
     content: &str,
     tags: &str,
     deleted: bool,
-    author: Author<'_>,
+    via: &str,
     at: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO document_versions \
-         (document_id, version, content, tags, author_id, via, deleted, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         (document_id, version, content, tags, via, deleted, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(document_id)
     .bind(version)
     .bind(content)
     .bind(tags)
-    .bind(author.user_id)
-    .bind(author.via)
+    .bind(via)
     .bind(deleted)
     .bind(at)
     .execute(&mut **tx)

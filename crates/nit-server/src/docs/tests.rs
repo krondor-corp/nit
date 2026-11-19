@@ -1,55 +1,28 @@
 use super::*;
-use crate::auth::{ProviderKind, User};
 use crate::workspaces::Workspace;
 
-/// A database with Ada, her workspace, and Grace's beside it.
+/// The key every change in these tests comes through.
+const VIA: &str = "laptop";
+
+/// A database with a workspace, and another beside it.
 struct World {
     db: Database,
-    ada: Uuid,
     workspace: Uuid,
     other_workspace: Uuid,
 }
 
 async fn world() -> World {
     let db = Database::in_memory().await.unwrap();
-    let ada = User::create(
-        "ada@example.com",
-        "Ada",
-        false,
-        ProviderKind::Google,
-        None,
-        &db,
-    )
-    .await
-    .unwrap();
-    let grace = User::create(
-        "grace@example.com",
-        "Grace",
-        false,
-        ProviderKind::Google,
-        None,
-        &db,
-    )
-    .await
-    .unwrap();
-    let workspace = Workspace::create_personal(&ada, &db).await.unwrap().id();
-    let other_workspace = Workspace::create_personal(&grace, &db).await.unwrap().id();
+    let workspace = Workspace::create("ada", None, &db).await.unwrap().id();
+    let other_workspace = Workspace::create("grace", None, &db).await.unwrap().id();
     World {
         db,
-        ada: ada.id(),
         workspace,
         other_workspace,
     }
 }
 
 impl World {
-    fn author(&self) -> Author<'static> {
-        Author {
-            user_id: self.ada,
-            via: "nit cli on laptop",
-        }
-    }
-
     async fn put(&self, path: &str, content: &str) -> Written {
         write(
             &self.db,
@@ -58,7 +31,7 @@ impl World {
             content,
             None,
             None,
-            self.author(),
+            VIA,
         )
         .await
         .unwrap()
@@ -159,7 +132,7 @@ async fn tags_are_kept_unless_the_write_gives_new_ones() {
         "one",
         Some(&tags_of(&["skill", "lang/rust"])),
         None,
-        w.author(),
+        VIA,
     )
     .await
     .unwrap();
@@ -178,7 +151,7 @@ async fn tags_are_kept_unless_the_write_gives_new_ones() {
         "two",
         Some(&tags_of(&["skill"])),
         None,
-        w.author(),
+        VIA,
     )
     .await
     .unwrap();
@@ -194,7 +167,7 @@ async fn a_writer_who_names_a_stale_version_is_told_not_overwritten() {
     w.put("a.md", "two, by someone else").await;
 
     // Ada's editor still thinks it is at version 1.
-    let stale = write(&w.db, w.workspace, &path, "mine", None, Some(1), w.author()).await;
+    let stale = write(&w.db, w.workspace, &path, "mine", None, Some(1), VIA).await;
     assert!(matches!(
         stale,
         Err(DocError::Conflict {
@@ -206,7 +179,7 @@ async fn a_writer_who_names_a_stale_version_is_told_not_overwritten() {
     assert_eq!(w.get("a.md").await.unwrap().content, "two, by someone else");
 
     // With the right version it goes through.
-    let fresh = write(&w.db, w.workspace, &path, "mine", None, Some(2), w.author())
+    let fresh = write(&w.db, w.workspace, &path, "mine", None, Some(2), VIA)
         .await
         .unwrap();
     assert_eq!(fresh.version, 3);
@@ -216,27 +189,10 @@ async fn a_writer_who_names_a_stale_version_is_told_not_overwritten() {
 async fn expecting_version_zero_means_create_only() {
     let w = world().await;
     let path = path_of("a.md");
-    write(
-        &w.db,
-        w.workspace,
-        &path,
-        "first",
-        None,
-        Some(0),
-        w.author(),
-    )
-    .await
-    .unwrap();
-    let again = write(
-        &w.db,
-        w.workspace,
-        &path,
-        "second",
-        None,
-        Some(0),
-        w.author(),
-    )
-    .await;
+    write(&w.db, w.workspace, &path, "first", None, Some(0), VIA)
+        .await
+        .unwrap();
+    let again = write(&w.db, w.workspace, &path, "second", None, Some(0), VIA).await;
     assert!(matches!(again, Err(DocError::Conflict { actual: 1, .. })));
 }
 
@@ -247,17 +203,9 @@ async fn an_edit_replaces_the_one_place_it_names() {
     w.put("a.md", "Use anyhow in libraries.\nUse clap for flags.")
         .await;
 
-    let edited = edit(
-        &w.db,
-        w.workspace,
-        &path,
-        "anyhow",
-        "thiserror",
-        None,
-        w.author(),
-    )
-    .await
-    .unwrap();
+    let edited = edit(&w.db, w.workspace, &path, "anyhow", "thiserror", None, VIA)
+        .await
+        .unwrap();
     assert_eq!(edited.version, 2);
     assert_eq!(
         w.get("a.md").await.unwrap().content,
@@ -271,23 +219,14 @@ async fn an_edit_that_could_land_in_two_places_or_none_is_refused() {
     let path = path_of("a.md");
     w.put("a.md", "Use anyhow. Really, Use anyhow.").await;
 
-    let twice = edit(
-        &w.db,
-        w.workspace,
-        &path,
-        "Use anyhow",
-        "x",
-        None,
-        w.author(),
-    )
-    .await;
+    let twice = edit(&w.db, w.workspace, &path, "Use anyhow", "x", None, VIA).await;
     assert!(matches!(
         twice,
         Err(DocError::EditAmbiguous { count: 2, .. })
     ));
-    let nowhere = edit(&w.db, w.workspace, &path, "missing", "x", None, w.author()).await;
+    let nowhere = edit(&w.db, w.workspace, &path, "missing", "x", None, VIA).await;
     assert!(matches!(nowhere, Err(DocError::EditNotFound(_))));
-    let empty = edit(&w.db, w.workspace, &path, "", "x", None, w.author()).await;
+    let empty = edit(&w.db, w.workspace, &path, "", "x", None, VIA).await;
     assert!(matches!(empty, Err(DocError::EditEmpty)));
     // Nothing changed.
     assert_eq!(w.get("a.md").await.unwrap().version, 1);
@@ -299,7 +238,7 @@ async fn an_edit_against_a_stale_version_is_a_conflict() {
     let path = path_of("a.md");
     w.put("a.md", "one").await;
     w.put("a.md", "one two").await;
-    let stale = edit(&w.db, w.workspace, &path, "one", "1", Some(1), w.author()).await;
+    let stale = edit(&w.db, w.workspace, &path, "one", "1", Some(1), VIA).await;
     assert!(matches!(stale, Err(DocError::Conflict { .. })));
 }
 
@@ -308,23 +247,20 @@ async fn a_deleted_document_is_gone_but_its_history_is_not() {
     let w = world().await;
     let path = path_of("a.md");
     w.put("a.md", "one").await;
-    let version = remove(&w.db, w.workspace, &path, None, w.author())
-        .await
-        .unwrap();
+    let version = remove(&w.db, w.workspace, &path, None, VIA).await.unwrap();
     assert_eq!(version, 2);
 
     assert!(matches!(w.get("a.md").await, Err(DocError::NotFound(_))));
     assert!(w.paths(None, &[]).await.is_empty());
     assert!(matches!(
-        remove(&w.db, w.workspace, &path, None, w.author()).await,
+        remove(&w.db, w.workspace, &path, None, VIA).await,
         Err(DocError::NotFound(_))
     ));
 
     let changes = history(&w.db, w.workspace, &path).await.unwrap();
     assert_eq!(changes.len(), 2);
     assert!(changes[0].deleted);
-    assert_eq!(changes[0].author.as_deref(), Some("ada@example.com"));
-    assert_eq!(changes[0].via, "nit cli on laptop");
+    assert_eq!(changes[0].via, VIA);
     assert!(!changes[1].deleted);
 }
 
@@ -339,13 +275,11 @@ async fn writing_to_a_deleted_path_brings_it_back_as_the_next_version() {
         "one",
         Some(&tags_of(&["skill"])),
         None,
-        w.author(),
+        VIA,
     )
     .await
     .unwrap();
-    remove(&w.db, w.workspace, &path, None, w.author())
-        .await
-        .unwrap();
+    remove(&w.db, w.workspace, &path, None, VIA).await.unwrap();
 
     let back = w.put("a.md", "reborn").await;
     assert_eq!(
@@ -381,7 +315,7 @@ async fn listing_filters_by_folder_and_by_every_tag_given() {
             "x",
             Some(&tags_of(&tags)),
             None,
-            w.author(),
+            VIA,
         )
         .await
         .unwrap();
@@ -422,22 +356,14 @@ async fn one_workspace_cannot_see_or_touch_another_s_documents() {
         .unwrap()
         .is_empty());
     assert!(matches!(
-        remove(&w.db, w.other_workspace, &path, None, w.author()).await,
+        remove(&w.db, w.other_workspace, &path, None, VIA).await,
         Err(DocError::NotFound(_))
     ));
 
     // The same path in the other workspace is a different document.
-    write(
-        &w.db,
-        w.other_workspace,
-        &path,
-        "grace's",
-        None,
-        None,
-        w.author(),
-    )
-    .await
-    .unwrap();
+    write(&w.db, w.other_workspace, &path, "grace's", None, None, VIA)
+        .await
+        .unwrap();
     assert_eq!(w.get("secret.md").await.unwrap().content, "ada's");
 }
 
@@ -452,7 +378,7 @@ async fn a_document_over_the_size_limit_is_refused() {
         &huge,
         None,
         None,
-        w.author(),
+        VIA,
     )
     .await;
     assert!(matches!(result, Err(DocError::TooLarge(_))));

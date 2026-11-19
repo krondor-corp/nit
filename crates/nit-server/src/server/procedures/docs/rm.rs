@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use nit_api::docs::DocRmOutput;
 
-use super::{author, path};
+use super::{path, via};
 use crate::docs;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -29,7 +29,7 @@ impl Procedure for DocRm {
             ctx.workspace.id(),
             &path,
             self.expect_version,
-            author(ctx),
+            via(ctx),
         )
         .await?;
         Ok(DocRmOutput {

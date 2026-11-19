@@ -4,12 +4,11 @@
 //! |---|---|
 //! | `POST /rpc` | Every procedure, as plain JSON-RPC 2.0 |
 //! | `POST /mcp` | The catalogued procedures, as MCP tools |
-//! | `/auth/*` | Sign-in: the chooser, each provider, device login for the CLI |
 //! | `GET /_status/healthz` | Liveness |
 //! | `GET /` | One line saying what this is |
 //!
-//! There is no web client: people use the `nit` CLI. `/rpc` and `/mcp`
-//! answer with status codes, never login redirects.
+//! There are no pages and no sign-in: people use the `nit` CLI, and every
+//! call to `/rpc` or `/mcp` carries an API key ([`auth::Caller`]).
 
 pub mod auth;
 pub mod health;
@@ -28,25 +27,18 @@ use crate::state::AppState;
 
 /// Content Security Policy on every response.
 ///
-/// Everything comes from this origin, and the sign-in pages run no
-/// scripts. Styles allow `'unsafe-inline'` for those pages' own
-/// `<style>`. Nothing may frame them.
-const CSP: &str = "default-src 'self'; \
-                   script-src 'self'; \
-                   style-src 'self' 'unsafe-inline'; \
-                   img-src 'self' data:; \
-                   object-src 'none'; \
-                   base-uri 'self'; \
-                   frame-ancestors 'none'";
+/// The server sends JSON and plain text, never a page, so a browser
+/// shown a response may load and run nothing, and nothing may frame it.
+const CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 
-/// What `/` says. Sign-in lands here when it had nowhere else to go.
-const ROOT: &str = "This is a nit server. Use the nit CLI: nit login --server <this address>\n";
+/// What `/` says to someone who opens the server in a browser.
+const ROOT: &str = "This is a nit server. Use the nit CLI: nit login --server <this address>\n\
+                    Keys are made on the server: nit-server key create <workspace>\n";
 
 pub fn router(state: AppState) -> Router {
     Router::new()
         .nest("/rpc", rpc::router())
         .nest("/mcp", mcp::router())
-        .nest("/auth", auth::router(&state))
         .nest("/_status", health::router())
         .route("/", get(|| async { ROOT }))
         .layer(SetResponseHeaderLayer::if_not_present(

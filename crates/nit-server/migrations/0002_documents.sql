@@ -27,9 +27,7 @@ CREATE TABLE document_versions (
     version     INTEGER NOT NULL,
     content     TEXT NOT NULL,
     tags        TEXT NOT NULL,
-    -- Who made the change, and through what: an API key's name, or
-    -- 'session' for the web client.
-    author_id   BLOB REFERENCES users (id) ON DELETE SET NULL,
+    -- The name of the API key the change came through.
     via         TEXT NOT NULL,
     -- This version is the document being deleted.
     deleted     INTEGER NOT NULL DEFAULT 0,

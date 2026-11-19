@@ -7,7 +7,7 @@ use crate::Method;
 
 pub const NAME: &str = "whoami";
 
-/// The authenticated caller's identity — no input.
+/// Which key this is, and where it acts — no input.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct WhoAmI {}
 
@@ -18,26 +18,12 @@ impl Method for WhoAmI {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WhoAmIOutput {
-    pub email: String,
-    pub name: String,
-    /// Whether the caller administers this server.
-    pub is_admin: bool,
-    /// How this call was authenticated: `"session"` (a browser cookie) or
-    /// `"api_key"`.
-    pub via: String,
-    /// The API key's name, when the call used one.
-    pub api_key: Option<String>,
-    /// The slug of the workspace this call acts in.
+    /// The slug of the workspace this key acts in.
     pub workspace: String,
-    /// Every workspace the caller belongs to.
-    pub workspaces: Vec<WorkspaceRef>,
-}
-
-/// A workspace the caller belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct WorkspaceRef {
-    pub slug: String,
-    pub name: String,
-    /// `"owner"` or `"member"`.
-    pub role: String,
+    /// What a person calls that workspace.
+    pub workspace_name: String,
+    /// The key's name: what it was made for.
+    pub api_key: String,
+    /// The start of the key's token, as `nit-server key ls` shows it.
+    pub key_prefix: String,
 }

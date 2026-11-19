@@ -35,21 +35,18 @@ use serde_json::{json, Map, Value};
 
 pub use nit_api::Method;
 
-use crate::auth::{ApiKey, User};
+use crate::auth::ApiKey;
 use crate::state::AppState;
 use crate::workspaces::Workspace;
 
-/// Per-call context: who is calling, in which workspace, and the shared
-/// state. Procedures depend on this, not on the transport or its
+/// Per-call context: the key that is calling, its workspace, and the
+/// shared state. Procedures depend on this, not on the transport or its
 /// extractors.
 pub struct Ctx<'a> {
-    pub user: &'a User,
-    /// The workspace the call acts in: the key's, or for a browser session
-    /// the one it named (else its first).
+    /// The workspace the call acts in: the key's.
     pub workspace: &'a Workspace,
-    /// `Some` only when the caller used an API key (a bearer token);
-    /// session-cookie callers have `None`.
-    pub api_key: Option<&'a ApiKey>,
+    /// The key the caller used. It is all the identity a caller has.
+    pub api_key: &'a ApiKey,
     pub state: &'a AppState,
 }
 

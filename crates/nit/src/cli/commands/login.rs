@@ -1,15 +1,14 @@
-//! `nit login` — device authorization. Ask the server for a code, send
-//! the user to a browser to approve it (signing in there, with whatever
-//! providers the server offers), poll until it is approved, and save the
-//! key the server minted.
+//! `nit login` — save a server and an API key for it.
+//!
+//! Keys are made on the server (`nit-server key create <workspace>`), not
+//! here. This takes one — from `--api-key` / `NIT_API_KEY`, piped on
+//! stdin, or typed at a prompt that doesn't echo — checks the server
+//! accepts it, and saves it.
 
-use std::process::Command;
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::io::{self, IsTerminal};
 
 use clap::Args;
 use nit_api::auth::WhoAmI;
-use serde_json::{json, Value};
 
 use crate::cli::client::{Client, ClientError};
 use crate::cli::config::{self, Config, ConfigError};
@@ -18,11 +17,7 @@ use crate::cli::op::{NoOutput, Op};
 use crate::cli::ui;
 
 #[derive(Args)]
-pub struct Login {
-    /// Print the link without trying to open a browser
-    #[arg(long)]
-    pub no_browser: bool,
-}
+pub struct Login {}
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoginError {
@@ -32,8 +27,12 @@ pub enum LoginError {
     Client(#[from] ClientError),
     #[error(transparent)]
     Config(#[from] ConfigError),
-    #[error("the code expired before it was approved: run `nit login` again")]
-    Expired,
+    #[error("could not read the key: {0}")]
+    Read(#[source] io::Error),
+    #[error("no key given: make one on the server with `nit-server key create <workspace>`")]
+    NoKey,
+    #[error("{0} did not accept that key: check it, or make one with `nit-server key create <workspace>`")]
+    Rejected(String),
 }
 
 impl Op for Login {
@@ -41,50 +40,26 @@ impl Op for Login {
     type Error = LoginError;
 
     fn run(&self, ctx: &Ctx) -> Result<NoOutput, LoginError> {
-        let client = ctx.client()?;
-
-        let grant = client.post_json("/auth/device/code", json!({ "client": hostname() }))?;
-        let device_code = field(&grant, "device_code")?;
-        let user_code = field(&grant, "user_code")?;
-        let link = field(&grant, "verification_uri_complete")?;
-        let interval = grant["interval"].as_u64().unwrap_or(2).max(1);
-        let expires_in = grant["expires_in"].as_u64().unwrap_or(600);
-
-        ui::progress(&format!(
-            "To sign in, open:\n    {}\n  and check the code is {}",
-            ui::highlight(link),
-            ui::highlight(user_code),
-        ));
-        if !self.no_browser {
-            open_browser(link);
-        }
-        ui::progress("waiting for you to approve it…");
-
-        let deadline = Instant::now() + Duration::from_secs(expires_in);
-        let token = loop {
-            if Instant::now() >= deadline {
-                return Err(LoginError::Expired);
-            }
-            sleep(Duration::from_secs(interval));
-            let poll =
-                client.post_json("/auth/device/token", json!({ "device_code": device_code }))?;
-            match poll["status"].as_str() {
-                Some("authorization_pending") => continue,
-                Some("approved") => break field(&poll, "api_key")?.to_string(),
-                _ => return Err(LoginError::Expired),
-            }
+        let server = ctx.server()?;
+        let key = match ctx.given_api_key() {
+            Some(key) => key.to_string(),
+            None => read_key(server)?,
         };
 
+        // Nothing is saved until the server has accepted the key.
+        let client = Client::new(server, Some(key.clone()));
+        let me = client.call(&WhoAmI {}).map_err(|e| match e {
+            ClientError::Unauthorized(server) => LoginError::Rejected(server),
+            other => LoginError::Client(other),
+        })?;
         let path = config::save(&Config {
             server: Some(client.server().to_string()),
-            api_key: Some(token.clone()),
+            api_key: Some(key),
         })?;
-        // Prove the key works, and say who it is.
-        let me = Client::new(client.server(), Some(token)).call(&WhoAmI {})?;
         ui::success(&format!(
-            "logged in to {} as {}, in the workspace {}",
+            "logged in to {} with the key \"{}\", in the workspace {}",
             client.server(),
-            ui::highlight(&me.email),
+            me.api_key,
             ui::highlight(&me.workspace),
         ));
         ui::progress(&format!("saved to {}", path.display()));
@@ -92,28 +67,20 @@ impl Op for Login {
     }
 }
 
-fn field<'a>(value: &'a Value, name: &'static str) -> Result<&'a str, ClientError> {
-    value[name].as_str().ok_or(ClientError::Shape(name))
-}
-
-/// This machine's name, for naming the key the login mints.
-fn hostname() -> String {
-    Command::new("hostname")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "unknown device".to_string())
-}
-
-/// Best effort: the link is printed either way.
-fn open_browser(url: &str) {
-    #[cfg(target_os = "macos")]
-    let program = "open";
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let program = "xdg-open";
-    #[cfg(windows)]
-    let program = "explorer";
-    let _ = Command::new(program).arg(url).spawn();
+/// The key, from stdin when it is piped, else from a prompt that doesn't
+/// echo.
+fn read_key(server: &str) -> Result<String, LoginError> {
+    let stdin = io::stdin();
+    let raw = if stdin.is_terminal() {
+        rpassword::prompt_password(format!("API key for {server}: ")).map_err(LoginError::Read)?
+    } else {
+        let mut line = String::new();
+        stdin.read_line(&mut line).map_err(LoginError::Read)?;
+        line
+    };
+    let key = raw.trim();
+    if key.is_empty() {
+        return Err(LoginError::NoKey);
+    }
+    Ok(key.to_string())
 }

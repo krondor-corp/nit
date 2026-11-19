@@ -1,7 +1,9 @@
 //! API keys: bearer tokens for the CLI and agents.
 //!
-//! A key acts as its user, in one workspace. The token is shown once, when
-//! it is minted; only its SHA-256 is stored.
+//! A key acts in one workspace, and is all the identity a caller has.
+//! Keys are minted and revoked on the server (`nit-server key …`, see
+//! [`crate::admin`]). The token is shown once, when it is minted; only its
+//! SHA-256 is stored.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{DateTime, Utc};
@@ -9,7 +11,6 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::User;
 use crate::db::Database;
 
 const TOKEN_PREFIX: &str = "nit_";
@@ -17,13 +18,11 @@ const TOKEN_RANDOM_BYTES: usize = 32;
 /// How much of a token is kept to tell keys apart: `nit_` and seven more.
 const DISPLAY_PREFIX_LEN: usize = 11;
 
-const COLUMNS: &str =
-    "id, user_id, workspace_id, name, prefix, created_at, last_used_at, revoked_at";
+const COLUMNS: &str = "id, workspace_id, name, prefix, created_at, last_used_at, revoked_at";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ApiKey {
     id: Uuid,
-    user_id: Uuid,
     workspace_id: Uuid,
     name: String,
     prefix: String,
@@ -37,19 +36,18 @@ impl ApiKey {
         self.id
     }
 
-    pub fn user_id(&self) -> Uuid {
-        self.user_id
-    }
-
     /// The workspace this key acts in.
     pub fn workspace_id(&self) -> Uuid {
         self.workspace_id
     }
 
+    /// What the key is for: a machine, an agent.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// The start of the token: enough to tell keys apart, and what
+    /// `nit-server key revoke` takes.
     pub fn prefix(&self) -> &str {
         &self.prefix
     }
@@ -66,11 +64,10 @@ impl ApiKey {
         self.revoked_at.as_ref()
     }
 
-    /// Mint a key for `user_id` in `workspace_id`. Returns the row and the
-    /// raw token, which is never recoverable afterwards.
+    /// Mint a key in `workspace_id`. Returns the row and the raw token,
+    /// which is never recoverable afterwards.
     pub async fn mint(
         db: &Database,
-        user_id: Uuid,
         workspace_id: Uuid,
         name: &str,
     ) -> Result<(Self, String), sqlx::Error> {
@@ -80,11 +77,10 @@ impl ApiKey {
         let prefix: String = token.chars().take(DISPLAY_PREFIX_LEN).collect();
 
         let key = sqlx::query_as(&format!(
-            "INSERT INTO api_keys (id, user_id, workspace_id, name, token_hash, prefix, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}"
+            "INSERT INTO api_keys (id, workspace_id, name, token_hash, prefix, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}"
         ))
         .bind(Uuid::new_v4())
-        .bind(user_id)
         .bind(workspace_id)
         .bind(name)
         .bind(hash(&token))
@@ -95,9 +91,9 @@ impl ApiKey {
         Ok((key, token))
     }
 
-    /// The user and key a raw bearer token belongs to, if it is a live
-    /// key. Notes the use, best effort.
-    pub async fn verify(db: &Database, token: &str) -> Result<Option<(User, Self)>, sqlx::Error> {
+    /// The key a raw bearer token is, if it is a live one. Notes the
+    /// use, best effort.
+    pub async fn verify(db: &Database, token: &str) -> Result<Option<Self>, sqlx::Error> {
         if !token.starts_with(TOKEN_PREFIX) {
             return Ok(None);
         }
@@ -110,9 +106,6 @@ impl ApiKey {
         let Some(key) = key else {
             return Ok(None);
         };
-        let Some(user) = User::find_by_id(key.user_id, db).await? else {
-            return Ok(None);
-        };
         if let Err(e) = sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE id = ?")
             .bind(Utc::now())
             .bind(key.id)
@@ -121,7 +114,31 @@ impl ApiKey {
         {
             tracing::debug!("could not note api key use: {e}");
         }
-        Ok(Some((user, key)))
+        Ok(Some(key))
+    }
+
+    /// Every key, revoked ones included, oldest first; in one workspace
+    /// when `workspace_id` is given.
+    pub async fn list(db: &Database, workspace_id: Option<Uuid>) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM api_keys WHERE (?1 IS NULL OR workspace_id = ?1) \
+             ORDER BY created_at, prefix"
+        ))
+        .bind(workspace_id)
+        .fetch_all(&**db)
+        .await
+    }
+
+    /// The live keys whose token starts with `prefix`.
+    pub async fn live_with_prefix(db: &Database, prefix: &str) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM api_keys \
+             WHERE revoked_at IS NULL AND substr(prefix, 1, length(?1)) = ?1 \
+             ORDER BY created_at"
+        ))
+        .bind(prefix)
+        .fetch_all(&**db)
+        .await
     }
 
     /// Stop this key working. Returns whether it was live.

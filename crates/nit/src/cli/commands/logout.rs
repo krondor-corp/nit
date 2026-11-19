@@ -1,7 +1,7 @@
 //! `nit logout` — forget the saved login on this machine.
 //!
-//! The key itself stays valid on the server until it is revoked there;
-//! revoking from the CLI is on the roadmap.
+//! The key itself stays valid until it is revoked on the server
+//! (`nit-server key revoke`).
 
 use clap::Args;
 

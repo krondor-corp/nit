@@ -2,4 +2,4 @@
 
 pub mod whoami;
 
-pub use whoami::{WhoAmI, WhoAmIOutput, WorkspaceRef};
+pub use whoami::{WhoAmI, WhoAmIOutput};

@@ -16,7 +16,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use nit_api::docs::DocWritten;
 
 use super::{Ctx, ProcedureError};
-use crate::docs::{Author, DocError, DocPath, Tag, Written};
+use crate::docs::{DocError, DocPath, Tag, Written};
 
 /// A path param, or `InvalidParams`: a malformed path is the caller's
 /// mistake, not a domain failure.
@@ -29,12 +29,9 @@ fn tags(raw: &[String]) -> Result<Vec<Tag>, ProcedureError> {
     Tag::set(raw).map_err(|e| ProcedureError::InvalidParams(format!("tags: {e}")))
 }
 
-/// Who is making this change: the caller, through their key or session.
-fn author<'a>(ctx: &'a Ctx<'_>) -> Author<'a> {
-    Author {
-        user_id: ctx.user.id(),
-        via: ctx.api_key.map(|k| k.name()).unwrap_or("session"),
-    }
+/// What this change is recorded as coming through: the caller's key.
+fn via<'a>(ctx: &'a Ctx<'_>) -> &'a str {
+    ctx.api_key.name()
 }
 
 fn timestamp(at: &DateTime<Utc>) -> String {

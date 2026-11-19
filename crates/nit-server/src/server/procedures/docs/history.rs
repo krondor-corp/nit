@@ -30,7 +30,6 @@ impl Procedure for DocHistory {
             .into_iter()
             .map(|v| DocVersion {
                 version: v.version,
-                author: v.author,
                 via: v.via,
                 deleted: v.deleted,
                 size: v.size,

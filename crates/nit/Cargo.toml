@@ -19,6 +19,7 @@ thiserror = { workspace = true }
 clap = { workspace = true }
 colored = { workspace = true }
 reqwest = { workspace = true, features = ["blocking"] }
+rpassword = "7"
 
 [dev-dependencies]
 tempfile = { workspace = true }

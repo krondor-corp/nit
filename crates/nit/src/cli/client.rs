@@ -1,6 +1,5 @@
 //! The client for a nit server: typed procedure calls over `/rpc`, plus
-//! the two things that aren't procedures (device login, and `/mcp` itself
-//! for checking what an agent would see).
+//! `/mcp` itself, for checking what an agent would see.
 //!
 //! NOTE(canonical): server calls go through [`Client::call`] with a
 //! `nit_api::Method`. The method name and the output type both come from
@@ -14,7 +13,7 @@ use reqwest::blocking::{Client as Http, RequestBuilder, Response};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 
-/// How long one request may take. Device login polls; nothing waits long.
+/// How long one request may take. Nothing waits long.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Client {
@@ -78,14 +77,6 @@ impl Client {
     /// an agent connected there would get.
     pub fn mcp(&self, method: &str, params: Value) -> Result<Value, ClientError> {
         self.jsonrpc("/mcp", method, params)
-    }
-
-    /// POST JSON to a path that isn't JSON-RPC (the device-login
-    /// endpoints), unauthenticated.
-    pub fn post_json(&self, path: &str, body: Value) -> Result<Value, ClientError> {
-        let response = self.send(self.http.post(self.url(path)).json(&body))?;
-        let response = self.checked(response)?;
-        response.json().map_err(|source| self.transport(source))
     }
 
     fn jsonrpc(&self, path: &str, method: &str, params: Value) -> Result<Value, ClientError> {

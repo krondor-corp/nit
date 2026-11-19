@@ -29,9 +29,7 @@ pub struct DocHistoryOutput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DocVersion {
     pub version: i64,
-    /// Who made it, by email, if the account still exists.
-    pub author: Option<String>,
-    /// What it came through: an API key's name, or `session`.
+    /// The name of the API key it came through.
     pub via: String,
     /// This change deleted the document.
     pub deleted: bool,

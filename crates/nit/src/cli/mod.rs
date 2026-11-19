@@ -55,11 +55,11 @@ command_enum! {
         /// Worktrees in this repository, under .nit/ (no server needed)
         #[command(subcommand, visible_alias = "wt")]
         Worktree(worktree::WorktreeCommand),
-        /// Log in to a nit server (a browser approves this device)
+        /// Save a server and an API key for it (keys are made on the server)
         Login(login::Login),
         /// Forget the saved login
         Logout(logout::Logout),
-        /// Who the server says you are, and which workspace you act in
+        /// Which key this machine uses, and the workspace it acts in
         Whoami(whoami::Whoami),
         /// What the server is and what it can be asked
         Info(info::Info),

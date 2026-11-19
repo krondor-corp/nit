@@ -7,7 +7,7 @@ what is decided, and what is next.
 ## Quick reference
 
 ```bash
-make check      # fmt, clippy, tests — both server shapes
+make check      # fmt, clippy, tests
 make test
 make dev        # the server on 127.0.0.1:7410, restarted on change
 cargo run -p nit -- <args>
@@ -32,6 +32,9 @@ matter most:
   registered once.
 - **Everything belongs to a workspace.** A new table carries
   `workspace_id`; a procedure acts in `ctx.workspace`.
+- **There are no users.** A caller is an API key in a workspace
+  (`ctx.api_key`). Keys are made on the server's machine
+  (`nit-server key …`, `src/admin.rs`), never over HTTP.
 - **`nit-core` stays local and synchronous.**
 - **Imports go at the top of the file.** No fully-qualified paths inline.
 - **Tests read as behaviour**: named for what a person or program
