@@ -2,10 +2,9 @@
 //! surfaces.
 //!
 //! Each procedure's typed input and output live here, so the server
-//! (`nit-server`, which executes procedures) and its clients (the `nit` CLI,
-//! later the web client) depend on one type-checked contract. This crate
-//! carries no execution logic and nothing of the server's state — only data
-//! shapes — so it compiles anywhere, wasm32 included.
+//! (`nit-server`, which executes procedures) and its clients (the `nit` CLI)
+//! depend on one type-checked contract. This crate carries no execution
+//! logic and nothing of the server's state — only data shapes.
 //!
 //! One file per method: `auth/whoami.rs` holds `whoami`'s name, input and
 //! output.

@@ -680,66 +680,17 @@ async fn a_change_from_the_browser_is_recorded_as_a_session() {
     assert_eq!(history["result"]["versions"][0]["via"], "session");
 }
 
-// ── The web client ──────────────────────────────────────────────────
-
-/// Whether `reply` is the app (or, where it was never built, the message
-/// saying so) rather than a trip to sign in. The tests don't depend on a
-/// Trunk build having been run.
-fn is_the_app(reply: &Reply) -> bool {
-    match reply.status {
-        StatusCode::OK => reply
-            .content_type
-            .as_deref()
-            .is_some_and(|t| t.starts_with("text/html")),
-        StatusCode::NOT_FOUND => reply.body.contains("isn't built"),
-        _ => false,
-    }
-}
+// ── Everything else ─────────────────────────────────────────────────
 
 #[tokio::test]
-async fn the_app_is_only_served_to_someone_signed_in() {
+async fn there_is_no_web_app_only_a_line_saying_what_this_is() {
     let server = server().await;
-
-    // A stranger following a deep link signs in first, and comes back to it.
-    let stranger = server.get("/docs/skills/errors.md", None).await;
-    assert_eq!(stranger.status, StatusCode::SEE_OTHER);
-    assert_eq!(
-        stranger.location.as_deref(),
-        Some("/auth/login?next=%2Fdocs%2Fskills%2Ferrors.md")
-    );
-    assert_eq!(
-        server.get("/", None).await.location.as_deref(),
-        Some("/auth/login")
-    );
-    // `index.html` is the app itself, not a public asset.
-    assert_eq!(
-        server.get("/index.html", None).await.status,
-        StatusCode::SEE_OTHER
-    );
+    let root = server.get("/", None).await;
+    assert_eq!(root.status, StatusCode::OK);
+    assert!(root.body.contains("nit login"), "{}", root.body);
 
     let (cookie, _) = sign_in(&server, "ada@example.com", "/").await;
-    for path in [
-        "/",
-        "/docs",
-        "/docs/skills/errors.md",
-        "/settings",
-        "/anything/else",
-    ] {
-        let reply = server.get(path, Some(&cookie)).await;
-        assert!(
-            is_the_app(&reply),
-            "{path}: {} {}",
-            reply.status,
-            reply.body
-        );
-    }
-}
-
-#[tokio::test]
-async fn the_app_s_routes_never_shadow_the_api() {
-    let server = server().await;
-    let (cookie, _) = sign_in(&server, "ada@example.com", "/").await;
-    // A GET on an API path is not the app: those routes are POST-only.
+    // A GET on an API path is refused: those routes are POST-only.
     for path in ["/rpc", "/mcp"] {
         let reply = server.get(path, Some(&cookie)).await;
         assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED, "{path}");
@@ -748,8 +699,14 @@ async fn the_app_s_routes_never_shadow_the_api() {
         server.get("/_status/healthz", None).await.status,
         StatusCode::OK
     );
-    // Nothing unmatched under the server's own prefixes is the app.
-    for path in ["/auth/nope", "/rpc/extra", "/mcp/extra", "/_status/nope"] {
+    // Nothing else is a page, signed in or not.
+    for path in [
+        "/docs",
+        "/settings",
+        "/index.html",
+        "/auth/nope",
+        "/rpc/extra",
+    ] {
         let reply = server.get(path, Some(&cookie)).await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
     }
@@ -758,14 +715,9 @@ async fn the_app_s_routes_never_shadow_the_api() {
 #[tokio::test]
 async fn every_response_carries_the_content_security_policy() {
     let server = server().await;
-    let (cookie, _) = sign_in(&server, "ada@example.com", "/").await;
-    for (path, cookie) in [
-        ("/", Some(cookie.as_str())),
-        ("/auth/login", None),
-        ("/_status/healthz", None),
-    ] {
+    for path in ["/", "/auth/login", "/_status/healthz"] {
         let policy = server
-            .get(path, cookie)
+            .get(path, None)
             .await
             .content_security_policy
             .unwrap_or_else(|| panic!("{path} has no policy"));
@@ -774,8 +726,8 @@ async fn every_response_carries_the_content_security_policy() {
             policy.contains("frame-ancestors 'none'"),
             "{path}: {policy}"
         );
-        // Scripts come from this origin only; nothing is evaluated from
-        // strings (wasm instantiation aside).
-        assert!(!policy.contains("'unsafe-eval'"), "{path}: {policy}");
+        // Scripts come from this origin only; nothing inline, nothing
+        // evaluated.
+        assert!(policy.contains("script-src 'self';"), "{path}: {policy}");
     }
 }

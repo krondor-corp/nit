@@ -4,7 +4,32 @@
 what has been decided, what is built, and what comes next, in order.
 Change it when a decision changes.
 
-Last updated: 2026-11-17.
+Last updated: 2026-11-19.
+
+## Direction, as of 2026-11-19
+
+The scope narrowed. Where this section and the rest of the file disagree,
+this section wins; the phases below have not been rewritten yet.
+
+- **The priority is nit as a basic orchestration engine on one central
+  server.** That is Phase 2 and 3 below: repos, workers, spawning from
+  tickets, the PR loop.
+- **nit replaces jig.** One binary; a worktree-only build may sit behind
+  a cargo feature.
+- **No web client.** It was built and removed. Everything is the CLI,
+  later a terminal UI.
+- **No Google sign-in.** Still in the code; what replaces it is open
+  (see "Open questions").
+- **Editing skills in nit is not a goal.** Skills are harness
+  instructions written into a worktree at spawn. The document store is
+  still in the code and has no planned use.
+- **Tuning prompts and skills from conversations (Phase 7) is deferred.**
+- **A workspace** holds the connections: a Linear account, a GitHub
+  account or org, later shared context. **A profile** is a project within
+  a workspace: its repos and how work is spawned for them. Both are
+  edited as TOML in `$EDITOR` from the CLI.
+- **The server may be exposed to the internet** behind its own
+  authentication; it does not assume a tailnet.
 
 ## What nit is for
 
@@ -54,9 +79,9 @@ Settled. Reopen one by changing this section, not by drifting.
 | Decision | Choice |
 |---|---|
 | Codebase | New repo, from scratch. No jig code. |
-| Shape | A server with clients: a CLI, an MCP surface for agents, later a web client. |
+| Shape | A server with clients: a CLI, an MCP surface for agents, later a terminal UI. No web client. |
 | Structure | zim's: a CLI crate, a typed API crate, a core crate, a server crate. |
-| Web client | Yew + WASM, as in zim. Not server-rendered pages. The only templates are the few sign-in pages. |
+| Web client | None (removed 2026-11-19). The only HTML is the few sign-in pages. |
 | Procedures | Every operation is a typed procedure, served over `/rpc` and (when catalogued) `/mcp` — pack's pattern. No bespoke endpoints. |
 | Database | SQLite. Postgres only if embeddings earn it. |
 | Sign-in | Google OAuth; a dev-trust provider for local dev (zim's design). The CLI logs in by device authorization. |
@@ -112,15 +137,10 @@ Phase 1, shared context — done:
   and change shared context. Their input schemas come from the input
   structs' doc comments.
 - **`nit docs`** in the CLI, including `nit docs edit` in `$EDITOR`.
-- **The web client** (`crates/nit-server/web`): a Yew + WASM app, built by
-  Trunk and embedded in the server, served only to a signed-in user. It
-  calls the same typed `nit-api` contract as the CLI. Its first page is
-  the document editor: a filterable list, an editor that saves against
-  the version it loaded, a Markdown preview that shows a document's own
-  HTML as text, and history with view and restore. A settings page shows
-  the account, workspaces, and how to connect the CLI and an agent.
-- **The dev loop** (`make dev`): the server restarts on a Rust change and
-  the web client rebuilds on a change to its source.
+- **The dev loop** (`make dev`): the server restarts on a Rust change.
+
+A web client (a Yew + WASM document editor) was built in this phase and
+removed on 2026-11-19; it is in the history at `7066d8a`.
 
 ## Next, in order
 
@@ -194,19 +214,12 @@ What this means for what Phase 1 built:
 
 ### Phase 1 — Shared context (done)
 
-Documents, their procedures, the CLI and the web editor are built; see
-"Built" above. Left over, for the phases that need them:
+Documents, their procedures and the CLI are built; see "Built" above. Left over, for the phases that need them:
 
 - **Shipping and seeding the harness skills** (see "Skills, narrowed"):
   the defaults, seeding a workspace, resetting one to its shipped
   version. That also answers which documents go into a worktree: the
   harness skills, all of them.
-- **Editing niceties**: a warning before leaving with unsaved changes, a
-  diff between versions, renaming a document, a folder tree instead of a
-  flat list.
-- **Live updates**: the list and an open document don't notice a change
-  made elsewhere until a save or a reload. Server-sent events would fix
-  that, and the review loop will need them anyway.
 
 Prior art: the old `krondor-corp/pack` repo (document and tag model, the
 editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
@@ -316,7 +329,7 @@ propose, a person decides".
 
 ### Later
 
-- **The web client beyond documents**: workers, diffs and threads.
+- **A terminal UI**: workers, diffs and threads.
 - **Peek and type**: see a session's screen and send it keys through the
   server, for any multiplexer.
 - **Isolation**: sandboxing agents beyond a worktree. Needed before
@@ -329,7 +342,7 @@ propose, a person decides".
 
 ## Not doing
 
-- A terminal UI as the main client.
+- A web client.
 - Carrying a full terminal through the server.
 - A peer mesh between orchestrating machines, or assigning tickets to
   machines.
@@ -353,15 +366,21 @@ propose, a person decides".
   is worth a look before Phase 4 starts.
 - **Delivery timing**: when you comment while an agent is mid-task, queue
   the comment until it's idle, or interrupt?
-- **Who can reach the server**: only your tailnet, or the open internet
-  with real logins? This decides how much the auth has to carry.
+- **What sign-in becomes without Google**: keys minted on the server
+  (`nit-server key create`, pasted into the client), and whether user
+  records and browser sessions stay at all or a key simply belongs to a
+  workspace.
+- **What a profile holds**, exactly, and whether a repo can sit under
+  more than one.
+- **The review loop (Phase 4)**: in the current span, or after the
+  orchestration engine works.
+- **The worktree-only build**: a cargo feature, or just the same binary
+  used without a server.
 - **`nit spawn` with no server configured**: refuse, or run locally and
   unmonitored?
 - **Rex**: is the client an integration with Rex (actions, a block), or
   just something you run inside it? And does a session on a remote Rex
   server show up in the local app the way this plan assumes?
-- **jig**: does nit's CLI replace it for local worktrees, or do the two
-  coexist?
 - **The name**: taking `pack` means archiving or renaming the old repo and
   site first.
 
@@ -379,11 +398,6 @@ propose, a person decides".
   restart drops logins in progress.
 - **Google sign-in admits only `NIT_ADMIN_EMAILS`**, as admins. There is
   no other way to get an account until invites exist.
-- **The web client has no browser tests in the repo.** It was exercised
-  end to end by driving headless Chrome (28 checks: save, preview,
-  history, restore, a conflict, create, delete), but that script is not
-  checked in. Its pure functions, the Markdown sanitizer among them, are
-  unit-tested.
 - **Google sign-in has not been run against Google.** Its decisions are
   tested (who gets an account, the CSRF guard, the redirect); the real
   round trip needs an OAuth client and has not been exercised.

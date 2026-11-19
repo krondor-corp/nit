@@ -2,7 +2,7 @@
 //!
 //! Dispatches `method` straight to a procedure and returns its structured
 //! result as the JSON-RPC `result`, with no MCP envelope. This is what the
-//! CLI (and later the web client) calls. `http::mcp` is the other surface
+//! CLI calls. `http::mcp` is the other surface
 //! over the same procedures.
 
 use axum::extract::State;

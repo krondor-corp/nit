@@ -1,5 +1,5 @@
 //! Document procedures: a workspace's shared context, read and written by
-//! people (the CLI, the web client) and by agents (MCP).
+//! people (the CLI) and by agents (MCP).
 //!
 //! Every one acts in `ctx.workspace`; there is no parameter that reaches
 //! into another.

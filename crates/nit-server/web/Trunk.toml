@@ -1,8 +1,0 @@
-# Trunk build config. `trunk build` emits to dist/, which the server
-# embeds and serves at the root `/`. The server keeps owning sign-in, the
-# session cookie and the API; this app mounts client-side and calls /rpc.
-[build]
-target = "index.html"
-dist = "dist"
-# Served at the site root.
-public_url = "/"
