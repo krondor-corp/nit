@@ -32,6 +32,23 @@ this section wins; the phases below have not been rewritten yet.
   edited as TOML in `$EDITOR` from the CLI.
 - **The server may be exposed to the internet** behind its own
   authentication; it does not assume a tailnet.
+- **GitHub feedback** (2026-11-19): the nit that spawned a worker polls
+  that worker's PR and delivers what is new (review comments, a failing
+  check, a conflict) to its session. Feedback that arrives while the
+  agent is working is **queued until it is idle**, not interrupted.
+- **An agent answers and resolves review threads through nit** (the CLI
+  or MCP, not yet chosen), never by posting to GitHub itself. nit then
+  knows which comments are the agent's own, which matters on your own
+  PRs, where you and your agent are the same GitHub user.
+
+Current thinking, not yet settled: **nit runs once per OS account** on a
+shared machine. Each person's nit manages their own sessions, in their
+own environment and multiplexer, with their own credentials; a shared
+bot is one more account whose nit has auto-spawn on. Who work is done as
+is then which nit you are talking to, not a concept in the data model.
+The shared project stays in Linear (tickets, assignment) and the repo
+(`nit.toml`). The client would need to hold more than one login (yours
+and the bot's).
 
 ## What nit is for
 
@@ -367,8 +384,6 @@ propose, a person decides".
   skills, and diffs for pull requests. How much of the review loop
   (Phase 4) and of skills should lean on those rather than be built here
   is worth a look before Phase 4 starts.
-- **Delivery timing**: when you comment while an agent is mid-task, queue
-  the comment until it's idle, or interrupt?
 - **What a profile holds**, exactly, and whether a repo can sit under
   more than one.
 - **The review loop (Phase 4)**: in the current span, or after the
