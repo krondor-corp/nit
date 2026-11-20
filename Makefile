@@ -15,9 +15,10 @@ test:
 build:
 	cargo build --release
 
-# The nit CLI, into ~/.cargo/bin.
+# The nit CLI and nit-server, into ~/.cargo/bin.
 install:
 	cargo install --path crates/nit
+	cargo install --path crates/nit-server
 
 # The dev loop: the server, restarted when its source changes.
 dev:

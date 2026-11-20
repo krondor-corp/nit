@@ -115,7 +115,7 @@ behind TLS. See `.env.example` and `crates/nit-server/src/config.rs`.
 make check      # fmt, clippy, tests
 make test
 make build      # release
-make install    # the nit CLI into ~/.cargo/bin
+make install    # nit and nit-server into ~/.cargo/bin
 ```
 
 Conventions are in [docs/PATTERNS.md](docs/PATTERNS.md).
