@@ -2,9 +2,10 @@
 //!
 //! Two kinds of command:
 //!
-//! * **Local** (`nit worktree …`): `nit-core` only. No server, no login,
+//! * **Local** (`nit worktree …`, `nit agent …`): this machine only. No server, no login,
 //!   no network.
-//! * **Server** (`nit login`, `whoami`, `info`, `docs`, `mcp`): a typed client
+//! * **Server** (`nit login`, `whoami`, `info`, `repo`, `spawn`, `worker`,
+//!   `docs`, `mcp`): a typed client
 //!   ([`client`]) over the server's procedures.
 //!
 //! Every subcommand is a struct implementing [`op::Op`]. Results go to
@@ -19,7 +20,9 @@ pub mod ui;
 
 use clap::Parser;
 
-use commands::{docs, info, login, logout, mcp, version, whoami, worktree};
+use commands::{
+    agent, docs, hook, info, login, logout, mcp, repo, spawn, version, whoami, worker, worktree,
+};
 use op::command_enum;
 
 #[derive(Parser)]
@@ -63,6 +66,20 @@ command_enum! {
         Whoami(whoami::Whoami),
         /// What the server is and what it can be asked
         Info(info::Info),
+        /// The repos on the server that work is spawned in
+        #[command(subcommand)]
+        Repo(repo::RepoCommand),
+        /// Start a worker on the server: a worktree and an agent in it
+        Spawn(spawn::Spawn),
+        /// The workers running on the server
+        #[command(subcommand, visible_alias = "workers")]
+        Worker(worker::WorkerCommand),
+        /// Set agents on this machine up to report to nit
+        #[command(subcommand)]
+        Agent(agent::AgentCommand),
+        /// Report what an agent is doing (run by its hooks, not by hand)
+        #[command(hide = true)]
+        Hook(hook::Hook),
         /// The workspace's shared context: skills, docs, roadmaps
         #[command(subcommand, visible_alias = "doc")]
         Docs(docs::DocsCommand),

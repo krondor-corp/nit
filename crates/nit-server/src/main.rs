@@ -4,6 +4,9 @@
 //! them ([`nit_server::admin`]).
 
 use std::fmt::Display;
+use std::fs;
+use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -12,9 +15,11 @@ use clap::{Args, Parser, Subcommand};
 use nit_server::admin::{self, AdminError, KeyEntry};
 use nit_server::config::Config;
 use nit_server::db::Database;
+use nit_server::mux::{self, MuxError};
 use nit_server::runtime::{Service, ShutdownHandle};
 use nit_server::server::HttpServer;
 use nit_server::state::AppState;
+use nit_server::workers::Worker;
 use nit_server::workspaces::Workspace;
 
 #[derive(Parser)]
@@ -107,10 +112,7 @@ async fn main() -> ExitCode {
     };
 
     let done = match cli.command {
-        None | Some(Command::Serve) => {
-            serve(&config, db).await;
-            Ok(())
-        }
+        None | Some(Command::Serve) => return serve(&config, db).await,
         Some(Command::Workspace(command)) => workspace(command, &db).await,
         Some(Command::Key(command)) => key(command, &db).await,
     };
@@ -125,11 +127,43 @@ fn fail(e: impl Display) -> ExitCode {
     ExitCode::FAILURE
 }
 
-async fn serve(config: &Config, db: Database) {
-    let state = AppState::new(config.listen_address, db);
+#[derive(Debug, thiserror::Error)]
+enum ServeError {
+    #[error(transparent)]
+    Mux(#[from] MuxError),
+    #[error("{}: {source}", .path.display())]
+    DataDir {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+async fn serve(config: &Config, db: Database) -> ExitCode {
+    match start(config, db).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(e),
+    }
+}
+
+async fn start(config: &Config, db: Database) -> Result<(), ServeError> {
+    let mux = mux::from_config(&config.mux, config.mux_server.clone())?;
+    // Opening the database made the directory.
+    let data_dir = fs::canonicalize(&config.data_dir).map_err(|source| ServeError::DataDir {
+        path: config.data_dir.clone(),
+        source,
+    })?;
+    let interrupted = Worker::fail_interrupted(&db).await?;
+    if interrupted > 0 {
+        tracing::warn!("{interrupted} worker(s) were mid-setup when the server last stopped");
+    }
+    let state = AppState::new(config.listen_address, db, data_dir, mux);
     let (mut handle, shutdown_rx) = ShutdownHandle::new();
     handle.push(HttpServer::spawn(state, shutdown_rx));
     handle.wait().await;
+    Ok(())
 }
 
 async fn workspace(command: WorkspaceCommand, db: &Database) -> Result<(), AdminError> {

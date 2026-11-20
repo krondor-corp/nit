@@ -5,9 +5,8 @@ worktrees. `nit` is an interim name.
 
 **Where this is going is in [ROADMAP.md](ROADMAP.md).** What exists today:
 the CLI, API keys, the procedure and MCP surface, local worktrees, and
-shared context — the skills and conventions agents are given, as
-versioned documents you edit from the CLI or an agent.
-(Specs and roadmaps live in Linear; see the roadmap.)
+spawning work on the server: a worktree and an agent in a Rex or tmux
+session, whose state you can see and whose session you can type into.
 
 ## Local worktrees
 
@@ -30,6 +29,9 @@ root:
 base = "origin/main"       # what new branches fork from
 copy = [".env"]            # untracked files to copy into a new worktree
 on_create = "npm install"  # run in a new worktree, after the copy
+
+[agent]
+command = "claude"         # what a spawned worker's session runs
 ```
 
 ## The server
@@ -64,6 +66,33 @@ nit mcp tools                              # what an agent would see
 nit mcp config                             # the entry for an agent's MCP config
 ```
 
+## Spawning work
+
+On the machine the server runs on, once per account, so agents report
+what they are doing:
+
+```bash
+nit agent setup            # adds nit's hooks to Claude Code's settings
+nit agent status           # current | outdated | missing
+```
+
+The hooks do nothing in a session nit didn't start. Then, from anywhere
+that is logged in:
+
+```bash
+nit repo add app /srv/code/app     # a checkout on the server's machine
+nit spawn app fix/login -p "the login form loses its error on resubmit"
+nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
+nit worker send app fix/login "also cover the empty-password case"
+nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
+```
+
+A spawn makes the worktree as `nit wt create` would (`nit.toml`'s copy
+and `on_create` included), then starts the agent in a session named
+`nit-<repo>-<branch>`. Sessions go in Rex unless `NIT_MUX=tmux`; attach
+to one with the multiplexer itself. A setup that fails is recorded on
+the worker with what was said, and what it made is kept.
+
 `nit login` also takes the key from `--api-key`, `NIT_API_KEY` or stdin.
 On an installed server the commands are `nit-server workspace create`,
 `nit-server key create | ls | revoke`. They read the same `NIT_DATA_DIR`
@@ -78,7 +107,7 @@ behind TLS. See `.env.example` and `crates/nit-server/src/config.rs`.
 | `crates/nit` | The `nit` CLI |
 | `crates/nit-core` | Local worktrees. Synchronous, no server. |
 | `crates/nit-api` | The typed contract for every procedure, shared by server and clients |
-| `crates/nit-server` | The server: workspaces, API keys, documents, `/rpc`, `/mcp`; and the operator's `nit-server workspace` / `key` commands |
+| `crates/nit-server` | The server: workspaces, API keys, repos, workers, the multiplexer contract, `/rpc`, `/mcp`; and the operator's `nit-server workspace` / `key` commands |
 
 ## Development
 

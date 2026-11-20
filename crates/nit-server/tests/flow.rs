@@ -100,8 +100,16 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "doc_ls",
             "doc_rm",
             "doc_write",
+            "repo_add",
+            "repo_ls",
+            "repo_rm",
             "server_info",
-            "whoami"
+            "whoami",
+            "worker_ls",
+            "worker_report",
+            "worker_rm",
+            "worker_send",
+            "worker_spawn"
         ])
     );
 
@@ -163,8 +171,10 @@ async fn mcp_offers_the_catalogue_as_tools() {
             "doc_ls",
             "doc_rm",
             "doc_write",
+            "repo_ls",
             "server_info",
-            "whoami"
+            "whoami",
+            "worker_ls"
         ]
     );
     // An agent picks a tool from its schema: the params and what each is

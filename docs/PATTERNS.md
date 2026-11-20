@@ -10,11 +10,11 @@ pack (procedures, MCP) and generic (the server runtime).
 |---|---|---|
 | `nit-api` | nothing of ours | no — data shapes only |
 | `nit-core` | nothing of ours | no |
-| `nit-server` | `nit-api` | yes (tokio) |
+| `nit-server` | `nit-api`, `nit-core` | yes (tokio) |
 | `nit` (CLI) | `nit-api`, `nit-core` | no — a blocking HTTP client |
 
 The async runtime stays in the server. The CLI and `nit-core` are plain
-synchronous Rust.
+synchronous Rust; the server calls `nit-core` inside `spawn_blocking`.
 
 ## Procedures
 
@@ -53,7 +53,8 @@ only endpoint that isn't one is health.
 
 ## Subjects and delivery
 
-`nit-server` is organized by **subject** — `auth`, `workspaces`, `docs` — each
+`nit-server` is organized by **subject** — `auth`, `workspaces`, `docs`,
+`repos`, `workers` — each
 owning its models and queries. `server/` is the delivery layer: HTTP
 handlers and procedures. Delivery depends on subjects; a subject never
 imports from `server/`.
@@ -103,6 +104,56 @@ There are no user accounts, sessions or sign-in pages.
 - **The CLI** (`nit login`) is given a key, checks the server accepts it,
   and saves it. It never mints one.
 
+## Workers
+
+A worker is one line of work: a worktree of a registered repo, and an
+agent in a multiplexer session there (`src/workers/`). It is named by
+its repo and branch, and a branch has one worker.
+
+- **State is the row.** `workers` is updated as things happen
+  (`Worker::enter`, `fail`, `started`, `report`); there is no event log.
+- **A spawn returns at once**, with the worker `starting`. Setup runs in
+  a task (`workers::spawn::run`) through two phases, `worktree` then
+  `session`. A failure is recorded with the phase and what was said, and
+  what was made is kept.
+- **Only one spawn of a branch wins**: the table's unique constraint
+  decides, not a check before the insert.
+- **The worktree is made by `nit-core`**, the same call `nit wt create`
+  makes. The server does not have its own.
+- **A worker only removes a worktree it made.** One that was already
+  there fails the spawn and is left alone.
+- **Liveness is asked when a worker is read** (`Worker::observe`), not
+  kept by a timer: a session that ended is seen as `exited` on the next
+  `worker_ls`.
+- **A session calls back with its own key**, minted at spawn and revoked
+  at removal. `NIT_SERVER`, `NIT_API_KEY` and `NIT_WORKER` reach it
+  through a file under the data directory that only the account can
+  read, which the session sources; the key is never on a command line.
+- **Nothing is flat**: a worker's base is any ref, and it can have a
+  parent worker.
+
+## Multiplexers
+
+nit does not carry terminals. What it needs from a multiplexer is the
+`Multiplexer` trait (`src/mux/`): start a session, type into it, tell if
+it's alive, end it. Rex and tmux implement it by running their command
+lines; `Memory` starts nothing and remembers what it was asked, for
+tests. The server uses one, chosen by `NIT_MUX`.
+
+## Agent hooks
+
+Hooks are how nit knows what an agent is doing; a terminal is not
+scraped. Following Rex's `rex skill setup`:
+
+- **Installed once per account** into the agent's own settings
+  (`nit agent setup | status | remove`), not written into each worktree.
+  The rest of the file is left as it was, and setup is safe to repeat.
+- **A hook cannot fail or print**, and outside a worker's session
+  (`NIT_WORKER` unset) it does nothing without starting `nit`.
+- **What a hook does lives in the binary** (`nit hook <activity>` →
+  `worker_report`), so upgrading nit upgrades the hooks. The list of
+  hooks is `HOOKS` in `commands/agent/claude.rs`.
+
 ## Services
 
 Anything long-running implements `runtime::Service` and is spawned with a
@@ -137,5 +188,7 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
   `a_revoked_key_stops_working_at_once`.
 - `nit-core`: real git, in temp repos.
 - `nit-server`: the real router over an in-memory database
-  (`tests/common`).
+  (`tests/common`), with real git repos in a temp directory and the
+  remembering multiplexer. One test starts a real tmux session, on a
+  tmux server of its own that it ends.
 - A test for a bug is run against the unfixed code first, to see it fail.

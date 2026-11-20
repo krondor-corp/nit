@@ -4,6 +4,8 @@
 //! |---|---|---|
 //! | `LISTEN_ADDRESS` | Where to listen | `127.0.0.1:7410` |
 //! | `NIT_DATA_DIR` | Where the database lives | `./data` |
+//! | `NIT_MUX` | The multiplexer workers' sessions go in: `rex` or `tmux` | `rex` |
+//! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the account's own |
 //! | `LOG_LEVEL` | `trace` … `error` | `info` |
 //!
 //! There is nothing to configure about sign-in: callers hold keys minted
@@ -17,6 +19,8 @@ use std::path::PathBuf;
 pub struct Config {
     pub listen_address: SocketAddr,
     pub data_dir: PathBuf,
+    pub mux: String,
+    pub mux_server: Option<String>,
     pub log_level: tracing::Level,
 }
 
@@ -32,6 +36,8 @@ impl Config {
             .unwrap_or_else(|_| "127.0.0.1:7410".to_string())
             .parse()?;
         let data_dir = PathBuf::from(env::var("NIT_DATA_DIR").unwrap_or_else(|_| "data".into()));
+        let mux = env::var("NIT_MUX").unwrap_or_else(|_| "rex".to_string());
+        let mux_server = env::var("NIT_MUX_SERVER").ok().filter(|s| !s.is_empty());
         let log_level = env::var("LOG_LEVEL")
             .ok()
             .and_then(|l| l.parse().ok())
@@ -39,6 +45,8 @@ impl Config {
         Ok(Self {
             listen_address,
             data_dir,
+            mux,
+            mux_server,
             log_level,
         })
     }

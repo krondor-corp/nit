@@ -2,6 +2,12 @@
 
 #![allow(dead_code)]
 
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
 use axum::body::Body;
 use axum::http::header::{
     AUTHORIZATION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, LOCATION, WWW_AUTHENTICATE,
@@ -10,16 +16,24 @@ use axum::http::{Request, Response, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
+use tempfile::TempDir;
+use tokio::time::sleep;
 use tower::ServiceExt;
 
 use nit_server::admin;
 use nit_server::db::Database;
+use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
 use nit_server::state::AppState;
 use nit_server::workspaces::Workspace;
 
 pub struct Server {
     pub state: AppState,
+    /// The multiplexer the server was given, when it is the remembering
+    /// one: what was started and typed.
+    pub mux: Arc<Memory>,
+    /// The server's data directory, and room for a test's repos.
+    pub dir: TempDir,
     router: Router,
 }
 
@@ -41,12 +55,74 @@ impl Reply {
 
 impl Server {
     pub async fn new() -> Self {
+        let mux = Arc::new(Memory::default());
+        Self::with_mux(mux.clone(), mux).await
+    }
+
+    /// A server whose sessions go to a real multiplexer.
+    pub async fn on(mux: Arc<dyn Multiplexer>) -> Self {
+        Self::with_mux(mux, Arc::new(Memory::default())).await
+    }
+
+    async fn with_mux(mux: Arc<dyn Multiplexer>, memory: Arc<Memory>) -> Self {
         let db = Database::in_memory().await.unwrap();
-        let state = AppState::new("127.0.0.1:7410".parse().unwrap(), db);
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().canonicalize().unwrap().join("data");
+        let state = AppState::new("127.0.0.1:7410".parse().unwrap(), db, data, mux);
         Self {
             router: http::router(state.clone()),
             state,
+            mux: memory,
+            dir,
         }
+    }
+
+    /// A git repository with one commit, under the test's directory. Its
+    /// path.
+    pub fn git_repo(&self, name: &str) -> String {
+        let path = self.dir.path().canonicalize().unwrap().join(name);
+        fs::create_dir_all(&path).unwrap();
+        git(&path, &["init", "--quiet", "--initial-branch=main"]);
+        fs::write(path.join("README.md"), "hello\n").unwrap();
+        git(&path, &["add", "."]);
+        git(&path, &["commit", "--quiet", "-m", "first"]);
+        path.to_string_lossy().to_string()
+    }
+
+    /// The result of a call that must succeed.
+    pub async fn ok(&self, key: &str, method: &str, params: Value) -> Value {
+        let reply = self.rpc("/rpc", key, method, params).await.json();
+        assert!(reply["error"].is_null(), "{method} failed: {reply}");
+        reply["result"].clone()
+    }
+
+    /// The error message of a call that must fail.
+    pub async fn refused(&self, key: &str, method: &str, params: Value) -> String {
+        let reply = self.rpc("/rpc", key, method, params).await.json();
+        reply["error"]["message"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{method} did not fail: {reply}"))
+            .to_string()
+    }
+
+    /// The worker on `branch`, once its setup has finished one way or
+    /// the other.
+    pub async fn settled(&self, key: &str, repo: &str, branch: &str) -> Value {
+        for _ in 0..400 {
+            let listed = self.ok(key, "worker_ls", json!({ "repo": repo })).await;
+            let worker = listed["workers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|w| w["branch"] == branch)
+                .unwrap_or_else(|| panic!("no worker on {branch}: {listed}"))
+                .clone();
+            if worker["state"] != "starting" {
+                return worker;
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the worker on {branch} never finished starting");
     }
 
     /// What the operator does: a key called `name` in `workspace`, which
@@ -114,4 +190,26 @@ impl Server {
         )
         .await
     }
+}
+
+/// Run git in `dir` as a fixed author, whatever the machine's config.
+pub fn git(dir: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=nit test",
+            "-c",
+            "user.email=test@nit.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

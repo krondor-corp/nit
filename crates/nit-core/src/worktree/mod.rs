@@ -9,7 +9,7 @@
 //! Setup (copying files, `on_create`) happens only in [`create`].
 
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -131,7 +131,7 @@ pub fn create(
     }
 
     let config = repo.config()?;
-    ignore_worktrees_dir(repo)?;
+    repo.exclude(&format!("/{WORKTREES_DIR}/"))?;
     let target = path.to_string_lossy().to_string();
 
     let source = if ref_exists(repo, &format!("refs/heads/{branch}")) {
@@ -259,40 +259,6 @@ fn default_base(repo: &Repo) -> String {
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "HEAD".to_string())
-}
-
-/// Keep `.nit/` out of `git status` without touching the repo's tracked
-/// `.gitignore`: `.git/info/exclude` is local to this clone.
-fn ignore_worktrees_dir(repo: &Repo) -> Result<(), WorktreeError> {
-    let exclude = repo.root().join(".git").join("info").join("exclude");
-    let line = format!("/{WORKTREES_DIR}/");
-    let current = match fs::read_to_string(&exclude) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
-        Err(source) => {
-            return Err(WorktreeError::Io {
-                path: exclude,
-                source,
-            })
-        }
-    };
-    if current.lines().any(|l| l.trim() == line) {
-        return Ok(());
-    }
-    let io = |source| WorktreeError::Io {
-        path: exclude.clone(),
-        source,
-    };
-    if let Some(parent) = exclude.parent() {
-        fs::create_dir_all(parent).map_err(io)?;
-    }
-    let mut next = current;
-    if !next.is_empty() && !next.ends_with('\n') {
-        next.push('\n');
-    }
-    next.push_str(&line);
-    next.push('\n');
-    fs::write(&exclude, next).map_err(io)
 }
 
 /// Copy the configured untracked files from the main checkout. A path that

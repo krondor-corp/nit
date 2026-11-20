@@ -116,7 +116,7 @@ impl Workspace {
 }
 
 /// Lowercase letters and digits, in groups joined by single dashes.
-fn is_slug(raw: &str) -> bool {
+pub(crate) fn is_slug(raw: &str) -> bool {
     raw.len() <= SLUG_MAX
         && raw.split('-').all(|part| {
             !part.is_empty()

@@ -11,11 +11,9 @@ pub mod ls;
 pub mod rm;
 pub mod write;
 
-use chrono::{DateTime, SecondsFormat, Utc};
-
 use nit_api::docs::DocWritten;
 
-use super::{Ctx, ProcedureError};
+use super::{timestamp, Ctx, ProcedureError};
 use crate::docs::{DocError, DocPath, Tag, Written};
 
 /// A path param, or `InvalidParams`: a malformed path is the caller's
@@ -32,10 +30,6 @@ fn tags(raw: &[String]) -> Result<Vec<Tag>, ProcedureError> {
 /// What this change is recorded as coming through: the caller's key.
 fn via<'a>(ctx: &'a Ctx<'_>) -> &'a str {
     ctx.api_key.name()
-}
-
-fn timestamp(at: &DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 fn written(path: &DocPath, written: Written) -> DocWritten {

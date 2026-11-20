@@ -2,7 +2,8 @@
 //! surface.
 //!
 //! One process. Code is organized by **subject** ([`auth`],
-//! [`workspaces`], [`docs`]): each subject owns its models and queries. The delivery
+//! [`workspaces`], [`docs`], [`repos`], [`workers`]): each subject owns
+//! its models and queries. The delivery
 //! layer ([`server`]) depends on subjects; subjects never import
 //! `server`.
 //!
@@ -10,6 +11,7 @@
 //!   (workspaces and keys).
 //! * [`config`]: the environment.
 //! * [`db`]: the SQLite pool and its migrations.
+//! * [`mux`]: what nit asks of a terminal multiplexer.
 //! * [`runtime`]: long-running services and graceful shutdown.
 //! * [`state`]: the handle every handler shares.
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
@@ -19,7 +21,10 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod docs;
+pub mod mux;
+pub mod repos;
 pub mod runtime;
 pub mod server;
 pub mod state;
+pub mod workers;
 pub mod workspaces;

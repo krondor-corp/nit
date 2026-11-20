@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 nit-api = { workspace = true }
+nit-core = { workspace = true }
 
 tokio = { workspace = true }
 async-trait = { workspace = true }
@@ -37,3 +38,4 @@ base64 = { workspace = true }
 [dev-dependencies]
 tower = { workspace = true }
 http-body-util = "0.1"
+tempfile = { workspace = true }

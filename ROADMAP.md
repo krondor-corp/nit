@@ -4,7 +4,7 @@
 what has been decided, what is built, and what comes next, in order.
 Change it when a decision changes.
 
-Last updated: 2026-11-19.
+Last updated: 2026-11-20.
 
 ## Direction, as of 2026-11-19
 
@@ -40,6 +40,11 @@ this section wins; the phases below have not been rewritten yet.
   or MCP, not yet chosen), never by posting to GitHub itself. nit then
   knows which comments are the agent's own, which matters on your own
   PRs, where you and your agent are the same GitHub user.
+
+- **Agent hooks are installed once per account** (2026-11-20), into the
+  agent's own settings by `nit agent setup`, the way `rex skill setup`
+  does it. They are not written into each worktree. Outside a worker's
+  session they do nothing.
 
 Current thinking, not yet settled: **nit runs once per OS account** on a
 shared machine. Each person's nit manages their own sessions, in their
@@ -158,6 +163,27 @@ Phase 1, shared context — done:
 - **`nit docs`** in the CLI, including `nit docs edit` in `$EDITOR`.
 - **The dev loop** (`make dev`): the server restarts on a Rust change.
 
+Phase 2, repos and running work — the core is built (2026-11-20); what
+is left is listed under the phase below:
+
+- **Repos** (`nit repo add | ls | rm`): a checkout on the server's
+  machine, by name, in a workspace.
+- **Workers** (`nit spawn`, `nit worker ls | send | rm`): a worktree made
+  by the same code as `nit wt create`, and an agent in a multiplexer
+  session there, given the spawn's prompt. State is a row in the
+  database. A spawn returns at once; setup runs in two recorded phases
+  (worktree, session), and a failure keeps what was made and what was
+  said. A branch has one worker. A worker's base can be any ref and it
+  can have a parent worker.
+- **The multiplexer contract**: start, type, alive, kill. Rex and tmux,
+  chosen by `NIT_MUX`. Run end to end against both (a Rex server and a
+  tmux server started for the purpose).
+- **Hooks**: `nit agent setup | status | remove` installs Claude Code
+  hooks account-wide; `nit hook working | idle | waiting` reports to the
+  server with the worker's own key. A worker reads as working, idle or
+  waiting on you. A session that has ended is seen as exited when the
+  worker is next listed.
+
 A web client (a Yew + WASM document editor) was built in this phase and
 removed on 2026-11-19; it is in the history at `7066d8a`.
 
@@ -243,20 +269,26 @@ Documents, their procedures and the CLI are built; see "Built" above. Left over,
 Prior art: the old `krondor-corp/pack` repo (document and tag model, the
 editor, the MCP tool list) and jig's `docs/knowledge-platform-spec.md`.
 
-### Phase 2 — Repos and running work
+### Phase 2 — Repos and running work (core done)
 
-- Repos registered on the server, by name, under a workspace.
-- A worker: a worktree, an environment, an agent in a multiplexer
-  session. The server's own core for this (not jig's).
-- The harness skills installed into the worktree at spawn, with the
-  versions recorded against the worker.
-- `nit spawn` from the CLI; worker state in the database, not event logs.
-- Agent hooks report to the server through a small CLI command.
-- A minimal multiplexer contract: start a session, type into it, tell if
-  it's alive. Rex first.
-- **Don't hard-code the flat case** (for Phase 5): a worker's base can be
-  another worker's branch, not only the default branch, and a worker can
-  have a parent worker.
+Repos, workers, `nit spawn`, the multiplexer contract and hooks are
+built; see "Built" above. Left:
+
+- **Profiles.** A repo sits directly under a workspace; there is no
+  profile in the data model yet, and no `nit workspace edit` /
+  `nit profile edit`.
+- **The harness skills** installed for a worker, with the versions
+  recorded against it. Following Rex, the likely shape is a stub skill
+  installed once per account whose text comes from the `nit` binary.
+- **MCP for a worker's agent.** Nothing registers nit's MCP server with
+  a spawned agent. An account-wide entry would be broken in every
+  session that isn't a worker's; passing a per-worker config at launch
+  is the other option. Not chosen.
+- **Other agents' hooks.** Claude Code only.
+- **Real Claude under it.** The whole path has been run with a stand-in
+  agent command, not with a Claude session: the hook events chosen
+  (`UserPromptSubmit`, `PostToolUse`, `Stop`, `Notification` on a
+  permission prompt) are untested against the real thing.
 
 ### Phase 3 — Tickets and the PR loop
 
@@ -386,6 +418,11 @@ propose, a person decides".
   is worth a look before Phase 4 starts.
 - **What a profile holds**, exactly, and whether a repo can sit under
   more than one.
+- **How a worker is named.** Today by repo and branch, as two arguments.
+- **A spawn on a branch that already has a worktree** is refused. Should
+  a worker be able to adopt one made by hand?
+- **Removing a worker forgets it.** Its row is deleted; nothing records
+  that it ran. Phase 3 will want to know a ticket was already worked.
 - **The review loop (Phase 4)**: in the current span, or after the
   orchestration engine works.
 - **The worktree-only build**: a cargo feature, or just the same binary
@@ -409,6 +446,14 @@ propose, a person decides".
   used it beyond the key's name.
 - **Keys travel in the clear unless you add TLS.** The server speaks
   plain HTTP; off loopback it belongs behind a reverse proxy.
+- **A worker's key can do everything in its workspace**, like any key:
+  spawn workers, remove them, type into other sessions.
+- **An agent stuck before its hooks load looks like one that is
+  running.** Claude Code's trust prompt in a new worktree comes before
+  any hook fires, so that worker reads `running` with no activity, not
+  `waiting`.
+- **`worker_send` types at once**, whatever the agent is doing. Queueing
+  until idle (the decision for GitHub feedback) is not built.
 - **Making a key needs a shell on the server.** There is no way to mint
   one remotely.
 

@@ -1,0 +1,103 @@
+//! The multiplexer contract: start a session, type into it, tell if it's
+//! alive, end it.
+//!
+//! nit does not carry terminals. A worker's agent runs in a session of a
+//! multiplexer that is already good at being reached from elsewhere; nit
+//! only needs these four things from it.
+//!
+//! NOTE(canonical): everything nit asks of a multiplexer is a method on
+//! [`Multiplexer`]. Supporting another one is another impl, chosen in
+//! [`from_config`].
+
+pub mod memory;
+pub mod rex;
+pub mod tmux;
+
+use std::io;
+use std::path::Path;
+use std::process::Output;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tokio::process::Command;
+
+pub use memory::Memory;
+pub use rex::Rex;
+pub use tmux::Tmux;
+
+/// What to start: a shell command line, in a directory, under a label a
+/// person will recognise in their multiplexer.
+#[derive(Debug, Clone, Copy)]
+pub struct Launch<'a> {
+    pub label: &'a str,
+    pub cwd: &'a Path,
+    /// A `sh` command line.
+    pub command: &'a str,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MuxError {
+    #[error("could not run {program}: {source}")]
+    Spawn {
+        program: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    /// The multiplexer ran and said no. `output` is its own words.
+    #[error("{command}: {output}")]
+    Failed { command: String, output: String },
+    #[error("{program} answered with something unexpected: {what}")]
+    Unexpected { program: &'static str, what: String },
+    #[error("NIT_MUX is `{0}`: use `rex` or `tmux`")]
+    Unknown(String),
+}
+
+#[async_trait]
+pub trait Multiplexer: Send + Sync {
+    /// What workers record their session as being in: `rex`, `tmux`.
+    fn name(&self) -> &'static str;
+
+    /// Start a detached session. Returns what this multiplexer calls it,
+    /// which is what the other methods take.
+    async fn start(&self, launch: &Launch<'_>) -> Result<String, MuxError>;
+
+    /// Type `text` into the session and press Enter.
+    async fn send(&self, session: &str, text: &str) -> Result<(), MuxError>;
+
+    /// Whether the session still exists. A session ends when its command
+    /// does.
+    async fn alive(&self, session: &str) -> Result<bool, MuxError>;
+
+    /// End the session. Ending one that is already gone is not an error.
+    async fn kill(&self, session: &str) -> Result<(), MuxError>;
+}
+
+/// The multiplexer the server was configured with: `kind` is `NIT_MUX`,
+/// `server` is `NIT_MUX_SERVER` (Rex's `--server`, tmux's `-L` socket).
+pub fn from_config(kind: &str, server: Option<String>) -> Result<Arc<dyn Multiplexer>, MuxError> {
+    match kind {
+        "rex" => Ok(Arc::new(Rex::new(server))),
+        "tmux" => Ok(Arc::new(Tmux::new(server))),
+        other => Err(MuxError::Unknown(other.to_string())),
+    }
+}
+
+/// Run `program args`; its output, or what it said when it failed.
+async fn run(program: &'static str, args: &[&str]) -> Result<Output, MuxError> {
+    let output = Command::new(program)
+        .args(args)
+        .output()
+        .await
+        .map_err(|source| MuxError::Spawn { program, source })?;
+    if output.status.success() {
+        return Ok(output);
+    }
+    let mut said = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if said.is_empty() {
+        said = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    }
+    Err(MuxError::Failed {
+        command: format!("{program} {}", args.join(" ")),
+        output: said,
+    })
+}

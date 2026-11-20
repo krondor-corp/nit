@@ -1,10 +1,27 @@
 //! One module per command.
 
+pub mod agent;
 pub mod docs;
+pub mod hook;
 pub mod info;
 pub mod login;
 pub mod logout;
 pub mod mcp;
+pub mod repo;
+pub mod spawn;
 pub mod version;
 pub mod whoami;
+pub mod worker;
 pub mod worktree;
+
+use crate::cli::client::ClientError;
+use crate::cli::ctx::CtxError;
+
+/// What a command that is one call to the server can fail with.
+#[derive(Debug, thiserror::Error)]
+pub enum ServerError {
+    #[error(transparent)]
+    Ctx(#[from] CtxError),
+    #[error(transparent)]
+    Client(#[from] ClientError),
+}

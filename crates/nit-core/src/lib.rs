@@ -13,7 +13,7 @@ pub mod git;
 pub mod repo;
 pub mod worktree;
 
-pub use config::RepoConfig;
+pub use config::{AgentConfig, RepoConfig};
 pub use git::GitError;
 pub use repo::Repo;
 pub use worktree::{CreateOptions, Created, Source, Worktree, WorktreeError};

@@ -23,13 +23,16 @@
 
 pub mod auth;
 pub mod docs;
+pub mod repos;
 pub mod server;
+pub mod workers;
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use chrono::{DateTime, SecondsFormat, Utc};
 use schemars::JsonSchema;
 use serde_json::{json, Map, Value};
 
@@ -88,6 +91,11 @@ pub fn schema_of<T: JsonSchema>() -> Value {
 /// struct's doc comments become the field descriptions an agent reads.
 pub fn input_schema_of<T: JsonSchema>() -> Value {
     schema_of::<T>()
+}
+
+/// A time as procedures give it: RFC 3339, to the second, in UTC.
+pub fn timestamp(at: &DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 /// The input schema of a procedure that takes no params.
@@ -220,6 +228,14 @@ pub fn registry() -> ProcedureRegistry {
         .with::<docs::edit::DocEdit>()
         .with::<docs::rm::DocRm>()
         .with::<docs::history::DocHistory>()
+        .with::<repos::add::RepoAdd>()
+        .with::<repos::ls::RepoLs>()
+        .with::<repos::rm::RepoRm>()
+        .with::<workers::spawn::WorkerSpawn>()
+        .with::<workers::ls::WorkerLs>()
+        .with::<workers::rm::WorkerRm>()
+        .with::<workers::send::WorkerSend>()
+        .with::<workers::report::WorkerReport>()
         .build()
 }
 

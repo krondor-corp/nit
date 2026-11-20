@@ -5,6 +5,9 @@
 //! base = "origin/main"        # what new branches fork from
 //! copy = [".env"]             # untracked files to copy into a new worktree
 //! on_create = "npm install"   # run in a new worktree, after the copy
+//!
+//! [agent]
+//! command = "claude"          # what a spawned worker's session runs
 //! ```
 
 use std::fs;
@@ -21,6 +24,16 @@ pub const CONFIG_FILE: &str = "nit.toml";
 #[serde(default)]
 pub struct RepoConfig {
     pub worktree: WorktreeConfig,
+    pub agent: AgentConfig,
+}
+
+/// How a server starts an agent on this repo. Unused by `nit worktree`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct AgentConfig {
+    /// The shell command a worker's session runs, in its worktree. The
+    /// spawn's prompt, if any, is added as its last argument.
+    pub command: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

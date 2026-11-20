@@ -11,7 +11,9 @@
 
 pub mod auth;
 pub mod docs;
+pub mod repos;
 pub mod server;
+pub mod workers;
 
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Serialize};

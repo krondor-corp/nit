@@ -19,7 +19,7 @@ cargo run -p nit -- <args>
 - `crates/nit-core` — local worktrees. Synchronous; no server, no network.
 - `crates/nit-api` — the wire contract: one file per procedure.
 - `crates/nit-server` — the server. Subject modules (`auth`,
-  `workspaces`, `docs`) own models and queries; `server/` delivers them
+  `workspaces`, `docs`, `repos`, `workers`) own models and queries; `server/` delivers them
   over HTTP and never the other way round.
 
 ## Rules

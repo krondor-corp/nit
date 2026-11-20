@@ -1,0 +1,62 @@
+//! `nit spawn REPO BRANCH` — start a worker on the server.
+
+use std::fmt;
+
+use clap::Args;
+use nit_api::workers::{WorkerInfo, WorkerSpawn};
+
+use crate::cli::commands::worker::describe;
+use crate::cli::commands::ServerError;
+use crate::cli::ctx::Ctx;
+use crate::cli::op::{Op, Output, Render};
+
+#[derive(Args)]
+pub struct Spawn {
+    /// A registered repo (see `nit repo ls`)
+    pub repo: String,
+
+    /// The branch to work on: checked out if it exists, else created
+    pub branch: String,
+
+    /// What to tell the agent to do
+    #[arg(short, long)]
+    pub prompt: Option<String>,
+
+    /// What a new branch forks from: any ref, or another worker's branch
+    #[arg(short, long)]
+    pub base: Option<String>,
+
+    /// The branch of the worker this one reports to
+    #[arg(long)]
+    pub parent: Option<String>,
+
+    /// The session's command (over nit.toml's `[agent] command`)
+    #[arg(long)]
+    pub command: Option<String>,
+}
+
+impl Render for WorkerInfo {
+    fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}  {}", self.repo, self.branch, describe(self))?;
+        if let Some(error) = &self.error {
+            write!(f, "\n{error}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Op for Spawn {
+    type Output = Output<WorkerInfo>;
+    type Error = ServerError;
+
+    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
+        Ok(Output(ctx.client()?.call(&WorkerSpawn {
+            repo: self.repo.clone(),
+            branch: self.branch.clone(),
+            base: self.base.clone(),
+            parent: self.parent.clone(),
+            prompt: self.prompt.clone(),
+            command: self.command.clone(),
+        })?))
+    }
+}
