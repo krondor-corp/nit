@@ -70,6 +70,18 @@ async fn a_repo_that_is_not_one_is_refused_with_the_reason() {
         .await;
     assert!(relative.contains("not absolute"), "{relative}");
 
+    let missing = server
+        .refused(
+            &key,
+            "repo_add",
+            json!({ "name": "app", "path": "/no/such/checkout" }),
+        )
+        .await;
+    assert!(
+        missing.contains("/no/such/checkout is not a directory"),
+        "{missing}"
+    );
+
     let plain = server.dir.path().canonicalize().unwrap();
     let not_git = server
         .refused(&key, "repo_add", json!({ "name": "app", "path": plain }))

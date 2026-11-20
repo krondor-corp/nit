@@ -35,6 +35,14 @@ impl Procedure for RepoAdd {
                 self.path
             )));
         }
+        // Asking git about a directory that isn't there fails as "could not
+        // run git", which says nothing about the path.
+        if !path.is_dir() {
+            return Err(ProcedureError::Failed(format!(
+                "{} is not a directory on the server's machine",
+                self.path
+            )));
+        }
         let checkout = spawn_blocking(move || Checkout::discover(&path))
             .await
             .map_err(|e| ProcedureError::Internal(e.to_string()))?
