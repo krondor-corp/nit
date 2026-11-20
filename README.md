@@ -81,7 +81,7 @@ that is logged in:
 
 ```bash
 nit repo add app /srv/code/app     # a checkout on the server's machine
-nit spawn app fix/login -p "the login form loses its error on resubmit"
+nit spawn app fix/login "the login form loses its error on resubmit"
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
 nit worker send app fix/login "also cover the empty-password case"
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch

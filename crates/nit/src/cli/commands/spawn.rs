@@ -1,4 +1,4 @@
-//! `nit spawn REPO BRANCH` — start a worker on the server.
+//! `nit spawn REPO BRANCH [PROMPT]` — start a worker on the server.
 
 use std::fmt;
 
@@ -19,8 +19,12 @@ pub struct Spawn {
     pub branch: String,
 
     /// What to tell the agent to do
-    #[arg(short, long)]
+    #[arg(conflicts_with = "prompt_flag")]
     pub prompt: Option<String>,
+
+    /// The same, as a flag
+    #[arg(short = 'p', long = "prompt", value_name = "PROMPT")]
+    pub prompt_flag: Option<String>,
 
     /// What a new branch forks from: any ref, or another worker's branch
     #[arg(short, long)]
@@ -55,7 +59,7 @@ impl Op for Spawn {
             branch: self.branch.clone(),
             base: self.base.clone(),
             parent: self.parent.clone(),
-            prompt: self.prompt.clone(),
+            prompt: self.prompt.clone().or_else(|| self.prompt_flag.clone()),
             command: self.command.clone(),
         })?))
     }
