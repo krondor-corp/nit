@@ -25,10 +25,14 @@ pub use memory::Memory;
 pub use rex::Rex;
 pub use tmux::Tmux;
 
-/// What to start: a shell command line, in a directory, under a label a
+/// What to start: a shell command line, in a directory, under a name a
 /// person will recognise in their multiplexer.
 #[derive(Debug, Clone, Copy)]
 pub struct Launch<'a> {
+    /// What this session belongs with: the worker's repo. A multiplexer
+    /// that can nest keeps a group's sessions together.
+    pub group: &'a str,
+    /// What it is called within its group: the worker's branch.
     pub label: &'a str,
     pub cwd: &'a Path,
     /// A `sh` command line.

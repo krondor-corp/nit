@@ -1,4 +1,4 @@
-//! tmux: a session per worker, named by its label.
+//! tmux: a session per worker, named `<group>-<label>`.
 
 use std::time::Duration;
 
@@ -34,10 +34,10 @@ impl Tmux {
     }
 }
 
-/// tmux reads `.` and `:` in a session name as window and pane
-/// separators.
-fn session_name(label: &str) -> String {
-    label.replace(['.', ':'], "-")
+/// `<group>-<label>`, without what tmux would misread: `.` and `:` are
+/// its window and pane separators.
+fn session_name(group: &str, label: &str) -> String {
+    format!("{group}-{label}").replace(['.', ':', '/'], "-")
 }
 
 #[async_trait]
@@ -47,7 +47,7 @@ impl Multiplexer for Tmux {
     }
 
     async fn start(&self, launch: &Launch<'_>) -> Result<String, MuxError> {
-        let name = session_name(launch.label);
+        let name = session_name(launch.group, launch.label);
         let cwd = launch.cwd.to_string_lossy();
         self.tmux(&["new-session", "-d", "-s", &name, "-c", &cwd, launch.command])
             .await?;
@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn a_label_becomes_a_name_tmux_wont_misread() {
-        assert_eq!(session_name("nit-api-fix-v1.2"), "nit-api-fix-v1-2");
-        assert_eq!(session_name("a:b"), "a-b");
+        assert_eq!(session_name("nit-api", "fix/v1.2"), "nit-api-fix-v1-2");
+        assert_eq!(session_name("a", "b:c"), "a-b-c");
     }
 }

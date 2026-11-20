@@ -87,7 +87,8 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
             state
                 .mux
                 .start(&Launch {
-                    label: &worker.label(),
+                    group: &worker.group(),
+                    label: worker.branch(),
                     cwd: &prepared.path,
                     command: &line,
                 })

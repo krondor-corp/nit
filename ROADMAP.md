@@ -176,7 +176,8 @@ is left is listed under the phase below:
   said. A branch has one worker. A worker's base can be any ref and it
   can have a parent worker.
 - **The multiplexer contract**: start, type, alive, kill. Rex and tmux,
-  chosen by `NIT_MUX`. Run end to end against both (a Rex server and a
+  chosen by `NIT_MUX`. In Rex a repo is a session and a worker a window
+  in it (2026-11-20); in tmux a worker is a session. Run end to end against both (a Rex server and a
   tmux server started for the purpose).
 - **Hooks**: `nit agent setup | status | remove` installs Claude Code
   hooks account-wide; `nit hook working | idle | waiting` reports to the

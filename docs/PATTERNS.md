@@ -140,6 +140,11 @@ it's alive, end it. Rex and tmux implement it by running their command
 lines; `Memory` starts nothing and remembers what it was asked, for
 tests. The server uses one, chosen by `NIT_MUX`.
 
+A launch names a group (the worker's repo) and a label (its branch).
+Rex keeps a group together: one session per repo, a window per worker,
+and the session goes when its last worker does. tmux makes a session per
+worker.
+
 ## Agent hooks
 
 Hooks are how nit knows what an agent is doing; a terminal is not

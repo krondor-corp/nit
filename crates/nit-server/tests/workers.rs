@@ -120,7 +120,8 @@ async fn a_spawn_makes_a_worktree_and_starts_the_agent_in_it_with_the_prompt() {
     let sessions = server.mux.sessions();
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0];
-    assert_eq!(session.label, "nit-app-fix-login");
+    assert_eq!(session.group, "nit-app");
+    assert_eq!(session.label, "fix/login");
     assert_eq!(session.cwd, Path::new(path));
     assert_eq!(worker["session"], session.id.as_str());
     assert!(

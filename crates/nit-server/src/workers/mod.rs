@@ -179,9 +179,14 @@ impl Worker {
         &self.updated_at
     }
 
-    /// What its session is labelled in the multiplexer.
+    /// What its session is grouped under in the multiplexer: its repo.
+    pub fn group(&self) -> String {
+        format!("nit-{}", self.repo)
+    }
+
+    /// The worker in a few words, for logs.
     pub fn label(&self) -> String {
-        format!("nit-{}-{}", self.repo, self.branch.replace('/', "-"))
+        format!("{} {}", self.repo, self.branch)
     }
 
     /// Record a new worker, `starting`. A branch has one worker: of two

@@ -88,9 +88,10 @@ nit worker rm app fix/login        # ends the session, removes the worktree, kee
 ```
 
 A spawn makes the worktree as `nit wt create` would (`nit.toml`'s copy
-and `on_create` included), then starts the agent in a session named
-`nit-<repo>-<branch>`. Sessions go in Rex unless `NIT_MUX=tmux`; attach
-to one with the multiplexer itself. A setup that fails is recorded on
+and `on_create` included), then starts the agent. In Rex each repo is a
+session, `nit-<repo>`, and each worker a window in it named for its
+branch; with `NIT_MUX=tmux` each worker is a session,
+`nit-<repo>-<branch>`. Attach to one with the multiplexer itself. A setup that fails is recorded on
 the worker with what was said, and what it made is kept.
 
 `nit login` also takes the key from `--api-key`, `NIT_API_KEY` or stdin.

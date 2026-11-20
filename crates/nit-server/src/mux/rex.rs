@@ -1,9 +1,11 @@
-//! Rex: a session per worker, through the `rex` command line.
+//! Rex: a session per repo and a window in it per worker, through the
+//! `rex` command line.
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio::sync::Mutex;
 use tokio::time::sleep;
 
 use super::{run, Launch, Multiplexer, MuxError};
@@ -17,11 +19,17 @@ pub struct Rex {
     /// `--server`: a host's label or a server address. Unset is the
     /// account's local Rex server.
     server: Option<String>,
+    /// Held while a session is found or made, so two workers starting in
+    /// one group at once don't each make a session for it.
+    starting: Mutex<()>,
 }
 
 impl Rex {
     pub fn new(server: Option<String>) -> Self {
-        Self { server }
+        Self {
+            server,
+            starting: Mutex::new(()),
+        }
     }
 
     async fn rex(&self, args: &[&str]) -> Result<String, MuxError> {
@@ -34,7 +42,8 @@ impl Rex {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
-    async fn sessions(&self) -> Result<Vec<String>, MuxError> {
+    /// Every session: its id and its label.
+    async fn sessions(&self) -> Result<Vec<(String, String)>, MuxError> {
         let listed = self.rex(&["ls", "--json"]).await?;
         let json: Value = serde_json::from_str(&listed).map_err(|e| unexpected(e.to_string()))?;
         Ok(json["sessions"]
@@ -42,10 +51,32 @@ impl Rex {
             .map(|sessions| {
                 sessions
                     .iter()
-                    .filter_map(|s| s["session_id"].as_str().map(str::to_string))
+                    .filter_map(|s| {
+                        let id = s["session_id"].as_str()?;
+                        let label = s["label"].as_str().unwrap_or_default();
+                        Some((id.to_string(), label.to_string()))
+                    })
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    /// The ids of a session's windows.
+    async fn windows(&self, session: &str) -> Result<Vec<String>, MuxError> {
+        let listed = self
+            .rex(&["window", "ls", "--session", session, "-q", "--short=false"])
+            .await?;
+        Ok(listed.lines().map(str::to_string).collect())
+    }
+
+    /// The session a window is in, if the window is still there.
+    async fn session_of(&self, window: &str) -> Result<Option<String>, MuxError> {
+        for (session, _) in self.sessions().await? {
+            if self.windows(&session).await?.iter().any(|w| w == window) {
+                return Ok(Some(session));
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -56,16 +87,18 @@ fn unexpected(what: String) -> MuxError {
     }
 }
 
-/// The id of the session `rex new --json` made.
-fn created_session(json: &str) -> Result<String, MuxError> {
+/// The id of the window `rex new --json` or `rex window new --json` made.
+fn created_window(json: &str) -> Result<String, MuxError> {
     let value: Value = serde_json::from_str(json).map_err(|e| unexpected(e.to_string()))?;
-    value["session_id"]
+    value["window_id"]
         .as_str()
-        .or_else(|| value["session"]["session_id"].as_str())
+        .or_else(|| value["initial_windows"][0]["window_id"].as_str())
         .map(str::to_string)
-        .ok_or_else(|| unexpected(format!("no session_id in {json}")))
+        .ok_or_else(|| unexpected(format!("no window_id in {json}")))
 }
 
+/// A worker is a window; its group (its repo) is a session. What the
+/// other methods take is the window's id.
 #[async_trait]
 impl Multiplexer for Rex {
     fn name(&self) -> &'static str {
@@ -74,40 +107,76 @@ impl Multiplexer for Rex {
 
     async fn start(&self, launch: &Launch<'_>) -> Result<String, MuxError> {
         let cwd = launch.cwd.to_string_lossy();
-        let made = self
-            .rex(&[
-                "new",
-                launch.label,
-                "--cwd",
-                &cwd,
-                "--json",
-                "--",
-                "sh",
-                "-c",
-                launch.command,
-            ])
-            .await?;
-        created_session(&made)
+        let _starting = self.starting.lock().await;
+        let session = self
+            .sessions()
+            .await?
+            .into_iter()
+            .find(|(_, label)| label == launch.group)
+            .map(|(id, _)| id);
+        let made = match session {
+            // `--focus=false`: a person looking at another worker in this
+            // session is not pulled away from it.
+            Some(session) => {
+                self.rex(&[
+                    "window",
+                    "new",
+                    "--session",
+                    &session,
+                    launch.label,
+                    "--focus=false",
+                    "--cwd",
+                    &cwd,
+                    "--json",
+                    "--",
+                    "sh",
+                    "-c",
+                    launch.command,
+                ])
+                .await?
+            }
+            None => {
+                self.rex(&[
+                    "new",
+                    launch.group,
+                    "--window",
+                    launch.label,
+                    "--cwd",
+                    &cwd,
+                    "--json",
+                    "--",
+                    "sh",
+                    "-c",
+                    launch.command,
+                ])
+                .await?
+            }
+        };
+        created_window(&made)
     }
 
     async fn send(&self, session: &str, text: &str) -> Result<(), MuxError> {
-        self.rex(&["send", "--session", session, "--", text])
-            .await?;
+        self.rex(&["send", "--window", session, "--", text]).await?;
         sleep(BEFORE_ENTER).await;
-        self.rex(&["send-key", "--session", session, "enter"])
+        self.rex(&["send-key", "--window", session, "enter"])
             .await?;
         Ok(())
     }
 
     async fn alive(&self, session: &str) -> Result<bool, MuxError> {
-        Ok(self.sessions().await?.iter().any(|s| s == session))
+        Ok(self.session_of(session).await?.is_some())
     }
 
     async fn kill(&self, session: &str) -> Result<(), MuxError> {
-        if !self.alive(session).await? {
+        let Some(group) = self.session_of(session).await? else {
             return Ok(());
+        };
+        self.rex(&["window", "close", session]).await?;
+        // Rex keeps a session whose last window closed. One nit made is
+        // not left behind empty.
+        if self.windows(&group).await?.is_empty() {
+            self.rex(&["kill", &group]).await?;
         }
-        self.rex(&["kill", session]).await?;
         Ok(())
     }
 }
@@ -117,13 +186,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_new_session_s_id_is_read_from_rex_s_json() {
-        let flat = r#"{"revision": 1, "session_id": "session:01a1", "label": "x"}"#;
-        assert_eq!(created_session(flat).unwrap(), "session:01a1");
-        let nested = r#"{"session": {"session_id": "session:02b2"}}"#;
-        assert_eq!(created_session(nested).unwrap(), "session:02b2");
+    fn the_new_window_s_id_is_read_from_rex_s_json() {
+        let window = r#"{"window_id": "window:01a1", "block_ids": [], "revision": 2}"#;
+        assert_eq!(created_window(window).unwrap(), "window:01a1");
+        let session =
+            r#"{"session_id": "session:9", "initial_windows": [{"window_id": "window:02b2"}]}"#;
+        assert_eq!(created_window(session).unwrap(), "window:02b2");
         assert!(matches!(
-            created_session(r#"{"label": "x"}"#),
+            created_window(r#"{"session_id": "session:9"}"#),
             Err(MuxError::Unexpected { .. })
         ));
     }

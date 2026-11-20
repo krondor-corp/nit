@@ -11,6 +11,7 @@ use super::{Launch, Multiplexer, MuxError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub id: String,
+    pub group: String,
     pub label: String,
     pub cwd: PathBuf,
     pub command: String,
@@ -64,6 +65,7 @@ impl Multiplexer for Memory {
         let id = format!("memory:{}", sessions.len() + 1);
         sessions.push(Session {
             id: id.clone(),
+            group: launch.group.to_string(),
             label: launch.label.to_string(),
             cwd: launch.cwd.to_path_buf(),
             command: launch.command.to_string(),
