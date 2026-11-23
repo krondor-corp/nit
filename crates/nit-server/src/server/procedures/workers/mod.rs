@@ -20,6 +20,7 @@ fn info(worker: &Worker) -> WorkerInfo {
         branch: worker.branch().to_string(),
         base: worker.base().map(str::to_string),
         parent: worker.parent().map(str::to_string),
+        agent: worker.agent().map(str::to_string),
         state: worker.state(),
         phase: worker.phase(),
         activity: worker.activity(),

@@ -8,7 +8,7 @@ use nit_api::workers::WorkerInfo;
 use super::info;
 use crate::repos::Repo;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::workers::spawn::run;
+use crate::workers::spawn::{load_agents, run};
 use crate::workers::{NewWorker, Worker};
 
 pub use nit_api::workers::WorkerSpawn;
@@ -19,7 +19,8 @@ impl Procedure for WorkerSpawn {
         "Spawns a worker: a worktree of a registered repo on `branch`, with an agent started in \
          a multiplexer session there and given `prompt`. Returns at once with the worker \
          `starting`; setup carries on in the background, so use worker_ls to see it reach \
-         `running` or `failed`. A branch has at most one worker."
+         `running` or `failed`. A branch has at most one worker. \
+         `agent` picks one of the agents configured on the server's machine."
     }
 
     fn input_schema() -> Value {
@@ -34,6 +35,16 @@ impl Procedure for WorkerSpawn {
             Some(branch) => Some(Worker::find(db, workspace, repo.name(), branch).await?),
             None => None,
         };
+        // Looked up now, so a name that isn't there is refused before
+        // anything is made.
+        if let Some(name) = &self.agent {
+            let agents = load_agents(ctx.state)
+                .await
+                .map_err(|e| ProcedureError::Failed(e.to_string()))?;
+            agents
+                .get(name)
+                .map_err(|e| ProcedureError::Failed(e.to_string()))?;
+        }
         let worker = Worker::create(
             db,
             &NewWorker {
@@ -42,7 +53,7 @@ impl Procedure for WorkerSpawn {
                 base: self.base.as_deref(),
                 parent: parent.as_ref(),
                 prompt: self.prompt.as_deref(),
-                command: self.command.as_deref(),
+                agent: self.agent.as_deref(),
                 mux: ctx.state.mux.name(),
             },
         )

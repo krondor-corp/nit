@@ -54,6 +54,7 @@ mod tests {
             branch: "a".to_string(),
             base: None,
             parent: None,
+            agent: None,
             state,
             phase,
             activity,

@@ -7,7 +7,7 @@
 //! on_create = "npm install"   # run in a new worktree, after the copy
 //!
 //! [agent]
-//! command = "claude"          # what a spawned worker's session runs
+//! name = "opus"               # which of the machine's agents works on this repo
 //! ```
 
 use std::fs;
@@ -29,11 +29,11 @@ pub struct RepoConfig {
 
 /// How a server starts an agent on this repo. Unused by `nit worktree`.
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AgentConfig {
-    /// The shell command a worker's session runs, in its worktree. The
-    /// spawn's prompt, if any, is added as its last argument.
-    pub command: Option<String>,
+    /// Which of the agents on the server's machine a worker here runs,
+    /// when the spawn names none.
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

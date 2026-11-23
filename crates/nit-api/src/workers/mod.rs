@@ -69,6 +69,10 @@ pub struct WorkerInfo {
     /// The branch of the worker this one reports to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// Which of the machine's agents it runs. Unset until one is chosen,
+    /// when the spawn named none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub state: WorkerState,
     /// While starting, the step under way; once failed, the step that
     /// failed.

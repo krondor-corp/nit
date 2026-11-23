@@ -31,7 +31,7 @@ copy = [".env"]            # untracked files to copy into a new worktree
 on_create = "npm install"  # run in a new worktree, after the copy
 
 [agent]
-command = "claude"         # what a spawned worker's session runs
+name = "opus"              # which of the server's agents works on this repo
 ```
 
 ## The server
@@ -68,32 +68,49 @@ nit mcp config                             # the entry for an agent's MCP config
 
 ## Spawning work
 
-On the machine the server runs on, once per account, so agents report
-what they are doing:
+What a worker runs is an **agent**: a **harness** and a model. A harness
+is an agent command line installed on the server's machine (a provider
+nit knows, Claude Code so far) and a pointer to its config. Both are
+listed in `agents.toml`, in that account's nit config directory:
 
-```bash
-nit agent setup            # adds nit's hooks to Claude Code's settings
-nit agent status           # current | outdated | missing
+```toml
+default = "opus"                 # the agent a spawn gets if it names none
+
+[harnesses.claude]
+provider = "claude-code"
+
+[harnesses.work]
+provider = "claude-code"
+config_dir = "~/.claude-work"    # the account's own, if left out
+
+[agents.opus]
+harness = "work"
+model = "opus"                   # the harness's own, if left out
+args = ["--verbose"]             # added to every start
+env = { FOO = "bar" }            # set for the session
 ```
 
-The hooks do nothing in a session nit didn't start. Claude Code keeps
-its settings per config directory, so if workers run with another one,
-set it up too and start them with it:
+With no file there is one harness and one agent, both `claude`. On the
+server's machine:
 
 ```bash
-nit agent setup --config-dir ~/.claude-work
-nit spawn app fix/a "…" --command 'CLAUDE_CONFIG_DIR=~/.claude-work claude'
+nit agent edit             # agents.toml in $EDITOR; a mistake is refused, not saved
+nit agent ls               # each harness's version and hooks, and the agents
+nit agent setup            # adds nit's hooks to every harness's settings
+nit agent status           # current | outdated | missing, per settings file
 ```
 
-The command runs in `sh`, so a shell alias is not known to it. To make
-it the default for every worker, start the server with
-`NIT_AGENT_COMMAND` set to it; a repo's `nit.toml` (`[agent] command`)
-and a spawn's `--command` still win. Then, from anywhere
-that is logged in:
+The hooks are how a worker reports what it is doing; they do nothing in
+a session nit didn't start. The file is read at each spawn, so an edit
+needs no restart. A worker runs the agent its spawn names (`--agent`),
+else the repo's (`nit.toml`), else the default; a harness that isn't
+installed, or is older than nit can work with, fails the spawn saying
+so. Then, from anywhere that is logged in:
 
 ```bash
 nit repo add app /srv/code/app     # a checkout on the server's machine
 nit spawn app fix/login "the login form loses its error on resubmit"
+nit spawn app fix/slow "the list page is slow" --agent sonnet
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
 nit worker send app fix/login "also cover the empty-password case"
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch

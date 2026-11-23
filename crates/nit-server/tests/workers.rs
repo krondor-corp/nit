@@ -30,7 +30,7 @@ async fn with_repo() -> (Server, String) {
 }
 
 fn spawn(branch: &str) -> Value {
-    json!({ "repo": "app", "branch": branch, "command": "agent" })
+    json!({ "repo": "app", "branch": branch })
 }
 
 #[tokio::test]
@@ -102,6 +102,142 @@ async fn a_repo_that_is_not_one_is_refused_with_the_reason() {
     assert!(twice.contains("already a repo"), "{twice}");
 }
 
+/// Two harnesses of the stand-in program and an agent on each, with
+/// `opus` the default.
+fn two_agents(bin: &str) -> String {
+    format!(
+        r#"
+default = "opus"
+
+[harnesses.own]
+provider = "claude-code"
+bin = "{bin}"
+
+[harnesses.work]
+provider = "claude-code"
+bin = "{bin}"
+config_dir = "/home/ada/.claude-work"
+
+[agents.plain]
+harness = "own"
+
+[agents.opus]
+harness = "work"
+model = "opus"
+"#
+    )
+}
+
+#[tokio::test]
+async fn a_spawn_that_names_no_agent_gets_the_machine_s_default() {
+    let (server, key) = with_repo().await;
+    let bin = server.harness("agent", "9.9.9");
+    let bare = json!({ "repo": "app", "branch": "a", "prompt": "hi" });
+
+    server.ok(&key, "worker_spawn", bare.clone()).await;
+    let worker = server.settled(&key, "app", "a").await;
+    assert_eq!(worker["agent"], "agent", "{worker}");
+    let command = &server.mux.sessions()[0].command;
+    assert!(command.ends_with(&format!("&& '{bin}' 'hi'")), "{command}");
+
+    // The file is read at each spawn: no restart.
+    server.agents(&two_agents(&bin));
+    let mut second = bare;
+    second["branch"] = json!("b");
+    server.ok(&key, "worker_spawn", second).await;
+    let worker = server.settled(&key, "app", "b").await;
+    assert_eq!(worker["agent"], "opus", "{worker}");
+    let command = &server.mux.sessions()[1].command;
+    assert!(
+        command.ends_with(&format!(
+            "&& CLAUDE_CONFIG_DIR='/home/ada/.claude-work' '{bin}' '--model' 'opus' 'hi'"
+        )),
+        "{command}"
+    );
+}
+
+#[tokio::test]
+async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
+    let (server, key) = with_repo().await;
+    let bin = server.harness("agent", "9.9.9");
+    server.agents(&two_agents(&bin));
+
+    let named = json!({ "repo": "app", "branch": "a", "agent": "plain" });
+    let spawned = server.ok(&key, "worker_spawn", named).await;
+    assert_eq!(spawned["agent"], "plain");
+    server.settled(&key, "app", "a").await;
+    let command = &server.mux.sessions()[0].command;
+    assert!(command.ends_with(&format!("&& '{bin}'")), "{command}");
+
+    let unknown = json!({ "repo": "app", "branch": "b", "agent": "codex" });
+    let refused = server.refused(&key, "worker_spawn", unknown).await;
+    assert!(refused.contains("no agent `codex`"), "{refused}");
+    assert!(refused.contains("`opus`, `plain`"), "{refused}");
+    // Nothing was made for it.
+    let listed = server.ok(&key, "worker_ls", json!({})).await;
+    assert_eq!(listed["workers"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_repo_can_name_the_agent_its_workers_run() {
+    let (server, key) = with_repo().await;
+    let bin = server.harness("agent", "9.9.9");
+    server.agents(&two_agents(&bin));
+    let repo = server.dir.path().canonicalize().unwrap().join("app");
+    fs::write(repo.join("nit.toml"), "[agent]\nname = \"plain\"\n").unwrap();
+
+    server.ok(&key, "worker_spawn", spawn("a")).await;
+    assert_eq!(server.settled(&key, "app", "a").await["agent"], "plain");
+
+    // The spawn's own choice is nearer.
+    let mut named = spawn("b");
+    named["agent"] = json!("opus");
+    server.ok(&key, "worker_spawn", named).await;
+    assert_eq!(server.settled(&key, "app", "b").await["agent"], "opus");
+}
+
+#[tokio::test]
+async fn a_harness_that_is_missing_or_too_old_fails_the_spawn_saying_so() {
+    let (server, key) = with_repo().await;
+    let old = server.harness("old", "1.4.2");
+    server.agents(&format!(
+        "default = \"old\"\n\
+         [harnesses.old]\nprovider = \"claude-code\"\nbin = \"{old}\"\n\
+         [harnesses.gone]\nprovider = \"claude-code\"\nbin = \"/no/such/claude\"\n"
+    ));
+
+    server.ok(&key, "worker_spawn", spawn("a")).await;
+    let worker = server.settled(&key, "app", "a").await;
+    assert_eq!(worker["state"], "failed");
+    assert_eq!(worker["phase"], "session");
+    let error = worker["error"].as_str().unwrap();
+    assert!(error.contains("claude-code 1.4.2"), "{error}");
+    assert!(error.contains("needs 2.0.0 or newer"), "{error}");
+
+    let mut gone = spawn("b");
+    gone["agent"] = json!("gone");
+    server.ok(&key, "worker_spawn", gone).await;
+    let worker = server.settled(&key, "app", "b").await;
+    assert_eq!(worker["state"], "failed");
+    let error = worker["error"].as_str().unwrap();
+    assert!(error.contains("could not run `/no/such/claude`"), "{error}");
+    assert!(server.mux.sessions().is_empty());
+}
+
+#[tokio::test]
+async fn a_broken_agents_file_fails_the_spawn_saying_why() {
+    let (server, key) = with_repo().await;
+    server.agents("[agents.work]\nharnes = \"claude\"\n");
+
+    server.ok(&key, "worker_spawn", spawn("a")).await;
+    let worker = server.settled(&key, "app", "a").await;
+    assert_eq!(worker["state"], "failed");
+    assert_eq!(worker["phase"], "session");
+    let error = worker["error"].as_str().unwrap();
+    assert!(error.contains("agents.toml"), "{error}");
+    assert!(server.mux.sessions().is_empty());
+}
+
 #[tokio::test]
 async fn a_spawn_makes_a_worktree_and_starts_the_agent_in_it_with_the_prompt() {
     let (server, key) = with_repo().await;
@@ -124,10 +260,11 @@ async fn a_spawn_makes_a_worktree_and_starts_the_agent_in_it_with_the_prompt() {
     assert_eq!(session.label, "fix/login");
     assert_eq!(session.cwd, Path::new(path));
     assert_eq!(worker["session"], session.id.as_str());
+    let bin = server.harness("agent", "9.9.9");
     assert!(
         session
             .command
-            .ends_with(r"&& agent 'fix Ada'\''s login bug'"),
+            .ends_with(&format!(r"&& '{bin}' 'fix Ada'\''s login bug'")),
         "{}",
         session.command
     );
@@ -407,11 +544,10 @@ async fn a_worker_runs_in_a_real_tmux_session_and_can_be_typed_into() {
         .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
         .await;
 
-    // The "agent" writes what it was told and what it is typed.
+    // The stand-in harness writes what it was told and what it is typed.
     let params = json!({
         "repo": "app",
         "branch": "fix/a.b",
-        "command": "sh -c 'echo \"$NIT_WORKER $1\" > started; read line; echo \"$line\" > typed; sleep 30' agent",
         "prompt": "do the thing",
     });
     server.ok(&key, "worker_spawn", params).await;

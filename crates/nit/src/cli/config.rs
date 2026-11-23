@@ -1,16 +1,15 @@
 //! The saved login: `<config dir>/config.toml`.
 //!
-//! The config dir is `$NIT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/nit`, else
-//! `~/.config/nit`. The file holds an API key, so it is written readable
+//! The config dir is `nit_core::agents::config_dir`'s. The file holds an API key, so it is written readable
 //! by its owner only.
 
-use std::env;
 use std::fs;
 use std::io::{self, ErrorKind};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use nit_core::agents::config_dir;
 use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "config.toml";
@@ -42,17 +41,9 @@ pub enum ConfigError {
 }
 
 pub fn config_path() -> Result<PathBuf, ConfigError> {
-    let non_empty = |name: &str| env::var_os(name).filter(|v| !v.is_empty());
-    let dir = if let Some(dir) = non_empty("NIT_CONFIG_DIR") {
-        PathBuf::from(dir)
-    } else if let Some(xdg) = non_empty("XDG_CONFIG_HOME") {
-        PathBuf::from(xdg).join("nit")
-    } else if let Some(home) = non_empty("HOME") {
-        PathBuf::from(home).join(".config").join("nit")
-    } else {
-        return Err(ConfigError::NoConfigDir);
-    };
-    Ok(dir.join(CONFIG_FILE))
+    config_dir()
+        .map(|dir| dir.join(CONFIG_FILE))
+        .ok_or(ConfigError::NoConfigDir)
 }
 
 pub fn load() -> Result<Config, ConfigError> {

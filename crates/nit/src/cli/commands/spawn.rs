@@ -34,9 +34,10 @@ pub struct Spawn {
     #[arg(long)]
     pub parent: Option<String>,
 
-    /// The session's command (over nit.toml's `[agent] command`)
-    #[arg(long)]
-    pub command: Option<String>,
+    /// Which agent on the server's machine to start (see `nit agent ls`
+    /// there); otherwise the repo's nit.toml, else the default
+    #[arg(short, long)]
+    pub agent: Option<String>,
 }
 
 impl Render for WorkerInfo {
@@ -60,7 +61,7 @@ impl Op for Spawn {
             base: self.base.clone(),
             parent: self.parent.clone(),
             prompt: self.prompt.clone().or_else(|| self.prompt_flag.clone()),
-            command: self.command.clone(),
+            agent: self.agent.clone(),
         })?))
     }
 }

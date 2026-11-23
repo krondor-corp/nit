@@ -145,12 +145,37 @@ Rex keeps a group together: one session per repo, a window per worker,
 and the session goes when its last worker does. tmux makes a session per
 worker.
 
+## Harnesses and agents
+
+Three levels, and only the first is code:
+
+- **A provider** is what nit knows about one agent command line
+  (`nit-core/src/harness.rs`, `Provider`): its program, the oldest
+  version nit works with, how it is told its model and its config
+  directory. Adding one is adding a variant; nothing else spells out a
+  harness's arguments.
+- **A harness** is one install of a provider on a machine: the program
+  and a pointer to its config.
+- **An agent** is a harness and a model, with optional extra arguments
+  and variables. It is what a worker runs, by name.
+
+Harnesses and agents are listed per machine in `agents.toml`
+(`nit-core/src/agents.rs`), in the account's nit config directory, and
+checked whole when read: a mistake is refused there, not found at a
+spawn. `Agents::line` is the one place an agent becomes a command line.
+
+The server reads the file at each spawn, so an edit needs no restart. A
+worker runs the agent its spawn names, else the repo's, else the
+default; the choice is recorded on the worker. The harness is run for
+its version before the session starts. A spawn does not carry a command
+of its own.
+
 ## Agent hooks
 
 Hooks are how nit knows what an agent is doing; a terminal is not
 scraped. Following Rex's `rex skill setup`:
 
-- **Installed once per account** into the agent's own settings
+- **Installed once per harness** into its own settings
   (`nit agent setup | status | remove`), not written into each worktree.
   The rest of the file is left as it was, and setup is safe to repeat.
 - **A hook cannot fail or print**, and outside a worker's session

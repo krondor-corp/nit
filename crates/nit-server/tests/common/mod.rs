@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -68,13 +69,42 @@ impl Server {
         let db = Database::in_memory().await.unwrap();
         let dir = TempDir::new().unwrap();
         let data = dir.path().canonicalize().unwrap().join("data");
-        let state = AppState::new("127.0.0.1:7410".parse().unwrap(), db, data, mux);
-        Self {
+        let agents = dir.path().join("agents.toml");
+        let state = AppState::new("127.0.0.1:7410".parse().unwrap(), db, data, mux, agents);
+        let server = Self {
             router: http::router(state.clone()),
             state,
             mux: memory,
             dir,
-        }
+        };
+        // One harness, `agent`, and so one agent of that name.
+        let bin = server.harness("agent", "9.9.9");
+        server.agents(&format!(
+            "[harnesses.agent]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n"
+        ));
+        server
+    }
+
+    /// A stand-in for a harness's program, under the test's directory,
+    /// that says it is `version`. Its path. Run as an agent, it writes
+    /// what it was told to `started` and what it is typed to `typed`.
+    pub fn harness(&self, name: &str, version: &str) -> String {
+        let path = self.dir.path().canonicalize().unwrap().join(name);
+        let script = format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = --version ]; then echo \"{version} (Stand-in Code)\"; exit 0; fi\n\
+             for prompt; do :; done\n\
+             echo \"$NIT_WORKER $prompt\" > started\n\
+             read line; echo \"$line\" > typed; sleep 30\n"
+        );
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    /// Replace the machine's `agents.toml`.
+    pub fn agents(&self, text: &str) {
+        fs::write(&self.state.agents_file, text).unwrap();
     }
 
     /// A git repository with one commit, under the test's directory. Its

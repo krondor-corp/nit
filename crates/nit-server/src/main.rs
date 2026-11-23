@@ -12,6 +12,8 @@ use std::process::ExitCode;
 use chrono::{DateTime, SecondsFormat, Utc};
 use clap::{Args, Parser, Subcommand};
 
+use nit_core::agents::agents_path;
+use nit_core::{Agents, AgentsError};
 use nit_server::admin::{self, AdminError, KeyEntry};
 use nit_server::config::Config;
 use nit_server::db::Database;
@@ -139,6 +141,8 @@ enum ServeError {
     },
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    #[error(transparent)]
+    Agents(#[from] AgentsError),
 }
 
 async fn serve(config: &Config, db: Database) -> ExitCode {
@@ -159,8 +163,21 @@ async fn start(config: &Config, db: Database) -> Result<(), ServeError> {
     if interrupted > 0 {
         tracing::warn!("{interrupted} worker(s) were mid-setup when the server last stopped");
     }
-    let state = AppState::new(config.listen_address, db, data_dir, mux)
-        .with_agent_command(config.agent_command.clone());
+    let agents_file = agents_path()?;
+    // Read again at each spawn; said now so a mistake isn't found then.
+    match Agents::load_from(&agents_file) {
+        Ok(agents) => {
+            let names: Vec<_> = agents.agents().map(|(name, _)| name).collect();
+            tracing::info!(
+                "agents: {} (default {}), from {}",
+                names.join(", "),
+                agents.default_name(),
+                agents_file.display()
+            );
+        }
+        Err(e) => tracing::warn!("no worker can use a configured agent until this is fixed: {e}"),
+    }
+    let state = AppState::new(config.listen_address, db, data_dir, mux, agents_file);
     let (mut handle, shutdown_rx) = ShutdownHandle::new();
     handle.push(HttpServer::spawn(state, shutdown_rx));
     handle.wait().await;

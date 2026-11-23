@@ -13,34 +13,58 @@ use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
 use nit_api::workers::{Phase, WorkerState};
+use nit_core::agents::sh_quote as quoted;
 use nit_core::repo::WORKTREES_DIR;
 use nit_core::worktree::{self, CreateOptions};
-use nit_core::{Repo as Checkout, WorktreeError};
+use nit_core::{Agents, AgentsError, Repo as Checkout, WorktreeError};
 
 use super::Worker;
 use crate::auth::ApiKey;
 use crate::mux::Launch;
 use crate::state::AppState;
 
-/// What a worker's session runs when nothing else says.
-pub const DEFAULT_COMMAND: &str = "claude";
-
-/// The command a worker's session runs. The nearest one that is set
-/// wins: the spawn's, the repo's `nit.toml`, the server's
-/// `NIT_AGENT_COMMAND`, then [`DEFAULT_COMMAND`].
-fn agent_command(spawn: Option<&str>, repo: Option<&str>, server: Option<&str>) -> String {
-    spawn
-        .or(repo)
-        .or(server)
-        .unwrap_or(DEFAULT_COMMAND)
-        .to_string()
+/// An agent chosen for a worker: its name, and the line that starts it.
+struct Chosen {
+    name: String,
+    line: String,
 }
 
-/// The worktree phase's result: where it is, and the repo's own agent
-/// command if it has one.
+/// The agent a worker runs. The nearest name that is set wins: the
+/// spawn's, the repo's `nit.toml`, then the machine's default. Its
+/// harness is run, to see that it is there and new enough.
+fn choose(agents: &Path, spawn: Option<&str>, repo: Option<&str>) -> Result<Chosen, String> {
+    let agents = Agents::load_from(agents).map_err(|e| e.to_string())?;
+    let name = spawn.or(repo).unwrap_or(agents.default_name());
+    let agent = agents.get(name).map_err(|e| e.to_string())?;
+    agents
+        .harness_of(agent)
+        .check()
+        .map_err(|e| format!("agent `{name}`: {e}"))?;
+    Ok(Chosen {
+        name: name.to_string(),
+        line: agents.line(agent),
+    })
+}
+
+/// The agents on this machine, as the file says now: an edit needs no
+/// restart.
+pub async fn load_agents(state: &AppState) -> Result<Agents, AgentsError> {
+    let path = state.agents_file.clone();
+    spawn_blocking(move || Agents::load_from(&path))
+        .await
+        .unwrap_or_else(|e| {
+            Err(AgentsError::Invalid {
+                path: state.agents_file.clone(),
+                msg: e.to_string(),
+            })
+        })
+}
+
+/// The worktree phase's result: where it is, and the agent the repo
+/// names if it names one.
 struct Prepared {
     path: PathBuf,
-    command: Option<String>,
+    agent: Option<String>,
 }
 
 /// A failed worktree phase: what to say, and whether a worktree was made
@@ -83,11 +107,18 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
     worker.claim_worktree(db, Some(&prepared.path)).await?;
 
     worker.enter(db, Phase::Session).await?;
-    let command = agent_command(
-        worker.command(),
-        prepared.command.as_deref(),
-        state.agent_command.as_deref(),
-    );
+    let agents = state.agents_file.clone();
+    let named = worker.agent().map(str::to_string);
+    let chosen =
+        spawn_blocking(move || choose(&agents, named.as_deref(), prepared.agent.as_deref()))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+    let chosen = match chosen {
+        Ok(chosen) => chosen,
+        Err(error) => return worker.fail(db, &error).await,
+    };
+    worker.choose_agent(db, &chosen.name).await?;
+    let command = chosen.line;
     let name = format!("worker:{}/{}", worker.repo(), worker.branch());
     let (key, token) = ApiKey::mint(db, worker.workspace_id(), &name).await?;
     let env = env_file(state, worker.id());
@@ -133,7 +164,7 @@ fn prepare(root: &Path, branch: &str, base: Option<String>) -> Result<Prepared, 
     match worktree::create(&checkout, branch, &options) {
         Ok(created) => Ok(Prepared {
             path: created.path,
-            command: config.agent.command,
+            agent: config.agent.name,
         }),
         // The checkout exists; only its setup failed.
         Err(WorktreeError::OnCreate { status, output, .. }) => Err(Unprepared {
@@ -174,11 +205,6 @@ fn session_line(env: &Path, command: &str, prompt: Option<&str>) -> String {
         line.push_str(&quoted(prompt));
     }
     line
-}
-
-/// `text` as one `sh` word.
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -238,14 +264,6 @@ pub async fn remove(state: &AppState, worker: Worker, force: bool) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_nearest_agent_command_that_is_set_wins() {
-        assert_eq!(agent_command(Some("a"), Some("b"), Some("c")), "a");
-        assert_eq!(agent_command(None, Some("b"), Some("c")), "b");
-        assert_eq!(agent_command(None, None, Some("c")), "c");
-        assert_eq!(agent_command(None, None, None), "claude");
-    }
 
     #[test]
     fn a_session_sources_its_environment_then_runs_the_agent_with_the_prompt() {

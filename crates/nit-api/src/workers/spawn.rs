@@ -25,10 +25,10 @@ pub struct WorkerSpawn {
     /// What to tell the agent to do: given to it as it starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// The shell command the session runs, over the repo's `nit.toml`
-    /// (`[agent] command`) and the default, `claude`.
+    /// Which of the agents on the server's machine to start, by name.
+    /// Omit for the repo's own (`nit.toml`), else the machine's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
+    pub agent: Option<String>,
 }
 
 impl Method for WorkerSpawn {

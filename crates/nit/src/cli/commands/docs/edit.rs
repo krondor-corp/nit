@@ -7,13 +7,14 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
-use std::process::{self, Command};
+use std::process;
 
 use clap::Args;
 use nit_api::docs::{DocCat, DocWrite, DocWritten};
 
 use crate::cli::client::ClientError;
 use crate::cli::ctx::{Ctx, CtxError};
+use crate::cli::editor::{self, EditorError};
 use crate::cli::op::{Op, Output};
 use crate::cli::ui;
 
@@ -34,14 +35,8 @@ pub enum EditError {
     Client(#[from] ClientError),
     #[error("could not use a temporary file for the editor: {0}")]
     Temp(#[source] io::Error),
-    #[error("could not run the editor `{editor}`: {source}")]
-    Editor {
-        editor: String,
-        #[source]
-        source: io::Error,
-    },
-    #[error("the editor exited with {0}: nothing was saved")]
-    EditorFailed(process::ExitStatus),
+    #[error(transparent)]
+    Editor(#[from] EditorError),
     /// The server refused the write (someone else changed the document
     /// first, say). What was typed is kept, not lost.
     #[error("the edit was not saved to the server; what you typed is in {}", saved.display())]
@@ -75,29 +70,11 @@ impl Op for Edit {
         let name = self.path.rsplit('/').next().unwrap_or("document");
         let file = env::temp_dir().join(format!("nit-{}-{name}", process::id()));
         fs::write(&file, &before).map_err(EditError::Temp)?;
-        let editor = env::var("VISUAL")
-            .or_else(|_| env::var("EDITOR"))
-            .unwrap_or_else(|_| "vi".to_string());
-        // Through the shell, so an editor with arguments (`code --wait`) works.
-        let status = Command::new("sh")
-            .arg("-c")
-            .arg(format!("{editor} \"$1\""))
-            .arg("sh")
-            .arg(&file)
-            .status();
-        let after = fs::read_to_string(&file);
-        let status = match status {
-            Ok(status) => status,
-            Err(source) => {
-                let _ = fs::remove_file(&file);
-                return Err(EditError::Editor { editor, source });
-            }
-        };
-        if !status.success() {
+        if let Err(e) = editor::open(&file) {
             let _ = fs::remove_file(&file);
-            return Err(EditError::EditorFailed(status));
+            return Err(e.into());
         }
-        let after = after.map_err(EditError::Temp)?;
+        let after = fs::read_to_string(&file).map_err(EditError::Temp)?;
 
         match client.call(&DocWrite {
             path: self.path.clone(),

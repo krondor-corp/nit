@@ -34,6 +34,9 @@ impl Render for WorkerLsOutput {
                 writeln!(f)?;
             }
             write!(f, "{:<name_width$}  {:<state_width$}", names[i], states[i])?;
+            if let Some(agent) = &worker.agent {
+                write!(f, "  {agent}")?;
+            }
             if let Some(session) = &worker.session {
                 write!(f, "  {} {session}", worker.mux)?;
             }

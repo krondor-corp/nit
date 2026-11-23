@@ -24,7 +24,7 @@ use crate::mux::Multiplexer;
 use crate::repos::Repo;
 
 const SELECT: &str = "SELECT w.id, w.workspace_id, w.repo_id, r.name AS repo, \
-     r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.command, \
+     r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.agent, \
      w.path, w.mux, w.session, w.state, w.phase, w.activity, w.error, w.api_key_id, \
      w.created_at, w.updated_at \
      FROM workers w JOIN repos r ON r.id = w.repo_id \
@@ -41,7 +41,7 @@ pub struct Worker {
     base: Option<String>,
     parent: Option<String>,
     prompt: Option<String>,
-    command: Option<String>,
+    agent: Option<String>,
     path: Option<String>,
     mux: String,
     session: Option<String>,
@@ -75,7 +75,7 @@ pub struct NewWorker<'a> {
     pub base: Option<&'a str>,
     pub parent: Option<&'a Worker>,
     pub prompt: Option<&'a str>,
-    pub command: Option<&'a str>,
+    pub agent: Option<&'a str>,
     pub mux: &'a str,
 }
 
@@ -131,9 +131,10 @@ impl Worker {
         self.prompt.as_deref()
     }
 
-    /// The session's command, when the spawn named one.
-    pub fn command(&self) -> Option<&str> {
-        self.command.as_deref()
+    /// The agent it runs: the one its spawn named, or, once setup has
+    /// reached the session, the one that was chosen for it.
+    pub fn agent(&self) -> Option<&str> {
+        self.agent.as_deref()
     }
 
     /// The worktree this worker made or is making. Unset when setup
@@ -200,7 +201,7 @@ impl Worker {
         let now = Utc::now();
         let inserted = sqlx::query(
             "INSERT INTO workers (id, workspace_id, repo_id, branch, base, parent_id, prompt, \
-             command, mux, state, phase, created_at, updated_at) \
+             agent, mux, state, phase, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
@@ -210,7 +211,7 @@ impl Worker {
         .bind(new.base)
         .bind(new.parent.map(Worker::id))
         .bind(new.prompt)
-        .bind(new.command)
+        .bind(new.agent)
         .bind(new.mux)
         .bind(text(WorkerState::Starting))
         .bind(text(Phase::Worktree))
@@ -297,6 +298,17 @@ impl Worker {
     pub async fn enter(&mut self, db: &Database, phase: Phase) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE workers SET phase = ?, updated_at = ? WHERE id = ?")
             .bind(text(phase))
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// The agent that was chosen for it.
+    pub async fn choose_agent(&mut self, db: &Database, agent: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE workers SET agent = ?, updated_at = ? WHERE id = ?")
+            .bind(agent)
             .bind(Utc::now())
             .bind(self.id)
             .execute(&**db)

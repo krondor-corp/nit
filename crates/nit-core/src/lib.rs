@@ -6,14 +6,20 @@
 //! * [`git`]: running `git` and reading what it says.
 //! * [`repo`]: finding the repository a directory belongs to.
 //! * [`config`]: the repo's optional `nit.toml`.
+//! * [`harness`]: the agent command lines nit knows how to drive.
+//! * [`agents`]: the harnesses and agents on this machine, `agents.toml`.
 //! * [`worktree`]: creating, listing and removing worktrees under `.nit/`.
 
+pub mod agents;
 pub mod config;
 pub mod git;
+pub mod harness;
 pub mod repo;
 pub mod worktree;
 
+pub use agents::{Agent, Agents, AgentsError};
 pub use config::{AgentConfig, RepoConfig};
 pub use git::GitError;
+pub use harness::{Harness, HarnessError, Provider, Version};
 pub use repo::Repo;
 pub use worktree::{CreateOptions, Created, Source, Worktree, WorktreeError};
