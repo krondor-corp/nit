@@ -159,7 +159,8 @@ async fn start(config: &Config, db: Database) -> Result<(), ServeError> {
     if interrupted > 0 {
         tracing::warn!("{interrupted} worker(s) were mid-setup when the server last stopped");
     }
-    let state = AppState::new(config.listen_address, db, data_dir, mux);
+    let state = AppState::new(config.listen_address, db, data_dir, mux)
+        .with_agent_command(config.agent_command.clone());
     let (mut handle, shutdown_rx) = ShutdownHandle::new();
     handle.push(HttpServer::spawn(state, shutdown_rx));
     handle.wait().await;

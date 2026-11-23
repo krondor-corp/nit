@@ -6,6 +6,7 @@
 //! | `NIT_DATA_DIR` | Where the database lives | `./data` |
 //! | `NIT_MUX` | The multiplexer workers' sessions go in: `rex` or `tmux` | `rex` |
 //! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the account's own |
+//! | `NIT_AGENT_COMMAND` | What a worker's session runs when neither the spawn nor the repo says | `claude` |
 //! | `LOG_LEVEL` | `trace` … `error` | `info` |
 //!
 //! There is nothing to configure about sign-in: callers hold keys minted
@@ -21,6 +22,7 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub mux: String,
     pub mux_server: Option<String>,
+    pub agent_command: Option<String>,
     pub log_level: tracing::Level,
 }
 
@@ -38,6 +40,9 @@ impl Config {
         let data_dir = PathBuf::from(env::var("NIT_DATA_DIR").unwrap_or_else(|_| "data".into()));
         let mux = env::var("NIT_MUX").unwrap_or_else(|_| "rex".to_string());
         let mux_server = env::var("NIT_MUX_SERVER").ok().filter(|s| !s.is_empty());
+        let agent_command = env::var("NIT_AGENT_COMMAND")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
         let log_level = env::var("LOG_LEVEL")
             .ok()
             .and_then(|l| l.parse().ok())
@@ -47,6 +52,7 @@ impl Config {
             data_dir,
             mux,
             mux_server,
+            agent_command,
             log_level,
         })
     }

@@ -183,7 +183,11 @@ is left is listed under the phase below:
   hooks account-wide; `nit hook working | idle | waiting` reports to the
   server with the worker's own key. A worker reads as working, idle or
   waiting on you. A session that has ended is seen as exited when the
-  worker is next listed.
+  worker is next listed. `--config-dir` names a Claude Code config
+  directory other than the shell's.
+- **The agent command** is the spawn's `--command`, else the repo's
+  `nit.toml`, else the server's `NIT_AGENT_COMMAND`, else `claude`
+  (2026-11-23).
 
 A web client (a Yew + WASM document editor) was built in this phase and
 removed on 2026-11-19; it is in the history at `7066d8a`.

@@ -39,6 +39,9 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Where workers' sessions are started.
     pub mux: Arc<dyn Multiplexer>,
+    /// What a worker's session runs when neither the spawn nor the repo
+    /// says, if the operator set one.
+    pub agent_command: Option<String>,
     /// Every procedure, served raw over `/rpc`.
     pub procedures: ProcedureRegistry,
     /// The same procedures, the catalogued ones, as MCP tools over `/mcp`.
@@ -59,9 +62,16 @@ impl AppState {
             listen_address,
             data_dir,
             mux,
+            agent_command: None,
             procedures,
             mcp,
         }
+    }
+
+    /// The same state, with the operator's default agent command.
+    pub fn with_agent_command(mut self, command: Option<String>) -> Self {
+        self.agent_command = command;
+        self
     }
 
     /// Where a session on this machine reaches the server.

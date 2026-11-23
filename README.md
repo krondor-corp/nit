@@ -85,7 +85,10 @@ nit agent setup --config-dir ~/.claude-work
 nit spawn app fix/a "…" --command 'CLAUDE_CONFIG_DIR=~/.claude-work claude'
 ```
 
-The command runs in `sh`, so a shell alias is not known to it. Then, from anywhere
+The command runs in `sh`, so a shell alias is not known to it. To make
+it the default for every worker, start the server with
+`NIT_AGENT_COMMAND` set to it; a repo's `nit.toml` (`[agent] command`)
+and a spawn's `--command` still win. Then, from anywhere
 that is logged in:
 
 ```bash

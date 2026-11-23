@@ -22,9 +22,19 @@ use crate::auth::ApiKey;
 use crate::mux::Launch;
 use crate::state::AppState;
 
-/// What a worker's session runs when neither the spawn nor the repo's
-/// `nit.toml` says.
+/// What a worker's session runs when nothing else says.
 pub const DEFAULT_COMMAND: &str = "claude";
+
+/// The command a worker's session runs. The nearest one that is set
+/// wins: the spawn's, the repo's `nit.toml`, the server's
+/// `NIT_AGENT_COMMAND`, then [`DEFAULT_COMMAND`].
+fn agent_command(spawn: Option<&str>, repo: Option<&str>, server: Option<&str>) -> String {
+    spawn
+        .or(repo)
+        .or(server)
+        .unwrap_or(DEFAULT_COMMAND)
+        .to_string()
+}
 
 /// The worktree phase's result: where it is, and the repo's own agent
 /// command if it has one.
@@ -73,11 +83,11 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
     worker.claim_worktree(db, Some(&prepared.path)).await?;
 
     worker.enter(db, Phase::Session).await?;
-    let command = worker
-        .command()
-        .map(str::to_string)
-        .or(prepared.command)
-        .unwrap_or_else(|| DEFAULT_COMMAND.to_string());
+    let command = agent_command(
+        worker.command(),
+        prepared.command.as_deref(),
+        state.agent_command.as_deref(),
+    );
     let name = format!("worker:{}/{}", worker.repo(), worker.branch());
     let (key, token) = ApiKey::mint(db, worker.workspace_id(), &name).await?;
     let env = env_file(state, worker.id());
@@ -228,6 +238,14 @@ pub async fn remove(state: &AppState, worker: Worker, force: bool) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nearest_agent_command_that_is_set_wins() {
+        assert_eq!(agent_command(Some("a"), Some("b"), Some("c")), "a");
+        assert_eq!(agent_command(None, Some("b"), Some("c")), "b");
+        assert_eq!(agent_command(None, None, Some("c")), "c");
+        assert_eq!(agent_command(None, None, None), "claude");
+    }
 
     #[test]
     fn a_session_sources_its_environment_then_runs_the_agent_with_the_prompt() {
