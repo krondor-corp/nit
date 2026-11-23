@@ -76,7 +76,16 @@ nit agent setup            # adds nit's hooks to Claude Code's settings
 nit agent status           # current | outdated | missing
 ```
 
-The hooks do nothing in a session nit didn't start. Then, from anywhere
+The hooks do nothing in a session nit didn't start. Claude Code keeps
+its settings per config directory, so if workers run with another one,
+set it up too and start them with it:
+
+```bash
+nit agent setup --config-dir ~/.claude-work
+nit spawn app fix/a "…" --command 'CLAUDE_CONFIG_DIR=~/.claude-work claude'
+```
+
+The command runs in `sh`, so a shell alias is not known to it. Then, from anywhere
 that is logged in:
 
 ```bash

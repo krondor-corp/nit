@@ -76,8 +76,22 @@ fn word(installed: Installed) -> &'static str {
     }
 }
 
-fn settings_path() -> Result<PathBuf, AgentError> {
-    claude::settings_path().ok_or(AgentError::NoSettingsDir)
+/// Which of the agent's configurations a command acts on.
+#[derive(Args)]
+pub struct Target {
+    /// The agent's config directory, when it isn't the default: the one a
+    /// session is started with as CLAUDE_CONFIG_DIR
+    #[arg(long, value_name = "DIR")]
+    pub config_dir: Option<PathBuf>,
+}
+
+impl Target {
+    fn settings_path(&self) -> Result<PathBuf, AgentError> {
+        match &self.config_dir {
+            Some(dir) => Ok(claude::settings_in(dir)),
+            None => claude::settings_path().ok_or(AgentError::NoSettingsDir),
+        }
+    }
 }
 
 /// The settings file as JSON; `{}` when there isn't one yet.
@@ -124,14 +138,17 @@ fn report(path: &Path, settings: &Value, changed: bool, dry_run: bool) -> Output
 }
 
 #[derive(Args)]
-pub struct Status {}
+pub struct Status {
+    #[command(flatten)]
+    pub target: Target,
+}
 
 impl Op for Status {
     type Output = Output<Report>;
     type Error = AgentError;
 
     fn run(&self, _ctx: &Ctx) -> Result<Self::Output, AgentError> {
-        let path = settings_path()?;
+        let path = self.target.settings_path()?;
         let settings = read(&path)?;
         Ok(report(&path, &settings, false, false))
     }
@@ -142,6 +159,8 @@ pub struct Setup {
     /// Report what would change without changing anything
     #[arg(long)]
     pub dry_run: bool,
+    #[command(flatten)]
+    pub target: Target,
 }
 
 impl Op for Setup {
@@ -149,7 +168,7 @@ impl Op for Setup {
     type Error = AgentError;
 
     fn run(&self, _ctx: &Ctx) -> Result<Self::Output, AgentError> {
-        let path = settings_path()?;
+        let path = self.target.settings_path()?;
         let before = read(&path)?;
         let mut after = before.clone();
         claude::install(&mut after).ok_or_else(|| AgentError::Unreadable {
@@ -170,6 +189,8 @@ pub struct Remove {
     /// Report what would change without changing anything
     #[arg(long)]
     pub dry_run: bool,
+    #[command(flatten)]
+    pub target: Target,
 }
 
 impl Op for Remove {
@@ -177,7 +198,7 @@ impl Op for Remove {
     type Error = AgentError;
 
     fn run(&self, _ctx: &Ctx) -> Result<Self::Output, AgentError> {
-        let path = settings_path()?;
+        let path = self.target.settings_path()?;
         let before = read(&path)?;
         let mut after = before.clone();
         claude::remove(&mut after);

@@ -6,7 +6,7 @@
 //! `nit` on the PATH each time, so upgrading nit upgrades the hooks.
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
@@ -69,7 +69,12 @@ pub fn settings_path() -> Option<PathBuf> {
         Some(dir) => PathBuf::from(dir),
         None => PathBuf::from(non_empty("HOME")?).join(".claude"),
     };
-    Some(dir.join("settings.json"))
+    Some(settings_in(&dir))
+}
+
+/// The settings file of one Claude Code config directory.
+pub fn settings_in(dir: &Path) -> PathBuf {
+    dir.join("settings.json")
 }
 
 /// The shell line for a hook. It cannot fail and cannot print: a hook
