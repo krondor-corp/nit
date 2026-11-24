@@ -56,7 +56,7 @@ pub const TEMPLATE: &str = r#"# nit's config for this account: the harnesses and
 #   nit spawn <repo> <branch> --agent <name>
 #
 # Without --agent a worker gets the repo's own (nit.toml), else `default`.
-# After adding a harness, `nit agent setup` puts nit's hooks in its
+# After adding a harness, `nit config agent setup` puts nit's hooks in its
 # settings.
 
 # These two go here, above the first [section].
@@ -78,10 +78,10 @@ harness = "claude"
 # lists rules; the first rule that matches an issue gives it to that
 # rule's agent. Only unstarted issues with nothing open blocking them are
 # ever picked up, and at most `max_workers` (set at the top) run at once.
-# `nit pickup ls` shows what the rules would do, without doing it.
+# `nit issue pickup` shows what the rules would do, without doing it.
 #
 # [repos.app]                       # a repo's name, as in `nit repo ls`
-# linear = "work"                   # a connection, as in `nit linear ls`
+# linear = "work"                   # a connection, as in `nit config linear ls`
 # team = "ENG"
 # project = "App"
 #

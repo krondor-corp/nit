@@ -38,9 +38,6 @@ impl Render for Report {
             daemon.version, daemon.pid, daemon.started_at
         )?;
         writeln!(f, "  socket  {}", daemon.socket)?;
-        if let Some(address) = &daemon.listen_address {
-            writeln!(f, "  tcp     {address}")?;
-        }
         writeln!(f, "  data    {}", daemon.data_dir)?;
         write!(f, "  mux     {}", daemon.mux)?;
         if let Some(log) = &self.log {

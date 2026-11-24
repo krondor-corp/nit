@@ -1,4 +1,4 @@
-//! `nit linear …` — the Linear API keys nit reads issues through.
+//! `nit config linear …` — the Linear API keys nit reads issues through.
 
 pub mod connect;
 pub mod disconnect;

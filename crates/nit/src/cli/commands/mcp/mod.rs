@@ -1,6 +1,5 @@
-//! `nit mcp …` — connect an agent to the server over MCP.
+//! `nit mcp …` — the daemon's MCP side, as an agent sees it.
 
-pub mod config;
 pub mod tools;
 
 use crate::cli::op::command_enum;
@@ -8,9 +7,7 @@ use crate::cli::op::command_enum;
 command_enum! {
     #[derive(clap::Subcommand)]
     pub enum McpCommand {
-        /// Print the MCP server entry for an agent's config (contains your key)
-        Config(config::McpConfig),
-        /// List the tools an agent connected to the server gets
+        /// List the tools an agent connected to the daemon gets
         Tools(tools::Tools),
     }
 }

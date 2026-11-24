@@ -2,6 +2,7 @@
 //! what an agent in a worker's session runs to read its issue again.
 
 pub mod ls;
+pub mod pickup;
 pub mod show;
 
 use crate::cli::op::command_enum;
@@ -14,5 +15,7 @@ command_enum! {
         Ls(ls::Ls),
         /// Print an issue and the documents it links to
         Show(show::Show),
+        /// Show what the pickup rules would do with each unstarted issue
+        Pickup(pickup::Pickup),
     }
 }

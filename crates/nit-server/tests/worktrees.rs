@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use tokio::time::sleep;
 
 use common::Server;
+use nit_server::auth::ApiKey;
 use nit_server::mux::{Multiplexer, Tmux};
 
 /// A server with a key and a repo `app` registered.
@@ -340,14 +341,12 @@ async fn an_agent_that_exited_can_be_started_again_in_the_same_worktree() {
     assert_eq!(server.mux.sessions().len(), 2);
     // The first session's key is dead: the file holds a new one.
     assert_ne!(fs::read_to_string(&env).unwrap(), old_key);
-    let keys = server.local("key_ls", json!({})).await["result"]["keys"].clone();
-    let live = keys
-        .as_array()
-        .unwrap()
+    let tokens = ApiKey::list(&server.state.db).await.unwrap();
+    let live = tokens
         .iter()
-        .filter(|k| k["name"] == "worker:app/a" && k.get("revoked_at").is_none())
+        .filter(|k| k.name() == "worker:app/a" && k.revoked_at().is_none())
         .count();
-    assert_eq!(live, 1, "{keys}");
+    assert_eq!(live, 1);
 }
 
 #[tokio::test]

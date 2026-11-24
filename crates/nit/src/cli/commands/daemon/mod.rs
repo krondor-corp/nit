@@ -43,14 +43,12 @@ pub enum DaemonError {
     Client(#[from] ClientError),
     #[error(transparent)]
     Start(#[from] StartError),
-    #[error("`nit daemon` is for this account's own daemon: leave out --server")]
-    NotLocal,
     #[error("the daemon was asked to stop and is still answering after {}s", STOP_TIMEOUT.as_secs())]
     StillRunning,
 }
 
 fn socket(ctx: &Ctx) -> Result<&Path, DaemonError> {
-    ctx.socket().ok_or(DaemonError::NotLocal)
+    Ok(ctx.socket())
 }
 
 /// What the running daemon says it is; `None` when none is running.

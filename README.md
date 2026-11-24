@@ -26,8 +26,9 @@ nit serve              # or run it yourself, in the foreground
 ```
 
 Commands reach the daemon over a unix socket only this account can
-open, so there is no key and no login. Every command is a call to the
-daemon; nothing reads or writes nit's state itself.
+open. That is the only way in: there is no port, no key and no login.
+Every command is a call to the daemon; nothing reads or writes nit's
+state itself.
 
 A daemon started in the background has the environment of the shell
 that first needed it: its `PATH`, its groups, its `CLAUDE_CONFIG_DIR`.
@@ -52,6 +53,17 @@ directory's name. A new branch forks from `--base`, else `nit.toml`'s
 base, else the remote's default branch, else `HEAD`. Setup runs in the
 daemon and `create` waits for it. A worktree made by hand with git is
 not nit's: it is not listed and never removed.
+
+## What you set
+
+Everything configurable is under one command:
+
+```bash
+nit config show | edit                    # the config file: harnesses, agents, repos' pickup rules
+nit config agent ls | setup | status      # what the daemon finds installed, and nit's hooks in it
+nit config briefing show | edit | reset   # what every worker's agent is told first
+nit config linear connect | ls | disconnect
+```
 
 ## Spawning work
 
@@ -81,9 +93,9 @@ With no file there is one harness and one agent, both `claude`.
 
 ```bash
 nit config edit            # config.toml in $EDITOR; a mistake is refused, not saved
-nit agent ls               # each harness's version and hooks, and the agents
-nit agent setup            # adds nit's hooks to every harness's settings
-nit agent status           # current | outdated | missing, per settings file
+nit config agent ls               # each harness's version and hooks, and the agents
+nit config agent setup            # adds nit's hooks to every harness's settings
+nit config agent status           # current | outdated | missing, per settings file
 ```
 
 The hooks are how a worker reports what it is doing; they do nothing in
@@ -130,9 +142,9 @@ prompt: where it is working, what it can call, and how to proceed. It
 is a template, and yours to change:
 
 ```bash
-nit briefing show      # what agents are told; {repo}, {branch}, {worktree}, {issue} are filled in
-nit briefing edit      # in $EDITOR; one that names something nit can't fill in is refused
-nit briefing reset     # back to the one nit ships
+nit config briefing show      # what agents are told; {repo}, {branch}, {worktree}, {issue} are filled in
+nit config briefing edit      # in $EDITOR; one that names something nit can't fill in is refused
+nit config briefing reset     # back to the one nit ships
 ```
 
 A worker keeps the briefing it started with. The task itself (your
@@ -145,8 +157,8 @@ API keys you give it. A key reaches one Linear workspace, so there can
 be several, each under a name:
 
 ```bash
-nit linear connect krondor     # asks for the key (or reads it from stdin); Linear must accept it
-nit linear ls
+nit config linear connect krondor     # asks for the key (or reads it from stdin); Linear must accept it
+nit config linear ls
 nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
@@ -201,38 +213,14 @@ the order they sit on the Linear board. A worker you spawn by hand is
 never counted.
 
 ```bash
-nit pickup ls      # what the rules would do with each unstarted issue; changes nothing
-nit pickup run     # pick up now; otherwise the daemon looks once a minute
+nit issue pickup   # what the rules would do with each unstarted issue; changes nothing
 ```
+
+The daemon is what picks up: it looks once a minute.
 
 Picking an issue up starts a worker on it and moves it to the team's
 first started state (In Progress). Moving it further as the work
 progresses is not built yet.
-
-## Another account's nit
-
-A daemon listens only on its socket unless it is given an address:
-
-```bash
-LISTEN_ADDRESS=127.0.0.1:7410 nit daemon restart
-nit key create --name laptop          # prints the key, once
-nit key ls
-nit key revoke nit_abc
-```
-
-From somewhere else, `--server` (or `NIT_SERVER`) names it and a key
-says who is calling:
-
-```bash
-nit --server http://127.0.0.1:7410 login    # paste the key; it is checked, then saved
-nit --server http://127.0.0.1:7410 worker ls
-nit --server http://127.0.0.1:7410 mcp config   # the entry for an agent's MCP config
-```
-
-Anyone holding a key can do everything but manage keys and stop the
-daemon, so put an address that leaves the machine behind TLS. The
-daemon's settings are in `.env.example` and
-`crates/nit-server/src/config.rs`.
 
 ## Layout
 

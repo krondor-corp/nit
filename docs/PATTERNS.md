@@ -26,14 +26,14 @@ binary as the commands, and it is always what does the work.
   database or reads nit's files itself. That is what lets the same
   command work against this account's daemon or one at an address, and
   what keeps "which machine am I on" out of every command.
-- **The account reaches its daemon over a unix socket**
+- **The daemon is reached over a unix socket and nothing else**
   (`server::bind_socket`, mode 0600). Reaching it is being the account,
-  so a call there needs no key: it is `Caller::Owner`. A call that does
-  bring a key is that key's, wherever it arrives; a worker's session
-  uses the socket and is still that worker.
-- **The same router is served on a TCP address** when `LISTEN_ADDRESS`
-  is set (`http::router` and `http::local_router` differ by one
-  marker). There, every call needs a key.
+  so a call with no token is `Caller::Owner`. There is no port, and no
+  key for a person to hold or manage.
+- **A worker's session is the one other caller.** The daemon gives it
+  a token; a call that brings one is that worker's (`Caller::Key`), and
+  a token that is revoked or made up is refused, never taken for the
+  account.
 - **A command starts the daemon when nothing answers**
   (`cli/daemon.rs`), in the background, in its own process group, with
   its output in the data directory. `nit hook` never does: with no
@@ -92,21 +92,19 @@ model (`Repo::find`), taking `&Database`.
 There are no workspaces and no users: what is in the database belongs to
 the account the daemon runs as.
 
-## Keys
+## Worker tokens
 
-There are no user accounts, sessions or sign-in pages.
+There are no user accounts, sessions, sign-in pages or API keys to
+manage.
 
-- **A key is for a caller that is not the account**: a worker's session
-  calling back, or someone reaching the daemon at its TCP address.
-  Holding it is the whole of the authority. `Authenticated`
-  (`server/http/auth.rs`) is the one extractor.
-- **Only the account manages keys**: `key_create`, `key_ls` and
-  `key_revoke` refuse a caller that came with one. So does
-  `server_stop`.
-- **A token is shown once.** Only its SHA-256 is stored; `key ls` shows
-  the first characters, which is also what `key revoke` takes.
-- **`nit login`** is given a key for a daemon at an address, checks it is
-  accepted, and saves it. It never mints one.
+- **A token is for a worker's session**, so that what it reports is
+  known to be its own. It is minted when an agent is started, reaches
+  the session in a file only the account can read, and is revoked when
+  the agent is started again or its worktree removed (`auth::ApiKey`).
+- **Only its SHA-256 is stored.**
+- **A procedure that only the account may run** says so first, with
+  `ctx.owner_only(...)`: a worker cannot stop the daemon, change the
+  config or the briefing, or give nit a Linear key.
 
 ## Worktrees and workers
 
@@ -266,7 +264,7 @@ Hooks are how nit knows what an agent is doing; a terminal is not
 scraped. Following Rex's `rex skill setup`:
 
 - **Installed once per harness** into its own settings
-  (`nit agent setup | status | remove`), not written into each worktree.
+  (`nit config agent setup | status | remove`), not written into each worktree.
   The rest of the file is left as it was, and setup is safe to repeat.
 - **A hook cannot fail or print**, and outside a worker's session
   (`NIT_WORKER` unset) it does nothing without starting `nit`.
@@ -290,8 +288,11 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
   implements `Render` for its human form.
 - Progress and errors go to **stderr**, through `ui`.
 - **Commands go through `client::Client::call`** with a
-  `nit_api::Method`. `Ctx::client()` gives the client for the daemon the
-  invocation is for, starting this account's if it isn't running.
+  `nit_api::Method`. `Ctx::client()` gives the client for the daemon,
+  starting it if it isn't running.
+- **Everything the account sets is under `nit config`**: the config
+  file, agents and hooks, the briefing, Linear connections. A new thing
+  to configure goes there, not at the top level.
 
 ## Code conventions
 
@@ -309,7 +310,7 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
 - `nit-core`: real git, in temp repos.
 - `nit-server`: the real router over an in-memory database
   (`tests/common`), with real git repos in a temp directory, a stand-in
-  harness and the remembering multiplexer. `Server::rpc` calls with a
-  key, `Server::local` as the account does on its socket. One test starts a real tmux session, on a
+  harness and the remembering multiplexer. `Server::local` calls as the
+  account does, `Server::rpc` with a worker's token. One test starts a real tmux session, on a
   tmux server of its own that it ends.
 - A test for a bug is run against the unfixed code first, to see it fail.

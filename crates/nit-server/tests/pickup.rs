@@ -6,6 +6,7 @@ mod common;
 use serde_json::{json, Value};
 
 use common::{linear, linear_issue, Server, LINEAR_KEY};
+use nit_server::pickup::run;
 
 /// An unstarted issue with these labels, this far down the board.
 fn issue(identifier: &str, labels: &[&str], order: f64) -> Value {
@@ -48,6 +49,18 @@ async fn with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> (Serve
 const TWO_RULES: &str = "\
 [[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
 [[repos.app.pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"needs-design\"]\n";
+
+/// One look for issues to pick up, as the daemon's timer makes it.
+async fn pick_up(server: &Server) -> Value {
+    let ran = run(&server.state).await.unwrap();
+    json!({
+        "started": ran.started.iter().map(|s| json!({
+            "issue": s.issue, "agent": s.agent, "branch": s.branch, "not_moved": s.not_moved,
+        })).collect::<Vec<_>>(),
+        "waiting": ran.waiting,
+        "failed": ran.failed,
+    })
+}
 
 fn decisions(listed: &Value) -> Vec<(String, String)> {
     listed["repos"][0]["issues"]
@@ -114,7 +127,7 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
     ];
     let (server, key) = with_rules(issues, 5, TWO_RULES).await;
 
-    let ran = server.local("pickup_run", json!({})).await["result"].clone();
+    let ran = pick_up(&server).await;
     let started: Vec<(&str, &str)> = ran["started"]
         .as_array()
         .unwrap()
@@ -122,7 +135,7 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
         .map(|s| (s["issue"].as_str().unwrap(), s["agent"].as_str().unwrap()))
         .collect();
     assert_eq!(started, [("KRO-2", "opus"), ("KRO-1", "sonnet")]);
-    assert!(ran["started"][0].get("not_moved").is_none(), "{ran}");
+    assert!(ran["started"][0]["not_moved"].is_null(), "{ran}");
 
     let worker = server.settled(&key, "app", "feature/kro-2-work").await;
     assert_eq!(worker["state"], "running", "{worker}");
@@ -142,7 +155,7 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
     assert_eq!(untouched["state_type"], "unstarted");
 
     // So a second run finds nothing more to do.
-    let again = server.local("pickup_run", json!({})).await["result"].clone();
+    let again = pick_up(&server).await;
     assert_eq!(again["started"], json!([]));
     assert_eq!(server.mux.sessions().len(), 2);
 }
@@ -166,37 +179,34 @@ async fn no_more_picked_up_workers_run_at_once_than_the_cap_and_a_person_s_do_no
         .await;
     server.settled(&key, "app", "mine").await;
 
-    let first = server.local("pickup_run", json!({})).await["result"].clone();
+    let first = pick_up(&server).await;
     assert_eq!(first["started"][0]["issue"], "KRO-1");
     assert_eq!(first["started"].as_array().unwrap().len(), 1);
     assert_eq!(first["waiting"], json!(["KRO-2", "KRO-3"]));
     let worker = server.settled(&key, "app", "feature/kro-1-work").await;
 
     // Full: the next run starts nothing.
-    let full = server.local("pickup_run", json!({})).await["result"].clone();
+    let full = pick_up(&server).await;
     assert_eq!(full["started"], json!([]));
     assert_eq!(server.ok(&key, "pickup_ls", json!({})).await["active"], 1);
 
     // When that worker's agent is done there is room for the next.
     server.mux.end(worker["session"].as_str().unwrap());
     server.settled(&key, "app", "feature/kro-1-work").await;
-    let next = server.local("pickup_run", json!({})).await["result"].clone();
+    let next = pick_up(&server).await;
     assert_eq!(next["started"][0]["issue"], "KRO-2");
     assert_eq!(next["waiting"], json!(["KRO-3"]));
 }
 
 #[tokio::test]
-async fn a_repo_pickup_cannot_look_at_says_why_and_only_the_account_runs_it() {
+async fn a_repo_pickup_cannot_look_at_says_why() {
     let (server, key) = with_rules(vec![issue("KRO-1", &["bot"], 1.0)], 5, TWO_RULES).await;
-    let refused = server.refused(&key, "pickup_run", json!({})).await;
-    assert!(refused.contains("only the account"), "{refused}");
-
     server
         .local("linear_disconnect", json!({ "name": "krondor" }))
         .await;
     let listed = server.ok(&key, "pickup_ls", json!({})).await;
     let error = listed["repos"][0]["error"].as_str().unwrap();
-    assert!(error.contains("nit linear connect"), "{error}");
-    let ran = server.local("pickup_run", json!({})).await["result"].clone();
+    assert!(error.contains("nit config linear connect"), "{error}");
+    let ran = pick_up(&server).await;
     assert_eq!(ran["started"], json!([]));
 }

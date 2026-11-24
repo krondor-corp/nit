@@ -1,5 +1,4 @@
-//! Pickup procedures: what pickup would do with each issue, and doing
-//! it now without waiting for the timer.
+//! Pickup procedures: what pickup would do with each issue. Picking up
+//! itself is the daemon's, on its timer (`crate::pickup`).
 
 pub mod ls;
-pub mod run;

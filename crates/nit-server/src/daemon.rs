@@ -18,7 +18,7 @@ use crate::db::{Database, DatabaseError};
 use crate::mux::{self, MuxError};
 use crate::pickup::PickupService;
 use crate::runtime::{Service, ShutdownHandle};
-use crate::server::{bind_socket, HttpServer, SocketError, SocketServer};
+use crate::server::{bind_socket, SocketError, SocketServer};
 use crate::state::{AppState, Place};
 use crate::worktrees::Worktree;
 
@@ -73,7 +73,6 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
     let place = Place {
         data_dir,
         socket: config.socket.clone(),
-        listen_address: config.listen_address,
         briefing_file: config_file.with_file_name(BRIEFING_FILE),
         config_file,
         started_at: Utc::now(),
@@ -91,10 +90,7 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
             shutdown_rx.clone(),
         )),
     ));
-    handle.push(PickupService::spawn(state.clone(), shutdown_rx.clone()));
-    if config.listen_address.is_some() {
-        handle.push(HttpServer::spawn(state, shutdown_rx));
-    }
+    handle.push(PickupService::spawn(state, shutdown_rx));
     handle.wait(&stop).await;
     Ok(())
 }

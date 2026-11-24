@@ -1,10 +1,8 @@
 //! The delivery layer: HTTP, and the procedures it serves. Subject modules
 //! (`auth`, `repos`, `workers`) never import from here.
 //!
-//! The same router is served twice. On a unix socket, for the account's
-//! own commands: reaching the socket is being the account, so no key is
-//! asked for. And, when configured, on a TCP address, where every call
-//! carries an API key.
+//! The router is served on a unix socket only the account can open:
+//! reaching it is being the account.
 
 pub mod http;
 pub mod procedures;
@@ -14,10 +12,9 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use tokio::net::{TcpListener, UnixListener, UnixStream};
+use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 
-use crate::runtime::Service;
 use crate::state::AppState;
 
 /// `/rpc`, `/mcp` and health on the daemon's unix socket.
@@ -66,7 +63,7 @@ impl SocketServer {
     ) {
         let path = state.place.socket.clone();
         tracing::info!("listening on {}", path.display());
-        let served = axum::serve(listener, http::local_router(state))
+        let served = axum::serve(listener, http::router(state))
             .with_graceful_shutdown(async move {
                 let _ = shutdown_rx.changed().await;
             })
@@ -75,37 +72,5 @@ impl SocketServer {
             tracing::error!("socket server failed: {e}");
         }
         let _ = fs::remove_file(&path);
-    }
-}
-
-/// The same, on `LISTEN_ADDRESS`, for callers that hold a key.
-pub struct HttpServer;
-
-#[async_trait::async_trait]
-impl Service for HttpServer {
-    type State = AppState;
-
-    const NAME: &'static str = "http";
-
-    async fn run(state: AppState, mut shutdown_rx: watch::Receiver<()>) {
-        let Some(address) = state.place.listen_address else {
-            return;
-        };
-        let listener = match TcpListener::bind(address).await {
-            Ok(listener) => listener,
-            Err(e) => {
-                tracing::error!("could not listen on {address}: {e}");
-                return;
-            }
-        };
-        tracing::info!("listening on {address}");
-        let served = axum::serve(listener, http::router(state))
-            .with_graceful_shutdown(async move {
-                let _ = shutdown_rx.changed().await;
-            })
-            .await;
-        if let Err(e) = served {
-            tracing::error!("http server failed: {e}");
-        }
     }
 }

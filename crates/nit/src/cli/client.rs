@@ -1,6 +1,6 @@
-//! The client for a nit daemon: typed procedure calls over `/rpc`, plus
-//! `/mcp` itself, for checking what an agent would see. It is HTTP
-//! either way: over the account's unix socket, or to an address.
+//! The client for the nit daemon: typed procedure calls over `/rpc`, plus
+//! `/mcp` itself, for checking what an agent would see. It is HTTP over
+//! the account's unix socket.
 //!
 //! NOTE(canonical): server calls go through [`Client::call`] with a
 //! `nit_api::Method`. The method name and the output type both come from
@@ -38,7 +38,7 @@ pub enum ClientError {
         #[source]
         source: reqwest::Error,
     },
-    #[error("not logged in to {0}: run `nit login`")]
+    #[error("{0} did not accept this worker's token: the worker may have been removed")]
     Unauthorized(String),
     #[error("{server} refused the request: {message}")]
     Forbidden { server: String, message: String },
@@ -55,20 +55,6 @@ pub enum ClientError {
 }
 
 impl Client {
-    /// A client for the daemon at an address, which will want a key.
-    pub fn remote(server: &str, api_key: Option<String>) -> Self {
-        let server = server.trim_end_matches('/').to_string();
-        Self {
-            base: server.clone(),
-            server,
-            api_key,
-            http: Http::builder()
-                .timeout(TIMEOUT)
-                .build()
-                .expect("http client builds"),
-        }
-    }
-
     /// A client for this account's own daemon, on its socket. A key is
     /// only sent when the caller is something other than the account: a
     /// worker's session.
@@ -83,10 +69,6 @@ impl Client {
                 .build()
                 .expect("http client builds"),
         }
-    }
-
-    pub fn server(&self) -> &str {
-        &self.server
     }
 
     /// Call a procedure: `client.call(&WhoAmI {})`.

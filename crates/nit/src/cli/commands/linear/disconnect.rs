@@ -1,4 +1,4 @@
-//! `nit linear disconnect NAME`.
+//! `nit config linear disconnect NAME`.
 
 use std::fmt;
 

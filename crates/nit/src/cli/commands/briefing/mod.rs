@@ -1,4 +1,4 @@
-//! `nit briefing …` — what nit adds to the system prompt of every
+//! `nit config briefing …` — what nit adds to the system prompt of every
 //! worker's agent: where it is working, what it can call, how to
 //! proceed. Yours to read and change.
 
@@ -40,7 +40,7 @@ impl Render for BriefingInfo {
 
 fn say_which(info: &BriefingInfo) {
     if info.shipped {
-        ui::progress("this is the briefing nit ships; `nit briefing edit` makes it yours");
+        ui::progress("this is the briefing nit ships; `nit config briefing edit` makes it yours");
     } else {
         ui::progress(&format!("your own briefing ({})", info.path));
     }

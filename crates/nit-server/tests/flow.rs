@@ -1,5 +1,5 @@
-//! What a caller with a key sees, through the real router: `/rpc`,
-//! `/mcp`, and the documents behind them.
+//! What a caller sees through the real router: `/rpc` and `/mcp`, as
+//! the account and as a worker's session.
 
 mod common;
 
@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::Server;
-use nit_server::admin;
+use nit_server::auth::ApiKey;
 
 async fn server() -> Server {
     Server::new().await
@@ -19,101 +19,48 @@ async fn logged_in_key(server: &Server) -> String {
 }
 
 #[tokio::test]
-async fn a_minted_key_says_what_it_is() {
-    let server = server().await;
-    let key = server.key("laptop").await;
-    assert!(key.starts_with("nit_"));
-
-    let me = server.rpc("/rpc", &key, "whoami", json!({})).await.json();
-    assert_eq!(
-        me["result"],
-        json!({
-            "caller": "key",
-            "api_key": "laptop",
-            "key_prefix": &key[..11],
-        })
-    );
-}
-
-#[tokio::test]
-async fn the_account_needs_no_key_on_its_own_socket_and_a_key_still_says_who() {
+async fn a_call_with_no_token_is_the_account_s_and_one_with_a_worker_s_is_that_worker() {
     let server = server().await;
     let me = server.local("whoami", json!({})).await;
     assert_eq!(me["result"], json!({ "caller": "owner" }));
 
-    // The same call with no key anywhere else is a stranger's.
-    let stranger = server
-        .post(
-            "/rpc",
-            json!({ "jsonrpc": "2.0", "id": 1, "method": "whoami" }),
-            &[],
-        )
-        .await;
-    assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+    let token = server.key("worker:app/a").await;
+    let worker = server.rpc("/rpc", &token, "whoami", json!({})).await.json();
+    assert_eq!(worker["result"]["caller"], "worker");
+    assert_eq!(worker["result"]["api_key"], "worker:app/a");
 }
 
 #[tokio::test]
-async fn only_the_account_can_manage_keys_or_stop_the_daemon() {
+async fn a_worker_cannot_stop_the_daemon() {
     let server = server().await;
-    let key = server.key("laptop").await;
-    let refused = server.refused(&key, "server_stop", json!({})).await;
+    let token = server.key("worker:app/a").await;
+    let refused = server.refused(&token, "server_stop", json!({})).await;
     assert!(refused.contains("only the account"), "{refused}");
-
-    let listed = server.refused(&key, "key_ls", json!({})).await;
-    assert!(listed.contains("only the account"), "{listed}");
-    let minted = server.local("key_create", json!({ "name": "phone" })).await;
-    assert!(minted["result"]["token"]
-        .as_str()
-        .unwrap()
-        .starts_with("nit_"));
 
     let stopped = server.local("server_stop", json!({})).await;
     assert!(stopped["result"]["pid"].is_number(), "{stopped}");
 }
 
 #[tokio::test]
-async fn a_revoked_key_stops_working_at_once() {
+async fn a_token_that_is_revoked_or_made_up_is_refused_not_taken_for_the_account() {
     let server = server().await;
-    let key = server.key("laptop").await;
-    let other = server.key("agent").await;
+    let token = server.key("worker:app/a").await;
+    let other = server.key("worker:app/b").await;
 
-    admin::revoke_key(&server.state.db, &key[..11])
-        .await
-        .unwrap();
-    let refused = server.rpc("/rpc", &key, "whoami", json!({})).await;
+    let keys = ApiKey::list(&server.state.db).await.unwrap();
+    let mine = keys.iter().find(|k| token.starts_with(k.prefix())).unwrap();
+    ApiKey::revoke(&server.state.db, mine.id()).await.unwrap();
+    let refused = server.rpc("/rpc", &token, "whoami", json!({})).await;
     assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
-    // The other key is untouched.
+    // The other worker's is untouched.
     let fine = server.rpc("/mcp", &other, "ping", json!({})).await;
     assert_eq!(fine.status, StatusCode::OK);
-}
 
-#[tokio::test]
-async fn the_api_answers_strangers_with_a_401_not_a_login_page() {
-    let server = server().await;
-    for path in ["/rpc", "/mcp"] {
-        let reply = server
-            .post(path, json!({ "id": 1, "method": "whoami" }), &[])
-            .await;
-        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{path}");
-        assert_eq!(
-            reply.www_authenticate.as_deref(),
-            Some(r#"Bearer realm="nit""#)
-        );
-        assert_eq!(reply.location, None);
-        // A cookie is not a way in: there are no sessions.
-        let cookie = server
-            .post(
-                path,
-                json!({ "id": 1, "method": "whoami" }),
-                &[("cookie", "session=anything")],
-            )
-            .await;
-        assert_eq!(cookie.status, StatusCode::UNAUTHORIZED, "{path}");
-    }
     let forged = server
-        .rpc("/rpc", "nit_not-a-real-key", "whoami", json!({}))
+        .rpc("/rpc", "nit_not-a-real-token", "whoami", json!({}))
         .await;
     assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(forged.location, None);
 }
 
 #[tokio::test]
@@ -138,14 +85,10 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "config_set",
             "issue_get",
             "issue_ls",
-            "key_create",
-            "key_ls",
-            "key_revoke",
             "linear_connect",
             "linear_disconnect",
             "linear_ls",
             "pickup_ls",
-            "pickup_run",
             "repo_add",
             "repo_ls",
             "repo_rm",
@@ -243,7 +186,7 @@ async fn mcp_offers_the_catalogue_as_tools() {
     assert_eq!(result["structuredContent"]["api_key"], "laptop");
     // The text block is the same result, for agents that only read text.
     let text: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(text["caller"], "key");
+    assert_eq!(text["caller"], "worker");
 
     let unknown = server
         .rpc("/mcp", &key, "tools/call", json!({ "name": "nope" }))
@@ -303,7 +246,7 @@ async fn there_are_no_pages_only_a_line_saying_what_this_is() {
     let server = server().await;
     let root = server.get("/").await;
     assert_eq!(root.status, StatusCode::OK);
-    assert!(root.body.contains("nit login"), "{}", root.body);
+    assert!(root.body.contains("Use the nit CLI"), "{}", root.body);
 
     // A GET on an API path is refused: those routes are POST-only.
     for path in ["/rpc", "/mcp"] {

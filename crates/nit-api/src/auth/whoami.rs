@@ -18,13 +18,13 @@ impl Method for WhoAmI {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WhoAmIOutput {
-    /// `owner` for the account nit runs as, reaching it on its own
-    /// machine; `key` for a caller holding an API key.
+    /// `owner` for the account nit runs as; `worker` for a worker's
+    /// session, which calls with the token the daemon gave it.
     pub caller: String,
-    /// The key's name: what it was made for.
+    /// The worker, as `worker:<repo>/<branch>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
-    /// The start of the key's token, as `nit key ls` shows it.
+    /// The start of its token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_prefix: Option<String>,
 }

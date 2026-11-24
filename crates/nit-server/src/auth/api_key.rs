@@ -1,7 +1,8 @@
-//! API keys: bearer tokens for the CLI and agents.
+//! Worker tokens: what a worker's session calls back with.
 //!
-//! A key is all the identity its holder has. Keys are minted and revoked
-//! on nit's own machine (`nit key …`, see [`crate::admin`]). The token is shown once, when it is minted; only its
+//! The daemon mints one when it starts an agent, hands it to the session
+//! in a file only the account can read, and revokes it when the agent is
+//! started again or its worktree is removed. Nobody manages them. The token is shown once, when it is minted; only its
 //! SHA-256 is stored.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -39,8 +40,7 @@ impl ApiKey {
         &self.name
     }
 
-    /// The start of the token: enough to tell keys apart, and what
-    /// `nit key revoke` takes.
+    /// The start of the token: enough to tell them apart.
     pub fn prefix(&self) -> &str {
         &self.prefix
     }
@@ -110,18 +110,6 @@ impl ApiKey {
         sqlx::query_as(&format!(
             "SELECT {COLUMNS} FROM api_keys ORDER BY created_at, prefix"
         ))
-        .fetch_all(&**db)
-        .await
-    }
-
-    /// The live keys whose token starts with `prefix`.
-    pub async fn live_with_prefix(db: &Database, prefix: &str) -> Result<Vec<Self>, sqlx::Error> {
-        sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM api_keys \
-             WHERE revoked_at IS NULL AND substr(prefix, 1, length(?1)) = ?1 \
-             ORDER BY created_at"
-        ))
-        .bind(prefix)
         .fetch_all(&**db)
         .await
     }

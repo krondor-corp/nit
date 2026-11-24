@@ -24,7 +24,6 @@
 pub mod agents;
 pub mod auth;
 pub mod briefing;
-pub mod keys;
 pub mod linear;
 pub mod pickup;
 pub mod repos;
@@ -54,8 +53,8 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// Refuse anyone but the account nit runs as. `what` finishes "only
-    /// the account nit runs as can …".
+    /// Refuse a worker's session: only the account itself may. `what`
+    /// finishes "only the account nit runs as can …".
     pub fn owner_only(&self, what: &str) -> Result<(), ProcedureError> {
         match self.caller {
             Caller::Owner => Ok(()),
@@ -243,16 +242,12 @@ pub fn registry() -> ProcedureRegistry {
         .with::<briefing::get::BriefingGet>()
         .with::<briefing::set::BriefingSet>()
         .with::<briefing::reset::BriefingReset>()
-        .with::<keys::create::KeyCreate>()
-        .with::<keys::ls::KeyLs>()
-        .with::<keys::revoke::KeyRevoke>()
         .with::<linear::connect::LinearConnect>()
         .with::<linear::connections::LinearLs>()
         .with::<linear::disconnect::LinearDisconnect>()
         .with::<linear::issue_get::IssueGet>()
         .with::<linear::issue_ls::IssueLs>()
         .with::<pickup::ls::PickupLs>()
-        .with::<pickup::run::PickupRun>()
         .with::<repos::add::RepoAdd>()
         .with::<repos::ls::RepoLs>()
         .with::<repos::rm::RepoRm>()

@@ -1,4 +1,4 @@
-//! `nit linear connect NAME` — the key is read from stdin when piped,
+//! `nit config linear connect NAME` — the key is read from stdin when piped,
 //! else from a prompt that doesn't echo. It is never an argument.
 
 use std::fmt;

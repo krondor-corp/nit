@@ -1,4 +1,4 @@
-//! `nit linear ls`.
+//! `nit config linear ls`.
 
 use std::fmt;
 
@@ -15,7 +15,7 @@ pub struct Ls {}
 impl Render for LinearLsOutput {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.connections.is_empty() {
-            return write!(f, "none: add one with `nit linear connect <name>`");
+            return write!(f, "none: add one with `nit config linear connect <name>`");
         }
         let names: Vec<&str> = self.connections.iter().map(|c| c.name.as_str()).collect();
         write!(f, "{}", names.join("\n"))

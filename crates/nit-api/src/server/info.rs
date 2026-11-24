@@ -24,11 +24,8 @@ pub struct ServerInfoOutput {
     pub pid: u32,
     /// When it started, RFC 3339.
     pub started_at: String,
-    /// The unix socket the account's own commands call.
+    /// The unix socket commands call.
     pub socket: String,
-    /// The TCP address it also listens on, for callers with a key.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub listen_address: Option<String>,
     /// Where it keeps the database and workers' files.
     pub data_dir: String,
     /// The multiplexer workers' sessions go in.

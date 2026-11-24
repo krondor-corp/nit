@@ -16,7 +16,7 @@ fn main() -> ExitCode {
     ui::set_plain(cli.plain);
     ui::set_json(cli.json);
 
-    let ctx = match Ctx::load(&cli) {
+    let ctx = match Ctx::load() {
         Ok(ctx) => ctx,
         Err(e) => {
             ui::print_error(&e);

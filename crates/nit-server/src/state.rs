@@ -1,6 +1,5 @@
 //! Shared application state.
 
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -33,10 +32,8 @@ pub const MCP_CATALOGUE: &[&str] = &[
 pub struct Place {
     /// Where the daemon keeps its own files, absolute.
     pub data_dir: PathBuf,
-    /// The unix socket the account's own commands call.
+    /// The unix socket commands call.
     pub socket: PathBuf,
-    /// The TCP address it also listens on, if any.
-    pub listen_address: Option<SocketAddr>,
     /// The machine's `config.toml`: what workers can run.
     pub config_file: PathBuf,
     /// The account's own briefing for workers, if it has written one.

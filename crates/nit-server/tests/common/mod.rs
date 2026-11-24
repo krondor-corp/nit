@@ -22,7 +22,7 @@ use tempfile::TempDir;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
-use nit_server::admin;
+use nit_server::auth::ApiKey;
 use nit_server::db::Database;
 use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
@@ -40,8 +40,6 @@ pub struct Server {
     /// The server's data directory, and room for a test's repos.
     pub dir: TempDir,
     router: Router,
-    /// The same server as its own socket serves it.
-    local: Router,
 }
 
 /// What came back: the status, the headers that matter, the body.
@@ -83,7 +81,6 @@ impl Server {
         let place = Place {
             socket: data.join("nit.sock"),
             data_dir: data,
-            listen_address: None,
             config_file: dir.path().join("agents.toml"),
             briefing_file: dir.path().join("briefing.md"),
             started_at: Utc::now(),
@@ -93,7 +90,6 @@ impl Server {
         let state = AppState::new(db, place, mux);
         let server = Self {
             router: http::router(state.clone()),
-            local: http::local_router(state.clone()),
             state,
             mux: memory,
             dir,
@@ -185,9 +181,10 @@ impl Server {
         panic!("the worker on {branch} never finished starting");
     }
 
-    /// A key called `name`, minted as the account would. The token.
+    /// A token as a worker's session would hold, called `name`. Calls
+    /// made with it are a worker's, not the account's.
     pub async fn key(&self, name: &str) -> String {
-        let (_, token) = admin::create_key(&self.state.db, name).await.unwrap();
+        let (_, token) = ApiKey::mint(&self.state.db, name).await.unwrap();
         token
     }
 
@@ -195,15 +192,14 @@ impl Server {
         Self::answer(self.router.clone(), request).await
     }
 
-    /// One JSON-RPC call over the daemon's own socket, as the account
-    /// makes it: with no key.
+    /// One JSON-RPC call as the account makes it: with no token.
     pub async fn local(&self, method: &str, params: Value) -> Value {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
         let request = Request::post("/rpc")
             .header(CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
-        Self::answer(self.local.clone(), request).await.json()
+        Self::answer(self.router.clone(), request).await.json()
     }
 
     async fn answer(router: Router, request: Request<Body>) -> Reply {
@@ -247,7 +243,7 @@ impl Server {
             .await
     }
 
-    /// One JSON-RPC call to `path` with a bearer key.
+    /// One JSON-RPC call to `path` with a worker's token.
     pub async fn rpc(&self, path: &str, key: &str, method: &str, params: Value) -> Reply {
         self.post(
             path,

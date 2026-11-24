@@ -31,9 +31,9 @@ const DOCUMENT_PATH: &str = "/document/";
 pub enum ConnectionError {
     #[error("`{0}` is not a connection name: use lowercase letters, digits and single dashes")]
     InvalidName(String),
-    #[error("there is no Linear connection `{0}`: see `nit linear ls`")]
+    #[error("there is no Linear connection `{0}`: see `nit config linear ls`")]
     NotFound(String),
-    #[error("there is no Linear connection: add one with `nit linear connect <name>`")]
+    #[error("there is no Linear connection: add one with `nit config linear connect <name>`")]
     None,
     #[error("there is more than one Linear connection ({0}): say which")]
     Ambiguous(String),

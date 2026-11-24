@@ -1,6 +1,8 @@
-//! `nit config …` — nit's config for this account: the harnesses and
-//! agents on this machine, and each repo's pickup rules. One file, the
-//! daemon's to read and write; these commands ask it to.
+//! `nit config …` — everything the account sets, in one place: the
+//! config file (harnesses, agents, each repo's pickup rules), the
+//! briefing workers are given, the Linear connections, and nit's hooks
+//! in each harness. All of it is the daemon's to read and write; these
+//! commands ask it to.
 
 use std::env;
 use std::fmt;
@@ -13,6 +15,9 @@ use clap::Args;
 use nit_api::agents::{AgentLs, AgentLsOutput, ConfigGet, ConfigGetOutput, ConfigSet};
 
 use crate::cli::client::ClientError;
+use crate::cli::commands::agent::AgentCommand;
+use crate::cli::commands::briefing::BriefingCommand;
+use crate::cli::commands::linear::LinearCommand;
 use crate::cli::commands::ServerError;
 use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::editor::{self, EditorError};
@@ -22,10 +27,19 @@ use crate::cli::ui;
 command_enum! {
     #[derive(clap::Subcommand)]
     pub enum ConfigCommand {
-        /// Print the config
+        /// Print the config file: harnesses, agents, repos' pickup rules
         Show(Show),
         /// Edit it in $EDITOR; a mistake is refused, not saved
         Edit(Edit),
+        /// The harnesses and agents as the daemon finds them, and nit's hooks in each harness
+        #[command(subcommand)]
+        Agent(AgentCommand),
+        /// What every worker's agent is told first: show, edit, reset
+        #[command(subcommand)]
+        Briefing(BriefingCommand),
+        /// The Linear API keys nit reads issues through
+        #[command(subcommand)]
+        Linear(LinearCommand),
     }
 }
 

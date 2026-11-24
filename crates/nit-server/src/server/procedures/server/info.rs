@@ -32,7 +32,6 @@ impl Procedure for ServerInfo {
             pid: process::id(),
             started_at: timestamp(&ctx.state.place.started_at),
             socket: ctx.state.place.socket.display().to_string(),
-            listen_address: ctx.state.place.listen_address.map(|a| a.to_string()),
             data_dir: ctx.state.place.data_dir.display().to_string(),
             mux: ctx.state.mux.name().to_string(),
             procedures: ctx

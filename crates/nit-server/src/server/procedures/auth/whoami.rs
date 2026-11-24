@@ -15,8 +15,8 @@ pub use nit_api::auth::WhoAmI;
 #[async_trait]
 impl Procedure for WhoAmI {
     fn description() -> &'static str {
-        "Returns who this call is from: `owner` for the account nit runs as, or `key` with the \
-         name and the start of the API key that was used."
+        "Returns who this call is from: `owner` for the account nit runs as, or `worker` with \
+         which worker's session it is."
     }
 
     fn input_schema() -> Value {
@@ -31,7 +31,7 @@ impl Procedure for WhoAmI {
                 key_prefix: None,
             },
             Caller::Key(key) => WhoAmIOutput {
-                caller: "key".to_string(),
+                caller: "worker".to_string(),
                 api_key: Some(key.name().to_string()),
                 key_prefix: Some(key.prefix().to_string()),
             },

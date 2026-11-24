@@ -57,7 +57,7 @@ async fn a_key_linear_accepts_is_kept_and_never_shown_again() {
     let none = server
         .refused(&key, "issue_get", json!({ "issue": "KRO-12" }))
         .await;
-    assert!(none.contains("nit linear connect"), "{none}");
+    assert!(none.contains("nit config linear connect"), "{none}");
 }
 
 #[tokio::test]

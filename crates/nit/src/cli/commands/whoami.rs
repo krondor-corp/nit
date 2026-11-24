@@ -23,7 +23,7 @@ pub enum WhoamiError {
 impl Render for WhoAmIOutput {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (&self.api_key, &self.key_prefix) {
-            (Some(name), Some(prefix)) => write!(f, "key: \"{name}\" ({prefix}…)"),
+            (Some(name), Some(_)) => write!(f, "{name}"),
             _ => write!(f, "{}", self.caller),
         }
     }

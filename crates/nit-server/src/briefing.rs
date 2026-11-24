@@ -1,7 +1,7 @@
 //! The briefing: what nit tells every worker's agent before its task.
 //! Where it is working, what it can call, and how work proceeds.
 //!
-//! It is a template the account can read and change (`nit briefing`),
+//! It is a template the account can read and change (`nit config briefing`),
 //! kept as a file beside `config.toml`; with no file, the one shipped
 //! here is used. It is handed to the harness as an addition to its
 //! system prompt, so it holds for the whole session, not just the first

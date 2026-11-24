@@ -24,10 +24,11 @@ and still describe a central server with workspaces and shared context.
   the work and the CLI is only ever a client of it; the CLI starts it
   when nothing answers. It can also be installed as a service, for a
   box that must come back after a reboot.
-- **The local CLI reaches the daemon over a unix socket**, trusted by
-  file permission, with no key and no login. The daemon is the same
-  HTTP server on that socket. A TCP port with API keys stays in the
-  code for looking at another account's nit, off unless configured.
+- **The daemon is reached over a unix socket and nothing else**,
+  trusted by file permission. No port, no API keys, no login (the TCP
+  listener and key commands were removed 2026-11-24). It is still HTTP
+  on that socket, so a port can be added back if another account's nit
+  ever needs to be looked at.
 - **Every command is a procedure.** The CLI never reads or writes state
   itself, so nothing depends on which machine a command runs on and
   networking can be turned on later without rewriting commands.
@@ -52,6 +53,11 @@ and still describe a central server with workspaces and shared context.
   posting to GitHub itself.
 - **Hooks are installed once per harness**, into its own settings.
 
+- **Everything the account sets is under `nit config`**: the config
+  file, agents and hooks, the briefing, Linear connections.
+- **The daemon picks issues up; a person does not trigger it.** `nit
+  issue pickup` shows what the rules would do.
+
 Deferred, not dropped: several machines each picking up work, and one
 view across them. Keeping every command a procedure over HTTP is what
 leaves that open.
@@ -66,15 +72,15 @@ Linear, in part (2026-11-24): named connections, reading issues and
 their linked documents, and `nit spawn --issue`.
 
 Pickup (2026-11-24): rules in the one config (`nit config edit`),
-`nit pickup ls | run`, a timer in the daemon, the cap, and moving a
+`nit issue pickup`, a timer in the daemon, the cap, and moving a
 picked-up issue to started.
 
 The briefing (2026-11-24): what every worker's agent is told first is
-a template the account can read, edit and reset (`nit briefing`),
+a template the account can read, edit and reset (`nit config briefing`),
 added to the agent's system prompt.
 
 Not built yet: the service install; moving an issue past started;
-nit's MCP server installed by `nit agent setup`; the GitHub loop.
+nit's MCP server installed by `nit config agent setup`; the GitHub loop.
 
 ## Next: Linear, then the GitHub loop
 
@@ -102,7 +108,7 @@ Still to do here:
 
 1. **nit moves the issue** as work progresses. Picking up moves it to
    started; which states follow, and when, is to be defined.
-2. **nit's MCP server is installed by `nit agent setup`**, beside the
+2. **nit's MCP server is installed by `nit config agent setup`**, beside the
    hooks.
 3. **The repo's `nit.toml`** still holds worktree setup (`base`, `copy`,
    `on_create`) and an agent name. Whether that moves into the config

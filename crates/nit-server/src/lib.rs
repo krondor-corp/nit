@@ -7,7 +7,6 @@
 //! layer ([`server`]) depends on subjects; subjects never import
 //! `server`.
 //!
-//! * [`admin`]: minting and revoking keys, on nit's own machine.
 //! * [`briefing`]: what every worker's agent is told first.
 //! * [`config`]: the environment.
 //! * [`daemon`]: running it.
@@ -19,7 +18,6 @@
 //! * [`state`]: the handle every handler shares.
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
 
-pub mod admin;
 pub mod auth;
 pub mod briefing;
 pub mod config;

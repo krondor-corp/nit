@@ -1,26 +1,15 @@
-//! `nit pickup …` — what the pickup rules would do with each issue, and
-//! picking up now. The rules themselves are in the config (`nit config
-//! edit`).
+//! `nit issue pickup` — what the pickup rules would do with each
+//! unstarted issue. It changes nothing: the daemon is what picks up, on
+//! its timer. The rules are in the config (`nit config edit`).
 
 use std::fmt;
 
 use clap::Args;
-use nit_api::pickup::{PickupLs, PickupLsOutput, PickupRun, PickupRunOutput};
+use nit_api::pickup::{PickupLs, PickupLsOutput};
 
 use crate::cli::commands::ServerError;
 use crate::cli::ctx::Ctx;
-use crate::cli::op::{command_enum, Op, Output, Render};
-
-command_enum! {
-    #[derive(clap::Subcommand)]
-    pub enum PickupCommand {
-        /// Show what pickup would do with each unstarted issue (changes nothing)
-        #[command(visible_alias = "list")]
-        Ls(Ls),
-        /// Pick up now, without waiting for the timer
-        Run(Run),
-    }
-}
+use crate::cli::op::{Op, Output, Render};
 
 impl Render for PickupLsOutput {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -70,51 +59,14 @@ impl Render for PickupLsOutput {
     }
 }
 
-impl Render for PickupRunOutput {
-    fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.started.is_empty() && self.waiting.is_empty() && self.failed.is_empty() {
-            return write!(f, "nothing to pick up");
-        }
-        let mut lines = Vec::new();
-        for started in &self.started {
-            lines.push(format!(
-                "started {} -> {} in {} on {}",
-                started.issue, started.agent, started.repo, started.branch
-            ));
-            if let Some(why) = &started.not_moved {
-                lines.push(format!("  not moved in Linear: {why}"));
-            }
-        }
-        if !self.waiting.is_empty() {
-            lines.push(format!("waiting for room: {}", self.waiting.join(", ")));
-        }
-        for failed in &self.failed {
-            lines.push(format!("✗ {failed}"));
-        }
-        write!(f, "{}", lines.join("\n"))
-    }
-}
-
 #[derive(Args)]
-pub struct Ls {}
+pub struct Pickup {}
 
-impl Op for Ls {
+impl Op for Pickup {
     type Output = Output<PickupLsOutput>;
     type Error = ServerError;
 
     fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
         Ok(Output(ctx.client()?.call(&PickupLs {})?))
-    }
-}
-
-#[derive(Args)]
-pub struct Run {}
-
-impl Op for Run {
-    type Output = Output<PickupRunOutput>;
-    type Error = ServerError;
-
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(ctx.client()?.call(&PickupRun {})?))
     }
 }

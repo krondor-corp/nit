@@ -1,8 +1,8 @@
-//! Who is asking: the API key in the `Authorization` header.
+//! Who is asking. The daemon is reached only over a socket its account
+//! can open, so a request with no token is the account's. A worker's
+//! session sends the token it was started with, and is that worker.
 //!
-//! [`Authenticated`] is the only way in to `/rpc` and `/mcp`. There are
-//! no sessions, cookies or sign-in pages: a key is minted on nit's
-//! machine (`nit key create`) and sent as a bearer token.
+//! [`Authenticated`] is the only way in to `/rpc` and `/mcp`.
 
 use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
@@ -13,11 +13,6 @@ use axum::response::{IntoResponse, Response};
 use crate::auth::{ApiKey, Caller};
 use crate::server::procedures::Ctx;
 use crate::state::AppState;
-
-/// Marks a request that came in over the daemon's unix socket. Only the
-/// account can reach that socket, so such a request needs no key.
-#[derive(Debug, Clone, Copy)]
-pub struct Local;
 
 /// The caller behind an `/rpc` or `/mcp` call, once the request has
 /// shown who it is.
@@ -40,13 +35,10 @@ impl FromRequestParts<AppState> for Authenticated {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        // A key says who is calling wherever it is sent: a worker's
-        // session uses the socket too, and is still that worker.
+        // A token that is sent must be a live one: a removed worker's
+        // session does not become the account.
         let Some(token) = bearer_token(&parts.headers) else {
-            return match parts.extensions.get::<Local>() {
-                Some(Local) => Ok(Authenticated(Caller::Owner)),
-                None => Err(unauthorized()),
-            };
+            return Ok(Authenticated(Caller::Owner));
         };
         let api_key = ApiKey::verify(&state.db, &token)
             .await

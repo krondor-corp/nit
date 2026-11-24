@@ -1,5 +1,5 @@
-//! `nit agent …` — the harnesses and agents on the daemon's machine, and
-//! nit's hooks in each harness's settings.
+//! `nit config agent …` — the harnesses and agents on the daemon's
+//! machine, and nit's hooks in each harness's settings.
 //!
 //! All of it is the daemon's to read and write (`agents.toml`, and each
 //! harness's own settings file): these commands only ask.
@@ -9,7 +9,6 @@ use std::fmt;
 use clap::Args;
 use nit_api::agents::{AgentHooks, AgentHooksOutput, AgentLs, AgentLsOutput, HooksAction};
 
-use crate::cli::commands::config::Edit;
 use crate::cli::commands::ServerError;
 use crate::cli::ctx::Ctx;
 use crate::cli::op::{command_enum, Op, Output, Render};
@@ -20,8 +19,6 @@ command_enum! {
         /// List the harnesses and agents a worker can run
         #[command(visible_alias = "list")]
         Ls(Ls),
-        /// Edit the harnesses and agents in $EDITOR (the same as `nit config edit`)
-        Edit(Edit),
         /// Report whether nit's hooks are in each harness's settings
         Status(Status),
         /// Install nit's hooks into each harness's settings
