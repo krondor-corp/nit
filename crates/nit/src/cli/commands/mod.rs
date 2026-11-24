@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod briefing;
+pub mod config;
 pub mod daemon;
 pub mod hook;
 pub mod info;
@@ -11,6 +12,7 @@ pub mod linear;
 pub mod login;
 pub mod logout;
 pub mod mcp;
+pub mod pickup;
 pub mod repo;
 pub mod serve;
 pub mod spawn;

@@ -4,24 +4,15 @@
 //! All of it is the daemon's to read and write (`agents.toml`, and each
 //! harness's own settings file): these commands only ask.
 
-use std::env;
 use std::fmt;
-use std::fs;
-use std::io;
-use std::path::PathBuf;
-use std::process;
 
 use clap::Args;
-use nit_api::agents::{
-    AgentConfig, AgentConfigure, AgentHooks, AgentHooksOutput, AgentLs, AgentLsOutput, HooksAction,
-};
+use nit_api::agents::{AgentHooks, AgentHooksOutput, AgentLs, AgentLsOutput, HooksAction};
 
-use crate::cli::client::ClientError;
+use crate::cli::commands::config::Edit;
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::{Ctx, CtxError};
-use crate::cli::editor::{self, EditorError};
+use crate::cli::ctx::Ctx;
 use crate::cli::op::{command_enum, Op, Output, Render};
-use crate::cli::ui;
 
 command_enum! {
     #[derive(clap::Subcommand)]
@@ -29,7 +20,7 @@ command_enum! {
         /// List the harnesses and agents a worker can run
         #[command(visible_alias = "list")]
         Ls(Ls),
-        /// Edit the harnesses and agents in $EDITOR (agents.toml)
+        /// Edit the harnesses and agents in $EDITOR (the same as `nit config edit`)
         Edit(Edit),
         /// Report whether nit's hooks are in each harness's settings
         Status(Status),
@@ -150,66 +141,5 @@ impl Op for Remove {
 
     fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
         hooks(ctx, HooksAction::Remove, self.dry_run)
-    }
-}
-
-#[derive(Args)]
-pub struct Edit {}
-
-#[derive(Debug, thiserror::Error)]
-pub enum EditError {
-    #[error(transparent)]
-    Ctx(#[from] CtxError),
-    #[error(transparent)]
-    Client(#[from] ClientError),
-    #[error("could not use a temporary file for the editor: {0}")]
-    Temp(#[source] io::Error),
-    #[error(transparent)]
-    Editor(#[from] EditorError),
-    /// The daemon refused it (a mistake in it, or someone changed the
-    /// file first). What was typed is kept, not lost.
-    #[error("agents.toml was not changed; what you typed is in {}", saved.display())]
-    Rejected {
-        #[source]
-        source: ClientError,
-        saved: PathBuf,
-    },
-}
-
-impl Op for Edit {
-    type Output = Output<AgentLsOutput>;
-    type Error = EditError;
-
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, EditError> {
-        let client = ctx.client()?;
-        let before = client.call(&AgentConfig {})?;
-
-        let draft = env::temp_dir().join(format!("nit-{}-agents.toml", process::id()));
-        fs::write(&draft, &before.toml).map_err(EditError::Temp)?;
-        if let Err(e) = editor::open(&draft) {
-            let _ = fs::remove_file(&draft);
-            return Err(e.into());
-        }
-        let after = fs::read_to_string(&draft).map_err(EditError::Temp)?;
-        if after == before.toml {
-            let _ = fs::remove_file(&draft);
-            ui::progress("no change");
-            return Ok(Output(client.call(&AgentLs {})?));
-        }
-        match client.call(&AgentConfigure {
-            toml: after,
-            expect_revision: Some(before.revision),
-        }) {
-            Ok(saved) => {
-                let _ = fs::remove_file(&draft);
-                ui::success(&format!("saved {}", saved.path));
-                Ok(Output(saved))
-            }
-            // Leave the file: it is the only copy of what was typed.
-            Err(source) => Err(EditError::Rejected {
-                source,
-                saved: draft,
-            }),
-        }
     }
 }

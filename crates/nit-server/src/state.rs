@@ -37,13 +37,15 @@ pub struct Place {
     pub socket: PathBuf,
     /// The TCP address it also listens on, if any.
     pub listen_address: Option<SocketAddr>,
-    /// The machine's `agents.toml`: what workers can run.
-    pub agents_file: PathBuf,
+    /// The machine's `config.toml`: what workers can run.
+    pub config_file: PathBuf,
     /// The account's own briefing for workers, if it has written one.
     pub briefing_file: PathBuf,
     pub started_at: DateTime<Utc>,
     /// Where Linear's API is.
     pub linear_url: String,
+    /// How often pickup looks for issues.
+    pub pickup_interval_secs: u64,
 }
 
 #[derive(Clone)]

@@ -58,12 +58,12 @@ fn choose(agents: &Path, repo: &Path, spawn: Option<&str>) -> Result<Chosen, Str
 /// The agents on this machine, as the file says now: an edit needs no
 /// restart.
 pub async fn load_agents(state: &AppState) -> Result<Agents, AgentsError> {
-    let path = state.place.agents_file.clone();
+    let path = state.place.config_file.clone();
     spawn_blocking(move || Agents::load_from(&path))
         .await
         .unwrap_or_else(|e| {
             Err(AgentsError::Invalid {
-                path: state.place.agents_file.clone(),
+                path: state.place.config_file.clone(),
                 msg: e.to_string(),
             })
         })
@@ -145,7 +145,7 @@ async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx
     let Some(cwd) = worker.path().map(Path::to_path_buf) else {
         return worker.fail(db, "there is no worktree to start it in").await;
     };
-    let agents = state.place.agents_file.clone();
+    let agents = state.place.config_file.clone();
     let root = worker.repo_path().to_path_buf();
     let named = worker.agent().map(str::to_string);
     let chosen = spawn_blocking(move || choose(&agents, &root, named.as_deref()))

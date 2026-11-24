@@ -50,14 +50,14 @@ async fn the_harnesses_and_agents_on_the_machine_are_listed_with_what_is_wrong()
 #[tokio::test]
 async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
     let server = Server::new().await;
-    let read = server.local("agent_config", json!({})).await["result"].clone();
+    let read = server.local("config_get", json!({})).await["result"].clone();
     let text = read["toml"].as_str().unwrap();
     assert!(text.contains("[harnesses.agent]"), "{text}");
 
     let changed = format!("{text}\n[agents.fast]\nharness = \"agent\"\nmodel = \"haiku\"\n");
     let saved = server
         .local(
-            "agent_configure",
+            "config_set",
             json!({ "toml": changed, "expect_revision": read["revision"] }),
         )
         .await;
@@ -72,7 +72,7 @@ async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
     // The same edit again was made against text that is no longer there.
     let stale = server
         .local(
-            "agent_configure",
+            "config_set",
             json!({ "toml": changed, "expect_revision": read["revision"] }),
         )
         .await;
@@ -80,27 +80,24 @@ async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
     assert!(message.contains("changed since it was read"), "{message}");
 
     // A mistake is refused and the file is as it was.
-    let before = fs::read_to_string(&server.state.place.agents_file).unwrap();
+    let before = fs::read_to_string(&server.state.place.config_file).unwrap();
     let broken = server
-        .local(
-            "agent_configure",
-            json!({ "toml": "[agents.x]\nharnes = 1\n" }),
-        )
+        .local("config_set", json!({ "toml": "[agents.x]\nharnes = 1\n" }))
         .await;
     let message = broken["error"]["message"].as_str().unwrap();
     assert!(message.contains("unknown field"), "{message}");
-    let after = fs::read_to_string(&server.state.place.agents_file).unwrap();
+    let after = fs::read_to_string(&server.state.place.config_file).unwrap();
     assert_eq!(before, after);
 }
 
 #[tokio::test]
 async fn with_no_file_the_config_is_a_starting_point_that_reads() {
     let server = Server::new().await;
-    fs::remove_file(&server.state.place.agents_file).unwrap();
-    let read = server.local("agent_config", json!({})).await["result"].clone();
+    fs::remove_file(&server.state.place.config_file).unwrap();
+    let read = server.local("config_get", json!({})).await["result"].clone();
     let text = read["toml"].as_str().unwrap();
-    assert!(text.contains("# The harnesses and agents"), "{text}");
-    assert!(!server.state.place.agents_file.exists());
+    assert!(text.contains("# nit's config for this account"), "{text}");
+    assert!(!server.state.place.config_file.exists());
 }
 
 #[tokio::test]
@@ -153,8 +150,8 @@ async fn a_key_holder_can_look_but_not_change_the_machine_s_agents() {
         .ok(&key, "agent_hooks", json!({ "action": "status" }))
         .await;
     for (method, params) in [
-        ("agent_config", json!({})),
-        ("agent_configure", json!({ "toml": "" })),
+        ("config_get", json!({})),
+        ("config_set", json!({ "toml": "" })),
         ("agent_hooks", json!({ "action": "setup" })),
     ] {
         let refused = server.refused(&key, method, params).await;

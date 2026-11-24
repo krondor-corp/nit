@@ -84,10 +84,11 @@ impl Server {
             socket: data.join("nit.sock"),
             data_dir: data,
             listen_address: None,
-            agents_file: dir.path().join("agents.toml"),
+            config_file: dir.path().join("agents.toml"),
             briefing_file: dir.path().join("briefing.md"),
             started_at: Utc::now(),
             linear_url: linear_url.to_string(),
+            pickup_interval_secs: 3600,
         };
         let state = AppState::new(db, place, mux);
         let server = Self {
@@ -133,7 +134,7 @@ impl Server {
 
     /// Replace the machine's `agents.toml`.
     pub fn agents(&self, text: &str) {
-        fs::write(&self.state.place.agents_file, text).unwrap();
+        fs::write(&self.state.place.config_file, text).unwrap();
     }
 
     /// A git repository with one commit, under the test's directory. Its
@@ -284,9 +285,11 @@ pub const LINEAR_KEY: &str = "lin_api_good";
 
 /// A stand-in for Linear's API, holding these issues and documents (as
 /// Linear would answer them). Its URL. It answers `viewer`, `issues` (by
-/// number, else all) and `documents` (by slug id), and refuses any key
-/// but [`LINEAR_KEY`].
+/// number and by kind of state), `documents` (by slug id) and
+/// `workflowStates`, moves an issue on `issueUpdate`, and refuses any
+/// key but [`LINEAR_KEY`].
 pub async fn linear(issues: Value, documents: Value) -> String {
+    let issues = Arc::new(std::sync::Mutex::new(issues.as_array().cloned().unwrap()));
     let answer = move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
         let issues = issues.clone();
         let documents = documents.clone();
@@ -296,22 +299,43 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 return axum::Json(json!({ "errors": [{ "message": "Authentication required" }] }));
             }
             let query = body["query"].as_str().unwrap_or_default();
-            let filter = &body["variables"]["filter"];
+            let variables = &body["variables"];
+            let filter = &variables["filter"];
             let data = if query.contains("query Viewer") {
-                json!({ "viewer": { "id": "u1", "name": "Ada", "email": "ada@example.com" } })
+                json!({ "viewer": { "id": "u-me", "name": "Ada", "email": "ada@example.com" } })
             } else if query.contains("query ListIssues") {
                 let number = filter["number"]["eq"].as_i64();
+                let kinds = filter["state"]["type"]["in"].as_array().cloned();
                 let nodes: Vec<Value> = issues
-                    .as_array()
+                    .lock()
                     .unwrap()
                     .iter()
                     .filter(|issue| {
                         let id = issue["identifier"].as_str().unwrap();
                         number.is_none_or(|n| id.ends_with(&format!("-{n}")))
+                            && kinds
+                                .as_ref()
+                                .is_none_or(|kinds| kinds.contains(&issue["state"]["type"]))
                     })
                     .cloned()
                     .collect();
                 json!({ "issues": { "nodes": nodes } })
+            } else if query.contains("query ListWorkflowStates") {
+                json!({ "workflowStates": { "nodes": [
+                    { "id": "state-review", "name": "In Review", "type": "started", "position": 2.0 },
+                    { "id": "state-progress", "name": "In Progress", "type": "started", "position": 1.0 },
+                ] } })
+            } else if query.contains("mutation UpdateIssueStatus") {
+                let state = match variables["stateId"].as_str() {
+                    Some("state-progress") => json!({ "name": "In Progress", "type": "started" }),
+                    other => json!({ "name": other, "type": "started" }),
+                };
+                for issue in issues.lock().unwrap().iter_mut() {
+                    if issue["id"] == variables["issueId"] {
+                        issue["state"] = state.clone();
+                    }
+                }
+                json!({ "issueUpdate": { "success": true } })
             } else {
                 let wanted = filter["slugId"]["in"]
                     .as_array()
@@ -345,6 +369,8 @@ pub fn linear_issue(identifier: &str, title: &str, description: &str) -> Value {
         "description": description,
         "url": format!("https://linear.app/k/issue/{identifier}"),
         "priority": 2,
+        "sortOrder": 0.0,
+        "assignee": null,
         "branchName": format!("feature/{}-work", identifier.to_lowercase()),
         "state": { "name": "Todo", "type": "unstarted" },
         "project": { "name": "app" },

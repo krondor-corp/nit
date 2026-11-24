@@ -10,10 +10,14 @@ pub mod identifier;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 
+use nit_core::pickup::Person;
+
 use crate::db::Database;
+use client::mutations::update_issue_status::UpdateIssueStatus;
 use client::queries::documents::Documents;
 use client::queries::list_issues::ListIssues;
 use client::queries::viewer::Viewer;
+use client::queries::workflow_states::ListWorkflowStates;
 use client::types::{RawDocument, RawIssue};
 use client::{Client, LinearError};
 use identifier::parse_identifier;
@@ -150,6 +154,8 @@ pub struct Document {
 /// An issue, as nit uses it.
 #[derive(Debug, Clone)]
 pub struct Issue {
+    /// Linear's own id for it, which changing it takes.
+    pub id: String,
     /// `KRO-12`.
     pub identifier: String,
     pub title: String,
@@ -165,6 +171,9 @@ pub struct Issue {
     pub state_type: String,
     /// 0 is none; 1 is urgent, 4 is low.
     pub priority: u8,
+    /// Where it sits on the team's board: lower is higher up.
+    pub sort_order: f64,
+    pub assignee: Option<Person>,
     pub team: String,
     pub project: Option<String>,
     pub parent: Option<String>,
@@ -205,6 +214,13 @@ impl From<RawIssue> for Issue {
             }
         }
         Self {
+            id: raw.id,
+            sort_order: raw.sort_order,
+            assignee: raw.assignee.map(|user| Person {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+            }),
             identifier: raw.identifier,
             title: raw.title,
             description: raw.description.filter(|d| !d.trim().is_empty()),
@@ -330,6 +346,30 @@ impl Linear {
         let filter = json!({ "team": { "key": { "eq": team } }, "number": { "eq": number } });
         let raw = self.0.execute(ListIssues { filter, first: 1 }).await?;
         Ok(raw.into_iter().next().map(Issue::from))
+    }
+
+    /// Move `issue` to its team's first state of the `started` kind (In
+    /// Progress, usually). What that state is called.
+    pub async fn start(&self, issue: &Issue) -> Result<String, LinearError> {
+        let filter = json!({
+            "team": { "key": { "eq": issue.team } },
+            "type": { "eq": "started" },
+        });
+        let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
+        states.sort_by(|a, b| a.position.total_cmp(&b.position));
+        let Some(state) = states.into_iter().next() else {
+            return Err(LinearError::Other(format!(
+                "the team {} has no state of the `started` kind",
+                issue.team
+            )));
+        };
+        self.0
+            .execute(UpdateIssueStatus {
+                issue_id: issue.id.clone(),
+                state_id: state.id,
+            })
+            .await?;
+        Ok(state.name)
     }
 
     /// The documents with these slug ids, with their text. Ones the key

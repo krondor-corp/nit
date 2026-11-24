@@ -23,8 +23,8 @@ pub mod ui;
 use clap::Parser;
 
 use commands::{
-    agent, briefing, daemon as daemon_cmd, hook, info, issue, key, linear, login, logout, mcp,
-    repo, serve, spawn, version, whoami, worker, worktree,
+    agent, briefing, config as config_cmd, daemon as daemon_cmd, hook, info, issue, key, linear,
+    login, logout, mcp, pickup, repo, serve, spawn, version, whoami, worker, worktree,
 };
 use op::command_enum;
 
@@ -80,6 +80,9 @@ command_enum! {
         /// The repos on the server that work is spawned in
         #[command(subcommand)]
         Repo(repo::RepoCommand),
+        /// nit's config: harnesses, agents, and each repo's pickup rules
+        #[command(subcommand)]
+        Config(config_cmd::ConfigCommand),
         /// What nit tells every worker's agent first: show, edit, reset
         #[command(subcommand)]
         Briefing(briefing::BriefingCommand),
@@ -89,6 +92,9 @@ command_enum! {
         /// Linear issues, and the documents they link to
         #[command(subcommand)]
         Issue(issue::IssueCommand),
+        /// What the pickup rules would do, and picking up now
+        #[command(subcommand)]
+        Pickup(pickup::PickupCommand),
         /// Start a worker on the server: a worktree and an agent in it
         Spawn(spawn::Spawn),
         /// The workers running on the server

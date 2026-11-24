@@ -9,13 +9,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::Utc;
-use nit_core::agents::agents_path;
+use nit_core::agents::config_path;
 use nit_core::{Agents, AgentsError};
 
 use crate::briefing::BRIEFING_FILE;
 use crate::config::Config;
 use crate::db::{Database, DatabaseError};
 use crate::mux::{self, MuxError};
+use crate::pickup::PickupService;
 use crate::runtime::{Service, ShutdownHandle};
 use crate::server::{bind_socket, HttpServer, SocketError, SocketServer};
 use crate::state::{AppState, Place};
@@ -55,16 +56,16 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
     if interrupted > 0 {
         tracing::warn!("{interrupted} worker(s) were mid-setup when the daemon last stopped");
     }
-    let agents_file = agents_path()?;
+    let config_file = config_path()?;
     // Read again at each spawn; said now so a mistake isn't found then.
-    match Agents::load_from(&agents_file) {
+    match Agents::load_from(&config_file) {
         Ok(agents) => {
             let names: Vec<_> = agents.agents().map(|(name, _)| name).collect();
             tracing::info!(
                 "agents: {} (default {}), from {}",
                 names.join(", "),
                 agents.default_name(),
-                agents_file.display()
+                config_file.display()
             );
         }
         Err(e) => tracing::warn!("no worker can use a configured agent until this is fixed: {e}"),
@@ -73,10 +74,11 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
         data_dir,
         socket: config.socket.clone(),
         listen_address: config.listen_address,
-        briefing_file: agents_file.with_file_name(BRIEFING_FILE),
-        agents_file,
+        briefing_file: config_file.with_file_name(BRIEFING_FILE),
+        config_file,
         started_at: Utc::now(),
         linear_url: config.linear_url.clone(),
+        pickup_interval_secs: config.pickup_interval_secs,
     };
     let state = AppState::new(db, place, mux);
     let stop = Arc::clone(&state.stop);
@@ -89,6 +91,7 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
             shutdown_rx.clone(),
         )),
     ));
+    handle.push(PickupService::spawn(state.clone(), shutdown_rx.clone()));
     if config.listen_address.is_some() {
         handle.push(HttpServer::spawn(state, shutdown_rx));
     }

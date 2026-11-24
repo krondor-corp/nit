@@ -13,6 +13,7 @@
 //! * [`daemon`]: running it.
 //! * [`db`]: the SQLite pool and its migrations.
 //! * [`linear`]: issues, and the documents they link to.
+//! * [`pickup`]: taking issues on without being asked.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
 //! * [`runtime`]: long-running services and graceful shutdown.
 //! * [`state`]: the handle every handler shares.
@@ -26,6 +27,7 @@ pub mod daemon;
 pub mod db;
 pub mod linear;
 pub mod mux;
+pub mod pickup;
 pub mod repos;
 pub mod runtime;
 pub mod server;

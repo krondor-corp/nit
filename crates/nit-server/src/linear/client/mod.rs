@@ -6,6 +6,7 @@
 //! taken from it. [`Client::execute`] runs any of them.
 
 pub mod error;
+pub mod mutations;
 pub mod queries;
 pub mod request;
 pub mod types;

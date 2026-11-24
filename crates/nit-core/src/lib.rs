@@ -9,6 +9,7 @@
 //! * [`paths`]: where nit keeps an account's files.
 //! * [`harness`]: the agent command lines nit knows how to drive.
 //! * [`hooks`]: nit's hooks in a harness's settings.
+//! * [`pickup`]: which issues a repo takes on by itself, and for whom.
 //! * [`agents`]: the harnesses and agents on this machine, `agents.toml`.
 //! * [`worktree`]: creating, listing and removing worktrees under `.nit/`.
 
@@ -18,6 +19,7 @@ pub mod git;
 pub mod harness;
 pub mod hooks;
 pub mod paths;
+pub mod pickup;
 pub mod repo;
 pub mod worktree;
 

@@ -1,4 +1,4 @@
-//! `agent_configure` — replace `agents.toml`, if the new one reads.
+//! `config_set` — replace `agents.toml`, if the new one reads.
 
 use std::fs;
 
@@ -11,13 +11,13 @@ use nit_core::Agents;
 use super::{blocking, failed, listing, revision};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
-pub use nit_api::agents::AgentConfigure;
+pub use nit_api::agents::ConfigSet;
 
 #[async_trait]
-impl Procedure for AgentConfigure {
+impl Procedure for ConfigSet {
     fn description() -> &'static str {
-        "Replaces the machine's agents.toml with `toml`, after checking it whole: a mistake is \
-         refused and nothing changes. Pass the `expect_revision` agent_config gave so that a \
+        "Replaces nit's config for this account with `toml`, after checking it whole: a mistake \
+         is refused and nothing changes. Pass the `expect_revision` config_get gave so that a \
          change made in the meantime is refused too. Returns what agent_ls would."
     }
 
@@ -26,8 +26,8 @@ impl Procedure for AgentConfigure {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentLsOutput, ProcedureError> {
-        ctx.owner_only("change the agent config")?;
-        let path = ctx.state.place.agents_file.clone();
+        ctx.owner_only("change the config")?;
+        let path = ctx.state.place.config_file.clone();
         blocking(move || {
             if let Some(expected) = &self.expect_revision {
                 let on_disk = fs::read_to_string(&path).unwrap_or_default();

@@ -17,6 +17,7 @@ By source file:
 | `crates/nit-server/src/{repos,worktrees}/`, `crates/nit-api/src/{repos,worktrees,workers}/` | PATTERNS.md § Worktrees and workers |
 | `crates/nit-server/src/briefing.rs`, `crates/nit/src/cli/commands/briefing/` | PATTERNS.md § The briefing |
 | `crates/nit-server/src/linear/`, `crates/nit-api/src/linear/`, `crates/nit/src/cli/commands/{linear,issue}/` | PATTERNS.md § Linear |
+| `crates/nit-core/src/pickup.rs`, `crates/nit-server/src/pickup.rs`, `crates/nit/src/cli/commands/{pickup,config}/` | PATTERNS.md § Pickup |
 | `crates/nit-server/src/mux/` | PATTERNS.md § Multiplexers |
 | `crates/nit-core/src/{harness,agents}.rs`, `crates/nit-server/src/server/procedures/agents/` | PATTERNS.md § Harnesses and agents |
 | `crates/nit-core/src/hooks.rs`, `crates/nit/src/cli/commands/{agent,hook.rs}` | PATTERNS.md § Agent hooks |

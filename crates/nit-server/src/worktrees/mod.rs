@@ -22,7 +22,7 @@ use crate::mux::Multiplexer;
 use crate::repos::Repo;
 
 const SELECT: &str = "SELECT w.id, w.repo_id, r.name AS repo, \
-     r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.agent, w.issue, \
+     r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.agent, w.issue, w.picked_up, \
      w.path, w.mux, w.session, w.state, w.phase, w.activity, w.error, w.api_key_id, \
      w.created_at, w.updated_at \
      FROM worktrees w JOIN repos r ON r.id = w.repo_id \
@@ -40,6 +40,7 @@ pub struct Worktree {
     prompt: Option<String>,
     agent: Option<String>,
     issue: Option<String>,
+    picked_up: bool,
     path: Option<String>,
     mux: Option<String>,
     session: Option<String>,
@@ -155,6 +156,11 @@ impl Worktree {
     /// The Linear issue it is for, as `KRO-12`.
     pub fn issue(&self) -> Option<&str> {
         self.issue.as_deref()
+    }
+
+    /// Whether pickup started its agent, by a rule, and not a person.
+    pub fn picked_up(&self) -> bool {
+        self.picked_up
     }
 
     /// The multiplexer its agent's session is in.
@@ -322,7 +328,7 @@ impl Worktree {
     ) -> Result<(), WorktreeError> {
         let asked = sqlx::query(
             "UPDATE worktrees SET parent_id = ?, prompt = ?, agent = ?, state = ?, phase = ?, \
-             activity = NULL, error = NULL, session = NULL, updated_at = ? \
+             activity = NULL, error = NULL, session = NULL, picked_up = 0, updated_at = ? \
              WHERE id = ? AND (state IN (?, ?) OR (state = ? AND phase = ?) \
              OR (state = ? AND phase = ?))",
         )
@@ -361,6 +367,30 @@ impl Worktree {
             .execute(&**db)
             .await?;
         self.reload(db).await
+    }
+
+    /// Pickup started this one's agent: it counts against the cap.
+    pub async fn mark_picked_up(db: &Database, id: &str) -> Result<(), sqlx::Error> {
+        let Ok(id) = Uuid::parse_str(id) else {
+            return Ok(());
+        };
+        sqlx::query("UPDATE worktrees SET picked_up = 1 WHERE id = ?")
+            .bind(id)
+            .execute(&**db)
+            .await?;
+        Ok(())
+    }
+
+    /// How many workers pickup started are starting or running now.
+    pub async fn picked_up_active(db: &Database) -> Result<u32, sqlx::Error> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM worktrees WHERE picked_up = 1 AND state IN (?, ?)",
+        )
+        .bind(text(WorktreeState::Starting))
+        .bind(text(WorktreeState::Running))
+        .fetch_one(&**db)
+        .await?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
     /// It is made, and has no agent.

@@ -1,16 +1,16 @@
 //! Agent wire contracts: the harnesses installed on the daemon's
 //! machine, the agents made of them, and nit's hooks in each harness.
 
-pub mod config;
-pub mod configure;
+pub mod config_get;
+pub mod config_set;
 pub mod hooks;
 pub mod ls;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use config::{AgentConfig, AgentConfigOutput};
-pub use configure::AgentConfigure;
+pub use config_get::{ConfigGet, ConfigGetOutput};
+pub use config_set::ConfigSet;
 pub use hooks::{AgentHooks, AgentHooksOutput, HooksAction, HooksFile};
 pub use ls::{AgentLs, AgentLsOutput};
 

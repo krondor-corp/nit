@@ -16,10 +16,12 @@ query ListIssues($filter: IssueFilter, $first: Int) {
       description
       url
       priority
+      sortOrder
       branchName
       state { name type }
       project { name }
       team { key }
+      assignee { id name email }
       parent { identifier title }
       labels { nodes { name } }
       inverseRelations {

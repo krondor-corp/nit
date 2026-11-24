@@ -71,6 +71,9 @@ pub struct WorktreeInfo {
     /// The Linear issue it is for, as `KRO-12`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue: Option<String>,
+    /// Whether pickup started its agent, by a rule, and not a person.
+    #[serde(default)]
+    pub picked_up: bool,
     /// Which of the machine's agents runs in it. Unset when it has none,
     /// or until one is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]

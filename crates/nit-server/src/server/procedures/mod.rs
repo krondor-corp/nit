@@ -26,6 +26,7 @@ pub mod auth;
 pub mod briefing;
 pub mod keys;
 pub mod linear;
+pub mod pickup;
 pub mod repos;
 pub mod server;
 pub mod workers;
@@ -236,8 +237,8 @@ pub fn registry() -> ProcedureRegistry {
         .with::<server::info::ServerInfo>()
         .with::<server::stop::ServerStop>()
         .with::<agents::ls::AgentLs>()
-        .with::<agents::config::AgentConfig>()
-        .with::<agents::configure::AgentConfigure>()
+        .with::<agents::config_get::ConfigGet>()
+        .with::<agents::config_set::ConfigSet>()
         .with::<agents::hooks::AgentHooks>()
         .with::<briefing::get::BriefingGet>()
         .with::<briefing::set::BriefingSet>()
@@ -250,6 +251,8 @@ pub fn registry() -> ProcedureRegistry {
         .with::<linear::disconnect::LinearDisconnect>()
         .with::<linear::issue_get::IssueGet>()
         .with::<linear::issue_ls::IssueLs>()
+        .with::<pickup::ls::PickupLs>()
+        .with::<pickup::run::PickupRun>()
         .with::<repos::add::RepoAdd>()
         .with::<repos::ls::RepoLs>()
         .with::<repos::rm::RepoRm>()

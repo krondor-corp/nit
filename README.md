@@ -58,7 +58,7 @@ not nit's: it is not listed and never removed.
 What a worker runs is an **agent**: a **harness** and a model. A harness
 is an agent command line installed on this machine (a provider nit
 knows, Claude Code so far) and a pointer to its config. Both are listed
-in `agents.toml`, in the account's nit config directory:
+in `config.toml`, in the account's nit config directory:
 
 ```toml
 default = "opus"                 # the agent a spawn gets if it names none
@@ -80,7 +80,7 @@ env = { FOO = "bar" }            # set for the session
 With no file there is one harness and one agent, both `claude`.
 
 ```bash
-nit agent edit             # agents.toml in $EDITOR; a mistake is refused, not saved
+nit config edit            # config.toml in $EDITOR; a mistake is refused, not saved
 nit agent ls               # each harness's version and hooks, and the agents
 nit agent setup            # adds nit's hooks to every harness's settings
 nit agent status           # current | outdated | missing, per settings file
@@ -158,8 +158,56 @@ anything added with `-p`. The worktree records the issue, and an issue
 is worked in one worktree. An agent can read any issue again with `nit
 issue show`.
 
-Picking issues up by rule, and moving them as work progresses, are not
-built yet.
+### Picking issues up
+
+A repo can take issues on by itself. In the config (`nit config edit`),
+a repo names where its issues are and lists rules; each rule gives the
+issues it matches to an agent:
+
+```toml
+max_workers = 5                      # top of the file; counts only what pickup starts
+
+[repos.zim]
+linear = "krondor"                   # may be left out with one connection
+team = "KRO"
+project = "zim"
+
+[[repos.zim.pickup]]                 # the first rule that matches takes the issue
+agent = "opus"
+any = [
+  { labels = ["hard"] },
+  { min_priority = "high" },
+]
+
+[[repos.zim.pickup]]
+agent = "sonnet"
+labels = ["bot"]                     # every alternative needs this
+not_labels = ["needs-design"]
+any = [
+  { assignee = "none", max_priority = "low" },
+  { assignee = "me" },
+]
+```
+
+The conditions on a rule must all hold; `any` lists alternatives of
+which one must. Conditions are `labels`, `not_labels`, `assignee` (`me`,
+`none`, `any`, or a person's email or name), `min_priority` and
+`max_priority` (`none`, `low`, `medium`, `high`, `urgent`).
+
+What can be picked up at all is fixed: an issue in an unstarted state
+(Todo, not Backlog), with nothing open blocking it, that nit has no
+worktree for. When there are more than `max_workers` allows, they go in
+the order they sit on the Linear board. A worker you spawn by hand is
+never counted.
+
+```bash
+nit pickup ls      # what the rules would do with each unstarted issue; changes nothing
+nit pickup run     # pick up now; otherwise the daemon looks once a minute
+```
+
+Picking an issue up starts a worker on it and moves it to the team's
+first started state (In Progress). Moving it further as the work
+progresses is not built yet.
 
 ## Another account's nit
 

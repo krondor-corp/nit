@@ -150,6 +150,7 @@ mod tests {
             base: None,
             parent: None,
             issue: None,
+            picked_up: false,
             agent: None,
             state,
             phase,

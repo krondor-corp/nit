@@ -1,0 +1,111 @@
+//! `nit config …` — nit's config for this account: the harnesses and
+//! agents on this machine, and each repo's pickup rules. One file, the
+//! daemon's to read and write; these commands ask it to.
+
+use std::env;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+use std::process;
+
+use clap::Args;
+use nit_api::agents::{AgentLs, AgentLsOutput, ConfigGet, ConfigGetOutput, ConfigSet};
+
+use crate::cli::client::ClientError;
+use crate::cli::commands::ServerError;
+use crate::cli::ctx::{Ctx, CtxError};
+use crate::cli::editor::{self, EditorError};
+use crate::cli::op::{command_enum, Op, Output, Render};
+use crate::cli::ui;
+
+command_enum! {
+    #[derive(clap::Subcommand)]
+    pub enum ConfigCommand {
+        /// Print the config
+        Show(Show),
+        /// Edit it in $EDITOR; a mistake is refused, not saved
+        Edit(Edit),
+    }
+}
+
+impl Render for ConfigGetOutput {
+    fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.toml.trim_end())
+    }
+}
+
+#[derive(Args)]
+pub struct Show {}
+
+impl Op for Show {
+    type Output = Output<ConfigGetOutput>;
+    type Error = ServerError;
+
+    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
+        let config = ctx.client()?.call(&ConfigGet {})?;
+        ui::progress(&config.path);
+        Ok(Output(config))
+    }
+}
+
+#[derive(Args)]
+pub struct Edit {}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EditError {
+    #[error(transparent)]
+    Ctx(#[from] CtxError),
+    #[error(transparent)]
+    Client(#[from] ClientError),
+    #[error("could not use a temporary file for the editor: {0}")]
+    Temp(#[source] io::Error),
+    #[error(transparent)]
+    Editor(#[from] EditorError),
+    /// The daemon refused it (a mistake in it, or someone changed the
+    /// file first). What was typed is kept, not lost.
+    #[error("the config was not changed; what you typed is in {}", saved.display())]
+    Rejected {
+        #[source]
+        source: ClientError,
+        saved: PathBuf,
+    },
+}
+
+impl Op for Edit {
+    type Output = Output<AgentLsOutput>;
+    type Error = EditError;
+
+    fn run(&self, ctx: &Ctx) -> Result<Self::Output, EditError> {
+        let client = ctx.client()?;
+        let before = client.call(&ConfigGet {})?;
+
+        let draft = env::temp_dir().join(format!("nit-{}-config.toml", process::id()));
+        fs::write(&draft, &before.toml).map_err(EditError::Temp)?;
+        if let Err(e) = editor::open(&draft) {
+            let _ = fs::remove_file(&draft);
+            return Err(e.into());
+        }
+        let after = fs::read_to_string(&draft).map_err(EditError::Temp)?;
+        if after == before.toml {
+            let _ = fs::remove_file(&draft);
+            ui::progress("no change");
+            return Ok(Output(client.call(&AgentLs {})?));
+        }
+        match client.call(&ConfigSet {
+            toml: after,
+            expect_revision: Some(before.revision),
+        }) {
+            Ok(saved) => {
+                let _ = fs::remove_file(&draft);
+                ui::success(&format!("saved {}", saved.path));
+                Ok(Output(saved))
+            }
+            // Leave the file: it is the only copy of what was typed.
+            Err(source) => Err(EditError::Rejected {
+                source,
+                saved: draft,
+            }),
+        }
+    }
+}

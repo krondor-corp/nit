@@ -5,8 +5,8 @@
 //! harness's own settings), read and written here so that a command
 //! never touches them itself.
 
-pub mod config;
-pub mod configure;
+pub mod config_get;
+pub mod config_set;
 pub mod hooks;
 pub mod ls;
 

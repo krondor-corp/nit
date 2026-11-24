@@ -1,4 +1,4 @@
-//! The saved login: `<config dir>/config.toml`.
+//! The saved login for a daemon at an address: `<config dir>/login.toml`.
 //!
 //! The config dir is `nit_core::paths::config_dir`'s. The file holds an API key, so it is written readable
 //! by its owner only.
@@ -9,10 +9,9 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use nit_core::agents::{carry_over, LOGIN_FILE};
 use nit_core::paths::config_dir;
 use serde::{Deserialize, Serialize};
-
-const CONFIG_FILE: &str = "config.toml";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -41,9 +40,12 @@ pub enum ConfigError {
 }
 
 pub fn config_path() -> Result<PathBuf, ConfigError> {
-    config_dir()
-        .map(|dir| dir.join(CONFIG_FILE))
-        .ok_or(ConfigError::NoConfigDir)
+    let dir = config_dir().ok_or(ConfigError::NoConfigDir)?;
+    carry_over(&dir).map_err(|e| ConfigError::Parse {
+        path: dir.clone(),
+        msg: e.to_string(),
+    })?;
+    Ok(dir.join(LOGIN_FILE))
 }
 
 pub fn load() -> Result<Config, ConfigError> {

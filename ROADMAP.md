@@ -65,12 +65,16 @@ a spawn uses the worktree that is there).
 Linear, in part (2026-11-24): named connections, reading issues and
 their linked documents, and `nit spawn --issue`.
 
+Pickup (2026-11-24): rules in the one config (`nit config edit`),
+`nit pickup ls | run`, a timer in the daemon, the cap, and moving a
+picked-up issue to started.
+
 The briefing (2026-11-24): what every worker's agent is told first is
 a template the account can read, edit and reset (`nit briefing`),
 added to the agent's system prompt.
 
-Not built yet: the service install; picking issues up by rule and
-moving them; the GitHub loop.
+Not built yet: the service install; moving an issue past started;
+nit's MCP server installed by `nit agent setup`; the GitHub loop.
 
 ## Next: Linear, then the GitHub loop
 
@@ -87,52 +91,22 @@ Built: connections (a key by name, several per account), `nit issue ls
 name, the issue and its documents as the prompt, the issue recorded on
 the worktree, one worktree per issue).
 
-Next, as settled 2026-11-24:
+Built as settled 2026-11-24: repo and pickup config held by the daemon
+in the one config file; a rule as an agent, conditions that must all
+hold and `any` alternatives; eligibility fixed at unstarted and
+unblocked; first matching rule wins; `max_workers` per nit counting
+only what pickup starts, in Linear's board order; the editable
+briefing.
 
-1. **Repo and pickup config is the daemon's**, edited like
-   `agents.toml`, not a file in the repo. A repo names its Linear
-   connection, team and project, and lists its pickup rules:
+Still to do here:
 
-   ```toml
-   max_workers = 5                      # counts only what pickup starts
-
-   [repos.zim]
-   linear = "krondor"
-   team = "KRO"
-   project = "zim"
-
-   [[repos.zim.pickup]]                 # first matching rule wins
-   agent = "opus"
-   any = [
-     { labels = ["hard"] },
-     { min_priority = "high" },
-   ]
-
-   [[repos.zim.pickup]]
-   agent = "sonnet"
-   labels = ["bot"]                     # every alternative needs this
-   not_labels = ["needs-design"]
-   any = [
-     { assignee = "none", max_priority = "low" },
-     { assignee = "bot@example.com" },
-   ]
-   ```
-
-2. **A rule** is an agent and conditions. The conditions on the rule
-   must all hold (the AND); `any` lists alternatives of which one must
-   (the OR). Conditions: `labels`, `not_labels`, `assignee` (`me`,
-   `none`, `any`, or a person), `min_priority`, `max_priority`.
-3. **Eligible** is always: a state of the `unstarted` kind, and nothing
-   open blocking it. Not configurable.
-4. **Rules are tried in order and the first match takes the issue.**
-5. **`max_workers` is per nit** and counts only workers pickup started;
-   a spawn by hand is never counted or blocked. When it bites, Linear's
-   own board order decides which issues go first.
-6. **nit moves the issue** as work progresses. Which states, and when,
-   is to be defined.
-7. **The briefing nit attaches to every worker** is editable. Done.
-8. **nit's MCP server is installed by `nit agent setup`**, beside the
+1. **nit moves the issue** as work progresses. Picking up moves it to
+   started; which states follow, and when, is to be defined.
+2. **nit's MCP server is installed by `nit agent setup`**, beside the
    hooks.
+3. **The repo's `nit.toml`** still holds worktree setup (`base`, `copy`,
+   `on_create`) and an agent name. Whether that moves into the config
+   too is open.
 
 Not in this version: prompts you manage and attach (roles such as "a
 UI specialist"), and per-repo instructions held by nit. A repo's own
@@ -288,7 +262,7 @@ is left is listed under the phase below:
   worker is next listed.
 - **Harnesses and agents** (2026-11-23): a harness is a provider nit
   knows (Claude Code) plus a pointer to its config; an agent is a
-  harness and a model. Both are listed per machine in `agents.toml`
+  harness and a model. Both are listed per machine in `config.toml`
   (`nit agent ls | edit`). A worker runs the agent its spawn names, else
   the repo's (`nit.toml`), else the default, and records which. A
   harness that is missing or older than the provider's minimum fails

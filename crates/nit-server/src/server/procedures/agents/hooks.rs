@@ -32,7 +32,7 @@ impl Procedure for AgentHooks {
         if self.action != HooksAction::Status {
             ctx.owner_only("change a harness's settings")?;
         }
-        let path = ctx.state.place.agents_file.clone();
+        let path = ctx.state.place.config_file.clone();
         blocking(move || {
             // Harnesses that share a config directory share a file: it is
             // changed once.

@@ -153,7 +153,7 @@ is a **worker**.
 
 What nit tells every worker's agent before its task (`src/briefing.rs`).
 
-- **It is a template the account owns**, a file beside `agents.toml`;
+- **It is a template the account owns**, a file beside `config.toml`;
   with none, the shipped `DEFAULT` is used. `briefing_get`,
   `briefing_set` and `briefing_reset` are how it is read and changed.
 - **It names only what nit can fill in** (`PLACEHOLDERS`). A template
@@ -189,6 +189,33 @@ nit and its API.
   through `NIT_LINEAR_URL` / `Place::linear_url`. A server made without
   one points at a port nothing listens on.
 
+## Pickup
+
+Taking issues on without being asked (`nit-server/src/pickup.rs`; the
+rules are `nit-core/src/pickup.rs`, part of the machine's config).
+
+- **What is eligible is not a rule's to say**: an issue of the
+  `unstarted` kind, with nothing open blocking it, that nit tracks no
+  worktree for. A rule only says which agent gets it.
+- **A rule is AND with an OR inside**: the conditions on it must all
+  hold, and one of its `any` alternatives if it lists any. Rules are
+  tried in order and the first match takes the issue (`rule_for`).
+- **A survey decides, a run acts.** `survey` reads Linear and says what
+  would happen to each issue and why; `pickup_ls` shows exactly that.
+  `run` is a survey acted on. There is one decision path, so the dry
+  run cannot disagree with what happens.
+- **A run spawns through `worker_spawn`**, the same procedure a
+  person's `nit spawn --issue` calls, then marks the worktree
+  `picked_up` and moves the issue to started. Moved after spawning: an
+  issue is never left started with nobody on it.
+- **The cap counts only picked-up workers** that are starting or
+  running. A person spawning in a worktree clears the mark.
+- **Order is Linear's** (`sortOrder`): moving an issue up the board
+  makes it go sooner.
+- **The config is read at each run**, so an edit needs no restart, and
+  a repo that cannot be looked at (not registered, no connection) is an
+  error on that repo, not on the run.
+
 ## Multiplexers
 
 nit does not carry terminals. What it needs from a multiplexer is the
@@ -216,9 +243,9 @@ Three levels, and only the first is code:
 - **An agent** is a harness and a model, with optional extra arguments
   and variables. It is what a worker runs, by name.
 
-Harnesses and agents are listed per machine in `agents.toml`
-(`nit-core/src/agents.rs`), in the account's nit config directory, and
-checked whole when read: a mistake is refused there, not found at a
+Harnesses and agents are listed per machine in `config.toml`
+(`nit-core/src/agents.rs`), in the account's nit config directory,
+beside each repo's pickup rules, and checked whole when read: a mistake is refused there, not found at a
 spawn. `Agents::line` is the one place an agent becomes a command line.
 
 Both files are the daemon's to read and write (`procedures/agents/`):

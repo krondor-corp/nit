@@ -158,6 +158,9 @@ mod tests {
     #[test]
     fn an_agent_started_on_an_issue_is_told_the_issue_its_documents_and_what_was_added() {
         let issue = Issue {
+            id: "uuid".to_string(),
+            sort_order: 0.0,
+            assignee: None,
             identifier: "KRO-12".to_string(),
             title: "Sync loses edits".to_string(),
             description: Some("Edits made offline vanish.\n".to_string()),

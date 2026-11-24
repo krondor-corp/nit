@@ -1,0 +1,202 @@
+//! Pickup through the real router, against a stand-in Linear: what the
+//! rules would do with each issue, and what a run does.
+
+mod common;
+
+use serde_json::{json, Value};
+
+use common::{linear, linear_issue, Server, LINEAR_KEY};
+
+/// An unstarted issue with these labels, this far down the board.
+fn issue(identifier: &str, labels: &[&str], order: f64) -> Value {
+    let mut issue = linear_issue(identifier, &format!("Do {identifier}"), "");
+    let labels: Vec<Value> = labels.iter().map(|l| json!({ "name": l })).collect();
+    issue["labels"] = json!({ "nodes": labels });
+    issue["sortOrder"] = json!(order);
+    issue["inverseRelations"] = json!({ "nodes": [] });
+    issue
+}
+
+/// A server connected to a Linear holding `issues`, with a repo `app`,
+/// two agents (`opus` and `sonnet`, both the stand-in harness), and
+/// these pickup rules for `app`.
+async fn with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> (Server, String) {
+    let server = Server::with_linear(&linear(json!(issues), json!([])).await).await;
+    let key = server.key("laptop").await;
+    server
+        .local(
+            "linear_connect",
+            json!({ "name": "krondor", "api_key": LINEAR_KEY }),
+        )
+        .await;
+    let path = server.git_repo("app");
+    server
+        .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
+        .await;
+    let bin = server.harness("agent", "9.9.9");
+    let settings = server.claude_dir();
+    server.agents(&format!(
+        "max_workers = {max_workers}\ndefault = \"sonnet\"\n\
+         [harnesses.h]\nprovider = \"claude-code\"\nbin = \"{bin}\"\nconfig_dir = \"{settings}\"\n\
+         [agents.opus]\nharness = \"h\"\nmodel = \"opus\"\n\
+         [agents.sonnet]\nharness = \"h\"\nmodel = \"sonnet\"\n\
+         [repos.app]\nteam = \"KRO\"\nproject = \"app\"\n{rules}"
+    ));
+    (server, key)
+}
+
+const TWO_RULES: &str = "\
+[[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
+[[repos.app.pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"needs-design\"]\n";
+
+fn decisions(listed: &Value) -> Vec<(String, String)> {
+    listed["repos"][0]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            let id = i["identifier"].as_str().unwrap().to_string();
+            let what = match i["decision"].as_str().unwrap() {
+                "take" => format!("rule {} {}", i["rule"], i["agent"].as_str().unwrap()),
+                other => other.to_string(),
+            };
+            (id, what)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
+    let mut blocked = issue("KRO-5", &["bot"], 0.5);
+    blocked["inverseRelations"] = json!({ "nodes": [
+        { "type": "blocks", "issue": { "identifier": "KRO-9", "state": { "name": "Todo", "type": "unstarted" } } }
+    ] });
+    let issues = vec![
+        issue("KRO-1", &["bot"], 3.0),
+        issue("KRO-2", &["bot", "hard"], 1.0),
+        issue("KRO-3", &["bot", "needs-design"], 2.0),
+        issue("KRO-4", &[], 4.0),
+        blocked,
+    ];
+    let (server, key) = with_rules(issues, 5, TWO_RULES).await;
+
+    let listed = server.ok(&key, "pickup_ls", json!({})).await;
+    assert_eq!(listed["max_workers"], 5);
+    assert_eq!(listed["active"], 0);
+    let said: Vec<(String, String)> = decisions(&listed);
+    let said: Vec<(&str, &str)> = said.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    assert_eq!(
+        said,
+        [
+            ("KRO-5", "blocked"),
+            ("KRO-2", "rule 1 opus"),
+            ("KRO-3", "no_rule"),
+            ("KRO-1", "rule 2 sonnet"),
+            ("KRO-4", "no_rule"),
+        ]
+    );
+    assert_eq!(
+        listed["repos"][0]["issues"][0]["blocked_by"],
+        json!(["KRO-9"])
+    );
+
+    // Looking changed nothing.
+    let none = server.ok(&key, "worktree_ls", json!({})).await;
+    assert_eq!(none["worktrees"], json!([]));
+}
+
+#[tokio::test]
+async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
+    let issues = vec![
+        issue("KRO-1", &["bot"], 2.0),
+        issue("KRO-2", &["hard"], 1.0),
+        issue("KRO-3", &[], 3.0),
+    ];
+    let (server, key) = with_rules(issues, 5, TWO_RULES).await;
+
+    let ran = server.local("pickup_run", json!({})).await["result"].clone();
+    let started: Vec<(&str, &str)> = ran["started"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["issue"].as_str().unwrap(), s["agent"].as_str().unwrap()))
+        .collect();
+    assert_eq!(started, [("KRO-2", "opus"), ("KRO-1", "sonnet")]);
+    assert!(ran["started"][0].get("not_moved").is_none(), "{ran}");
+
+    let worker = server.settled(&key, "app", "feature/kro-2-work").await;
+    assert_eq!(worker["state"], "running", "{worker}");
+    assert_eq!(worker["agent"], "opus");
+    assert_eq!(worker["issue"], "KRO-2");
+    assert_eq!(worker["picked_up"], true);
+    server.settled(&key, "app", "feature/kro-1-work").await;
+
+    // Each is now started in Linear, in the team's first such state.
+    let moved = server
+        .ok(&key, "issue_get", json!({ "issue": "KRO-2" }))
+        .await;
+    assert_eq!(moved["state"], "In Progress");
+    let untouched = server
+        .ok(&key, "issue_get", json!({ "issue": "KRO-3" }))
+        .await;
+    assert_eq!(untouched["state_type"], "unstarted");
+
+    // So a second run finds nothing more to do.
+    let again = server.local("pickup_run", json!({})).await["result"].clone();
+    assert_eq!(again["started"], json!([]));
+    assert_eq!(server.mux.sessions().len(), 2);
+}
+
+#[tokio::test]
+async fn no_more_picked_up_workers_run_at_once_than_the_cap_and_a_person_s_do_not_count() {
+    let issues = vec![
+        issue("KRO-1", &["bot"], 1.0),
+        issue("KRO-2", &["bot"], 2.0),
+        issue("KRO-3", &["bot"], 3.0),
+    ];
+    let (server, key) = with_rules(issues, 1, TWO_RULES).await;
+
+    // A worker a person started is not pickup's to count.
+    server
+        .ok(
+            &key,
+            "worker_spawn",
+            json!({ "repo": "app", "branch": "mine" }),
+        )
+        .await;
+    server.settled(&key, "app", "mine").await;
+
+    let first = server.local("pickup_run", json!({})).await["result"].clone();
+    assert_eq!(first["started"][0]["issue"], "KRO-1");
+    assert_eq!(first["started"].as_array().unwrap().len(), 1);
+    assert_eq!(first["waiting"], json!(["KRO-2", "KRO-3"]));
+    let worker = server.settled(&key, "app", "feature/kro-1-work").await;
+
+    // Full: the next run starts nothing.
+    let full = server.local("pickup_run", json!({})).await["result"].clone();
+    assert_eq!(full["started"], json!([]));
+    assert_eq!(server.ok(&key, "pickup_ls", json!({})).await["active"], 1);
+
+    // When that worker's agent is done there is room for the next.
+    server.mux.end(worker["session"].as_str().unwrap());
+    server.settled(&key, "app", "feature/kro-1-work").await;
+    let next = server.local("pickup_run", json!({})).await["result"].clone();
+    assert_eq!(next["started"][0]["issue"], "KRO-2");
+    assert_eq!(next["waiting"], json!(["KRO-3"]));
+}
+
+#[tokio::test]
+async fn a_repo_pickup_cannot_look_at_says_why_and_only_the_account_runs_it() {
+    let (server, key) = with_rules(vec![issue("KRO-1", &["bot"], 1.0)], 5, TWO_RULES).await;
+    let refused = server.refused(&key, "pickup_run", json!({})).await;
+    assert!(refused.contains("only the account"), "{refused}");
+
+    server
+        .local("linear_disconnect", json!({ "name": "krondor" }))
+        .await;
+    let listed = server.ok(&key, "pickup_ls", json!({})).await;
+    let error = listed["repos"][0]["error"].as_str().unwrap();
+    assert!(error.contains("nit linear connect"), "{error}");
+    let ran = server.local("pickup_run", json!({})).await["result"].clone();
+    assert_eq!(ran["started"], json!([]));
+}

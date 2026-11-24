@@ -16,10 +16,15 @@ pub struct RawIssue {
     pub description: Option<String>,
     pub url: String,
     pub priority: u8,
+    /// Where the issue sits on the team's board: lower is higher up.
+    #[serde(default)]
+    pub sort_order: f64,
     pub branch_name: Option<String>,
     pub state: RawState,
     pub project: Option<RawProject>,
     pub team: RawTeam,
+    #[serde(default)]
+    pub assignee: Option<RawUser>,
     pub parent: Option<RawParentRef>,
     pub labels: NodeList<RawLabel>,
     pub inverse_relations: NodeList<RawRelation>,
@@ -47,6 +52,13 @@ pub struct RawProject {
 #[derive(Debug, Deserialize)]
 pub struct RawTeam {
     pub key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawUser {
+    pub id: String,
+    pub name: String,
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

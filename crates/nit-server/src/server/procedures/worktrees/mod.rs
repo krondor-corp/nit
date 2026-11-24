@@ -19,6 +19,7 @@ pub(super) fn info(worker: &Worktree) -> WorktreeInfo {
         base: worker.base().map(str::to_string),
         parent: worker.parent().map(str::to_string),
         issue: worker.issue().map(str::to_string),
+        picked_up: worker.picked_up(),
         agent: worker.agent().map(str::to_string),
         state: worker.state(),
         phase: worker.phase(),
