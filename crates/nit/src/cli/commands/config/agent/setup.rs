@@ -1,4 +1,4 @@
-//! `nit config agent setup` — put nit's hooks into each harness's settings.
+//! `nit config agent setup` — put nit's hooks and MCP server into each harness's config.
 
 use clap::Args;
 use nit_api::agents::{AgentHooksOutput, HooksAction};

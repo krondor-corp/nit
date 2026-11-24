@@ -33,6 +33,9 @@ pub struct HarnessInfo {
     pub settings: String,
     /// `current`, `outdated` or `missing`: nit's hooks in its settings.
     pub hooks: String,
+    /// `current`, `outdated` or `missing`: nit's MCP server in its
+    /// config. Workers are given it either way.
+    pub mcp: String,
 }
 
 /// A harness and a model: what a worker runs.

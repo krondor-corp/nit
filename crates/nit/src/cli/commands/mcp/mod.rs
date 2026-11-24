@@ -1,5 +1,7 @@
-//! `nit mcp …` — the daemon's MCP side, as an agent sees it.
+//! `nit mcp …` — the daemon's MCP side: as an agent sees it, and the
+//! bridge an agent's session runs to reach it.
 
+pub mod serve;
 pub mod tools;
 
 use clap::Args;
@@ -7,7 +9,7 @@ use clap::Args;
 use crate::cli::op::{LogSink, Op};
 use crate::context::AppCtx;
 
-/// What an agent connected to the daemon over MCP is offered
+/// nit's tools for agents, over MCP
 #[derive(Args, Debug, Clone)]
 pub struct Mcp {
     #[command(subcommand)]
@@ -17,6 +19,8 @@ pub struct Mcp {
 crate::command_enum! {
     /// List the tools an agent connected to the daemon gets
     (Tools, tools::Tools),
+    /// Serve them on stdin and stdout (an agent's MCP config runs this)
+    (Serve, serve::Serve),
 }
 
 impl Op for Mcp {

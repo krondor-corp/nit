@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use tokio::time::sleep;
 
 use common::Server;
+use nit_core::config::Provider;
 use nit_server::mux::{Multiplexer, Tmux};
 
 /// A server with a key and a repo `app` registered.
@@ -165,7 +166,9 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     assert_eq!(spawned["agent"], "plain");
     server.settled("app", "a").await;
     let command = &server.mux.sessions()[0].command;
-    assert!(runs(command, &format!("&& '{bin}'"), "\""), "{command}");
+    // No prompt: the line ends with what every worker is given.
+    let ending = Provider::ClaudeCode.mcp_words();
+    assert!(runs(command, &format!("&& '{bin}'"), &ending), "{command}");
 
     let unknown = json!({ "repo": "app", "branch": "b", "agent": "codex" });
     let refused = server.refused("worker_spawn", unknown).await;
@@ -380,6 +383,23 @@ async fn a_spawn_makes_a_worktree_and_starts_the_agent_in_it_with_the_prompt() {
         ),
         "{}",
         session.command
+    );
+}
+
+#[tokio::test]
+async fn a_worker_is_given_nit_s_mcp_server_whatever_its_harness_has_installed() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    server.settled("app", "a").await;
+    let command = &server.mux.sessions()[0].command;
+    let (_, after) = command
+        .split_once(" --mcp-config '")
+        .unwrap_or_else(|| panic!("no --mcp-config: {command}"));
+    let (config, _) = after.split_once('\'').unwrap();
+    let config: Value = serde_json::from_str(config).unwrap();
+    assert_eq!(
+        config["mcpServers"]["nit"],
+        json!({ "type": "stdio", "command": "nit", "args": ["mcp", "serve"] })
     );
 }
 

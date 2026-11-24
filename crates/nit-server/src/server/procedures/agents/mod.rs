@@ -13,7 +13,7 @@ pub mod ls;
 use std::path::Path;
 
 use nit_api::agents::{AgentInfo, AgentLsOutput, HarnessInfo};
-use nit_core::config::{Config, Hooks};
+use nit_core::config::{Config, Hooks, Mcp};
 
 use super::ProcedureError;
 
@@ -22,6 +22,7 @@ fn listing(config: &Config) -> Result<AgentLsOutput, ProcedureError> {
     let mut harnesses = Vec::new();
     for (name, harness) in config.harnesses() {
         let hooks = Hooks::load(harness).map_err(ProcedureError::failed)?;
+        let mcp = Mcp::load(harness).map_err(ProcedureError::failed)?;
         let (version, problem) = match harness.check() {
             Ok(version) => (Some(version.to_string()), None),
             Err(e) => (None, Some(e.to_string())),
@@ -34,6 +35,7 @@ fn listing(config: &Config) -> Result<AgentLsOutput, ProcedureError> {
             problem,
             settings: hooks.path().display().to_string(),
             hooks: hooks.installed().word().to_string(),
+            mcp: mcp.installed().word().to_string(),
         });
     }
     let agents = config

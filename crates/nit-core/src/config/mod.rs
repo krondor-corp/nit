@@ -33,6 +33,7 @@
 mod agent;
 mod harness;
 mod hooks;
+mod mcp;
 mod pickup;
 mod system_prompt;
 mod template;
@@ -51,6 +52,7 @@ use crate::sh;
 pub use agent::Agent;
 pub use harness::{Harness, HarnessError, Provider, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
+pub use mcp::{Mcp, McpError};
 pub use pickup::{
     Candidate, Conditions, Person, Pickup, Priority, RepoRules, Rule, DEFAULT_MAX_WORKERS,
 };

@@ -1,5 +1,5 @@
 //! `nit config agent …` — the harnesses and agents on the daemon's
-//! machine, and nit's hooks in each harness's settings.
+//! machine, and nit's hooks and MCP server in each harness's config.
 
 pub mod ls;
 pub mod remove;
@@ -15,7 +15,7 @@ use crate::cli::commands::ServerError;
 use crate::cli::op::{LogSink, Op, Output, Render};
 use crate::context::{AppCtx, Ctx};
 
-/// The harnesses and agents, and nit's hooks in each harness
+/// The harnesses and agents, and nit's hooks and MCP server in each harness
 #[derive(Args, Debug, Clone)]
 pub struct Agent {
     #[command(subcommand)]
@@ -26,11 +26,11 @@ crate::command_enum! {
     /// List the harnesses and agents a worker can run
     #[command(visible_alias = "list")]
     (Ls, ls::Ls),
-    /// Report whether nit's hooks are in each harness's settings
+    /// Report whether nit's hooks and MCP server are in each harness's config
     (Status, status::Status),
-    /// Install nit's hooks into each harness's settings
+    /// Install nit's hooks and MCP server into each harness's config
     (Setup, setup::Setup),
-    /// Remove nit's hooks from each harness's settings
+    /// Remove nit's hooks and MCP server from each harness's config
     (Remove, remove::Remove),
 }
 
@@ -60,7 +60,12 @@ impl Render for AgentHooksOutput {
             if i > 0 {
                 writeln!(f)?;
             }
-            write!(f, "{names:<width$}  hooks {:<8}  {}", file.hooks, file.path)?;
+            writeln!(f, "{names:<width$}  hooks {:<8}  {}", file.hooks, file.path)?;
+            write!(
+                f,
+                "{:<width$}  mcp   {:<8}  {}",
+                "", file.mcp, file.mcp_path
+            )?;
         }
         if self.dry_run && self.files.iter().any(|file| file.changed) {
             write!(f, "\n(dry run: nothing was changed)")?;
@@ -69,8 +74,8 @@ impl Render for AgentHooksOutput {
     }
 }
 
-/// Ask the daemon to look at, install or remove nit's hooks: what the
-/// three hook commands are.
+/// Ask the daemon to look at, install or remove nit's hooks and MCP
+/// server: what the three commands are.
 fn hooks(
     ctx: &Ctx,
     action: HooksAction,

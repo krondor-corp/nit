@@ -93,8 +93,14 @@ scheduler enqueues the periodic ones. Plain jobs, not step-based
 execution (as Inngest does): that is for later, if a job grows steps
 worth resuming one by one.
 
+nit's MCP server (2026-11-24): `nit mcp serve` bridges an agent's stdio
+to the daemon's `/mcp`; every worker gets it on its command line, and
+`nit config agent setup` installs it in each harness for the account's
+own sessions, beside the hooks. Checked with Claude Code itself
+(`claude mcp list`: connected).
+
 Not built yet: the service install; moving an issue past started;
-nit's MCP server installed by `nit config agent setup`; the GitHub loop.
+the feedback loop (below).
 
 ## Next: Linear, then the GitHub loop
 

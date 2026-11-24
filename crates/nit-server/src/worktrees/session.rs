@@ -74,13 +74,14 @@ impl SessionFiles {
     }
 
     /// The `sh` line the session runs: its environment, then the agent
-    /// (`agent` is the line that starts it) with the system prompt, and
-    /// `prompt` as its last argument.
+    /// (`agent` is the line that starts it) with the system prompt and
+    /// nit's MCP server, and `prompt` as its last argument.
     pub(super) fn line(&self, agent: &str, provider: Provider, prompt: Option<&str>) -> String {
         let mut line = format!(
-            ". {} && {agent} {}",
+            ". {} && {agent} {} {}",
             sh::quote(&self.env.to_string_lossy()),
             provider.system_prompt_words(&self.system_prompt),
+            provider.mcp_words(),
         );
         if let Some(prompt) = prompt {
             line.push(' ');
@@ -112,10 +113,14 @@ mod tests {
         );
         assert_eq!(
             line,
-            ". '/data/workers/w.env' && 'claude' '--model' 'x' \
-             --append-system-prompt \"$(cat '/data/workers/w.prompt.md')\" 'fix Ada'\\''s bug'"
+            format!(
+                ". '/data/workers/w.env' && 'claude' '--model' 'x' \
+                 --append-system-prompt \"$(cat '/data/workers/w.prompt.md')\" {} \
+                 'fix Ada'\\''s bug'",
+                Provider::ClaudeCode.mcp_words()
+            )
         );
         let bare = files.line("'claude'", Provider::ClaudeCode, None);
-        assert!(bare.ends_with(".prompt.md')\""), "{bare}");
+        assert!(bare.ends_with(&Provider::ClaudeCode.mcp_words()), "{bare}");
     }
 }

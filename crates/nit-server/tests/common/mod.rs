@@ -132,13 +132,18 @@ impl Server {
     }
 
     /// A stand-in for a harness's program, under the test's directory,
-    /// that says it is `version`. Its path. Run as an agent, it writes
+    /// that says it is `version`, and installs and removes an MCP server
+    /// as Claude Code does (one, in `$CLAUDE_CONFIG_DIR/.claude.json`). Its path. Run as an agent, it writes
     /// what it was told to `started` and what it is typed to `typed`.
     pub fn harness(&self, name: &str, version: &str) -> String {
         let path = self.dir.path().canonicalize().unwrap().join(name);
         let script = format!(
             "#!/bin/sh\n\
              if [ \"$1\" = --version ]; then echo \"{version} (Stand-in Code)\"; exit 0; fi\n\
+             if [ \"$1\" = mcp ]; then case \"$2\" in\n\
+               add-json) printf '{{\"mcpServers\":{{\"%s\":%s}}}}' \"$5\" \"$6\" > \"$CLAUDE_CONFIG_DIR/.claude.json\";;\n\
+               remove) rm -f \"$CLAUDE_CONFIG_DIR/.claude.json\";;\n\
+             esac; exit 0; fi\n\
              for prompt; do :; done\n\
              echo \"$NIT_WORKER $prompt\" > started\n\
              read line; echo \"$line\" > typed; sleep 30\n"

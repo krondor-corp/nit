@@ -1,0 +1,142 @@
+//! [`Mcp`] — nit's MCP server installed in a harness's own config, so
+//! every session of that harness gets nit's tools, the account's own
+//! included. Workers get it on their command line whether or not it is
+//! installed (`Provider::mcp_words`).
+//!
+//! The harness installs it itself (`claude mcp add-json`): its config
+//! file is the harness's state, rewritten while sessions run, so nit
+//! reads it and never writes it.
+
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::Value;
+
+use super::harness::{Harness, MCP_SERVER};
+use super::hooks::Installed;
+
+#[derive(Debug, thiserror::Error)]
+pub enum McpError {
+    #[error("could not work out where the harness lists its MCP servers: set HOME")]
+    NoFile,
+    #[error("{path}: {msg}")]
+    Unreadable { path: PathBuf, msg: String },
+    #[error("could not run `{bin}`: {error}")]
+    Run { bin: String, error: io::Error },
+    #[error("`{bin} {args}` failed: {said}")]
+    Refused {
+        bin: String,
+        args: String,
+        said: String,
+    },
+}
+
+/// nit's MCP server in one harness's config, as it is now.
+#[derive(Debug, Clone)]
+pub struct Mcp {
+    harness: Harness,
+    path: PathBuf,
+    /// What is installed under nit's name, if anything.
+    installed: Option<Value>,
+}
+
+impl Mcp {
+    pub fn load(harness: &Harness) -> Result<Self, McpError> {
+        let provider = harness.provider();
+        let path = provider
+            .mcp_file(harness.config_dir())
+            .ok_or(McpError::NoFile)?;
+        let installed = Self::read(&path)?;
+        Ok(Self {
+            harness: harness.clone(),
+            path,
+            installed,
+        })
+    }
+
+    /// The file the harness lists its MCP servers in.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn installed(&self) -> Installed {
+        match &self.installed {
+            None => Installed::Missing,
+            Some(server) if *server == self.harness.provider().mcp_server() => Installed::Current,
+            Some(_) => Installed::Outdated,
+        }
+    }
+
+    /// Install it, replacing one an older nit installed. Whether
+    /// anything changed.
+    pub fn install(&mut self) -> Result<bool, McpError> {
+        if self.installed() == Installed::Current {
+            return Ok(false);
+        }
+        let provider = self.harness.provider();
+        if self.installed.is_some() {
+            self.run(provider.mcp_remove_args(MCP_SERVER))?;
+        }
+        self.run(provider.mcp_add_args(MCP_SERVER, &provider.mcp_server()))?;
+        self.installed = Self::read(&self.path)?;
+        Ok(true)
+    }
+
+    /// Uninstall it. Whether anything changed.
+    pub fn remove(&mut self) -> Result<bool, McpError> {
+        if self.installed.is_none() {
+            return Ok(false);
+        }
+        self.run(self.harness.provider().mcp_remove_args(MCP_SERVER))?;
+        self.installed = Self::read(&self.path)?;
+        Ok(true)
+    }
+
+    /// What is installed under nit's name in the file at `path`. A file
+    /// that isn't there lists nothing.
+    fn read(path: &Path) -> Result<Option<Value>, McpError> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(McpError::Unreadable {
+                    path: path.to_path_buf(),
+                    msg: e.to_string(),
+                })
+            }
+        };
+        let state: Value = serde_json::from_str(&text).map_err(|e| McpError::Unreadable {
+            path: path.to_path_buf(),
+            msg: e.to_string(),
+        })?;
+        Ok(state
+            .get("mcpServers")
+            .and_then(|servers| servers.get(MCP_SERVER))
+            .cloned())
+    }
+
+    /// Run the harness with `args`, pointed at its config directory.
+    fn run(&self, args: Vec<String>) -> Result<(), McpError> {
+        let bin = self.harness.bin().to_string();
+        let mut command = Command::new(&bin);
+        command.args(&args);
+        if let Some(dir) = self.harness.config_dir() {
+            command.env(self.harness.provider().config_env(), dir);
+        }
+        let output = command.output().map_err(|error| McpError::Run {
+            bin: bin.clone(),
+            error,
+        })?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(McpError::Refused {
+            bin,
+            args: args.join(" "),
+            said,
+        })
+    }
+}

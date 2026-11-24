@@ -62,6 +62,36 @@ fn json_is_what_a_result_prints_as_when_asked() {
 }
 
 #[test]
+fn the_mcp_bridge_answers_each_message_on_its_own_line_and_notifications_not_at_all() {
+    let sandbox = Sandbox::new();
+    let messages = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
+        "not json",
+    ];
+    let out = sandbox
+        .nit()
+        .args(["mcp", "serve"])
+        // The bridge starts the daemon, as one in a session would.
+        .env_remove("NIT_NO_AUTOSTART")
+        .write_stdin(messages.join("\n") + "\n")
+        .assert()
+        .success();
+    sandbox.nit().args(["daemon", "stop"]).assert().success();
+
+    let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let answers: Vec<serde_json::Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(answers.len(), 3, "{text}");
+    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "nit");
+    assert!(answers[1]["result"]["tools"].as_array().unwrap().len() > 1);
+    assert_eq!(answers[2]["error"]["code"], -32700);
+}
+
+#[test]
 fn a_context_built_in_process_points_at_the_sandbox() {
     let sandbox = Sandbox::new();
     let app = AppCtx::load(sandbox.paths(), Flags::default());

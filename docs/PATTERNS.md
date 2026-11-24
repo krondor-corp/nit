@@ -154,6 +154,11 @@ that sets it is under `nit config`.
 - **`Hooks`** are nit's hooks in a harness's own settings: loaded,
   installed or removed, saved. What a hook does lives in the binary
   (`nit hook`), so upgrading nit upgrades the hooks.
+- **`Mcp`** is nit's MCP server in a harness's config, installed for
+  the account's own sessions by the harness itself (`claude mcp
+  add-json`): nit reads that file and never writes it. Workers get the
+  server on their command line (`Provider::mcp_words`) either way. Both
+  run `nit mcp serve`, the stdio bridge to the daemon's `/mcp`.
 - **The files are the daemon's.** `config_get`/`config_set`,
   `prompt_*` and `agent_hooks` read and write them; a command asks.
 

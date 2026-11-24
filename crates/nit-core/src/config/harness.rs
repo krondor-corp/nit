@@ -5,12 +5,21 @@
 //! and where its config is. A [`Harness`] is one install of a provider
 //! on this machine: the program, and a pointer to its config.
 
+use std::env;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::sh;
+
+/// What sessions run to reach the daemon: the hooks, and the MCP bridge.
+pub const NIT: &str = "nit";
+/// The name nit's MCP server is installed under.
+pub const MCP_SERVER: &str = "nit";
 
 /// A command line nit knows. Claude Code is the one so far.
 ///
@@ -65,6 +74,68 @@ impl Provider {
         let file = file.to_string_lossy().replace('\'', r"'\''");
         match self {
             Provider::ClaudeCode => format!("--append-system-prompt \"$(cat '{file}')\""),
+        }
+    }
+
+    /// How a session runs nit's MCP server: the `nit mcp serve` bridge
+    /// to the daemon's socket, by name on the PATH as the hooks are, so
+    /// upgrading nit needs nothing reinstalled.
+    pub fn mcp_server(self) -> Value {
+        match self {
+            Provider::ClaudeCode => json!({
+                "type": "stdio",
+                "command": NIT,
+                "args": ["mcp", "serve"],
+            }),
+        }
+    }
+
+    /// The `sh` words that give one session nit's MCP server, whatever
+    /// its harness has installed.
+    pub fn mcp_words(self) -> String {
+        match self {
+            Provider::ClaudeCode => {
+                let config = json!({ "mcpServers": { MCP_SERVER: self.mcp_server() } });
+                format!("--mcp-config {}", sh::quote(&config.to_string()))
+            }
+        }
+    }
+
+    /// The file the harness lists its installed MCP servers in, for a
+    /// config directory (`None`: the account's own).
+    pub fn mcp_file(self, config_dir: Option<&Path>) -> Option<PathBuf> {
+        match self {
+            Provider::ClaudeCode => match config_dir {
+                Some(dir) => Some(dir.join(".claude.json")),
+                None => match env::var_os(self.config_env()).filter(|v| !v.is_empty()) {
+                    Some(dir) => Some(PathBuf::from(dir).join(".claude.json")),
+                    None => env::var_os("HOME")
+                        .filter(|v| !v.is_empty())
+                        .map(|home| PathBuf::from(home).join(".claude.json")),
+                },
+            },
+        }
+    }
+
+    /// The arguments that install `server` for every session, under
+    /// `name`. An installed one of that name must be removed first.
+    pub fn mcp_add_args(self, name: &str, server: &Value) -> Vec<String> {
+        match self {
+            Provider::ClaudeCode => ["mcp", "add-json", "--scope", "user", name]
+                .into_iter()
+                .map(str::to_string)
+                .chain([server.to_string()])
+                .collect(),
+        }
+    }
+
+    /// The arguments that uninstall the MCP server `name`.
+    pub fn mcp_remove_args(self, name: &str) -> Vec<String> {
+        match self {
+            Provider::ClaudeCode => ["mcp", "remove", "--scope", "user", name]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
         }
     }
 

@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use nit_api::Method;
 use reqwest::blocking::{Client as Http, Response};
+use reqwest::StatusCode;
 use serde_json::{json, Value};
 
 /// How long one request may take. Nothing waits long.
@@ -69,6 +70,23 @@ impl Client {
     /// an agent connected there would get.
     pub fn mcp(&self, method: &str, params: Value) -> Result<Value, ClientError> {
         self.jsonrpc("/mcp", method, params)
+    }
+
+    /// Hand one MCP message, as an agent sent it, to the daemon's `/mcp`:
+    /// its answer, or `None` for a notification, which has none.
+    pub fn mcp_message(&self, message: &Value) -> Result<Option<Value>, ClientError> {
+        let response = self
+            .http
+            .post(format!("{BASE}/mcp"))
+            .json(message)
+            .send()
+            .map_err(|error| self.transport(error))?;
+        let response = self.checked(response)?;
+        if response.status() == StatusCode::ACCEPTED {
+            return Ok(None);
+        }
+        let answer = response.json().map_err(|error| self.transport(error))?;
+        Ok(Some(answer))
     }
 
     fn jsonrpc(&self, path: &str, method: &str, params: Value) -> Result<Value, ClientError> {

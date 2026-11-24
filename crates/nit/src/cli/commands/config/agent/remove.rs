@@ -1,4 +1,4 @@
-//! `nit config agent remove` — take nit's hooks out of each harness's settings.
+//! `nit config agent remove` — take nit's hooks and MCP server out of each harness's config.
 
 use clap::Args;
 use nit_api::agents::{AgentHooksOutput, HooksAction};

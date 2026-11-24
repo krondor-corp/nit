@@ -28,6 +28,7 @@ async fn the_harnesses_and_agents_on_the_machine_are_listed_with_what_is_wrong()
     assert_eq!(standin["provider"], "claude-code");
     assert_eq!(standin["version"], "9.9.9");
     assert_eq!(standin["hooks"], "missing");
+    assert_eq!(standin["mcp"], "missing");
     assert!(standin.get("problem").is_none(), "{standin}");
     assert_eq!(listed["agents"][0]["name"], "agent");
     assert_eq!(listed["agents"][0]["default"], true);
@@ -101,9 +102,10 @@ async fn with_no_file_the_config_is_a_starting_point_that_reads() {
 }
 
 #[tokio::test]
-async fn hooks_are_put_in_a_harness_s_settings_and_taken_out_again() {
+async fn hooks_and_the_mcp_server_are_put_in_a_harness_s_config_and_taken_out_again() {
     let server = Server::new().await;
     let settings = Path::new(&server.claude_dir()).join("settings.json");
+    let servers = Path::new(&server.claude_dir()).join(".claude.json");
     fs::create_dir_all(settings.parent().unwrap()).unwrap();
     fs::write(&settings, r#"{ "model": "opus" }"#).unwrap();
 
@@ -112,7 +114,9 @@ async fn hooks_are_put_in_a_harness_s_settings_and_taken_out_again() {
         .await["result"]
         .clone();
     assert_eq!(dry["files"][0]["hooks"], "missing");
+    assert_eq!(dry["files"][0]["mcp"], "missing");
     assert_eq!(dry["files"][0]["changed"], true);
+    assert!(!servers.exists());
     assert_eq!(
         fs::read_to_string(&settings).unwrap(),
         r#"{ "model": "opus" }"#
@@ -127,11 +131,19 @@ async fn hooks_are_put_in_a_harness_s_settings_and_taken_out_again() {
     let written: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(written["model"], "opus");
     assert!(written["hooks"]["Stop"].is_array());
+    // The harness installed nit's server itself, as `nit mcp serve`.
+    assert_eq!(set["files"][0]["mcp"], "current");
+    let listed: Value = serde_json::from_str(&fs::read_to_string(&servers).unwrap()).unwrap();
+    assert_eq!(
+        listed["mcpServers"]["nit"],
+        json!({ "type": "stdio", "command": "nit", "args": ["mcp", "serve"] })
+    );
 
     let status = server
         .call("agent_hooks", json!({ "action": "status" }))
         .await;
     assert_eq!(status["result"]["files"][0]["hooks"], "current");
+    assert_eq!(status["result"]["files"][0]["mcp"], "current");
     assert_eq!(status["result"]["files"][0]["changed"], false);
 
     server
@@ -139,4 +151,5 @@ async fn hooks_are_put_in_a_harness_s_settings_and_taken_out_again() {
         .await;
     let written: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(written, json!({ "model": "opus" }));
+    assert!(!servers.exists());
 }

@@ -7,13 +7,13 @@ use crate::Method;
 
 pub const NAME: &str = "agent_hooks";
 
-/// What to do about nit's hooks in each harness's settings.
+/// What to do about nit's hooks and MCP server in each harness's config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HooksAction {
     /// Change nothing; say how they are.
     Status,
-    /// Put them in, replacing any an older nit wrote.
+    /// Put them in, replacing what an older nit put there.
     Setup,
     /// Take them out, and nothing else.
     Remove,
@@ -32,14 +32,19 @@ impl Method for AgentHooks {
     type Output = AgentHooksOutput;
 }
 
-/// One settings file, and the harnesses that keep their settings in it.
+/// One harness config directory, and the harnesses that share it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HooksFile {
     pub harnesses: Vec<String>,
+    /// The settings file the hooks are in.
     pub path: String,
     /// `current`, `outdated` or `missing`: how the hooks are now.
     pub hooks: String,
-    /// Whether the file was (or, under `dry_run`, would be) changed.
+    /// The file the harness lists its MCP servers in.
+    pub mcp_path: String,
+    /// `current`, `outdated` or `missing`: nit's MCP server there now.
+    pub mcp: String,
+    /// Whether anything was (or, under `dry_run`, would be) changed.
     pub changed: bool,
 }
 

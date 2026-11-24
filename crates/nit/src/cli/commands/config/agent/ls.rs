@@ -22,8 +22,8 @@ impl Render for AgentLsOutput {
             let version = harness.version.as_deref().unwrap_or("?");
             writeln!(
                 f,
-                "  {:<name$}  {} {version}  hooks {:<8}  {}",
-                harness.name, harness.provider, harness.hooks, harness.settings
+                "  {:<name$}  {} {version}  hooks {:<8}  mcp {:<8}  {}",
+                harness.name, harness.provider, harness.hooks, harness.mcp, harness.settings
             )?;
             if let Some(problem) = &harness.problem {
                 writeln!(f, "  {:<name$}  ✗ {problem}", "")?;
