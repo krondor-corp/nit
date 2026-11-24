@@ -8,19 +8,43 @@ pub mod show;
 
 use std::fmt;
 
+use clap::Args;
 use nit_api::prompt::PromptInfo;
 
-use crate::cli::op::{command_enum, Render};
+use crate::cli::op::{LogSink, Op, Render};
+use crate::context::AppCtx;
 
-command_enum! {
-    #[derive(clap::Subcommand)]
-    pub enum PromptCommand {
-        /// Print the system prompt every worker's agent is given
-        Show(show::Show),
-        /// Edit it in $EDITOR
-        Edit(edit::Edit),
-        /// Go back to the one nit ships
-        Reset(reset::Reset),
+/// What every worker's agent is told first: show, edit, reset
+#[derive(Args, Debug, Clone)]
+pub struct Prompt {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+crate::command_enum! {
+    /// Print the system prompt every worker's agent is given
+    (Show, show::Show),
+    /// Edit it in $EDITOR
+    (Edit, edit::Edit),
+    /// Go back to the one nit ships
+    (Reset, reset::Reset),
+}
+
+impl Op for Prompt {
+    type Context = AppCtx;
+    type Error = OpError;
+    type Output = OpOutput;
+
+    fn build_context(&self, app: AppCtx) -> Result<AppCtx, OpError> {
+        Ok(app)
+    }
+
+    fn run(&self, app: AppCtx) -> Result<OpOutput, OpError> {
+        self.command.run(app)
+    }
+
+    fn log_sink(&self) -> LogSink {
+        self.command.log_sink()
     }
 }
 

@@ -6,11 +6,11 @@ use clap::Args;
 use nit_api::agents::{ConfigGet, ConfigGetOutput};
 
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
 use crate::cli::ui;
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Show {}
 
 impl Render for ConfigGetOutput {
@@ -21,11 +21,16 @@ impl Render for ConfigGetOutput {
 }
 
 impl Op for Show {
-    type Output = Output<ConfigGetOutput>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<ConfigGetOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        let config = ctx.client()?.call(&ConfigGet {})?;
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        let config = ctx.client.call(&ConfigGet {})?;
         ui::progress(&config.path);
         Ok(Output(config))
     }

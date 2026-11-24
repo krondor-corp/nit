@@ -7,10 +7,10 @@ use clap::Args;
 use nit_api::agents::{AgentLs, AgentLsOutput};
 
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Ls {}
 
 impl Render for AgentLsOutput {
@@ -46,10 +46,15 @@ impl Render for AgentLsOutput {
 }
 
 impl Op for Ls {
-    type Output = Output<AgentLsOutput>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<AgentLsOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(ctx.client()?.call(&AgentLs {})?))
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        Ok(Output(ctx.client.call(&AgentLs {})?))
     }
 }

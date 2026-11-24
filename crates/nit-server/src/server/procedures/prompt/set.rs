@@ -25,7 +25,7 @@ impl Procedure for PromptSet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<PromptInfo, ProcedureError> {
-        let path = &ctx.state.place.system_prompt_file;
+        let path = &ctx.state.paths.prompt_file();
         if let Some(read) = &self.expect_revision {
             let now = SystemPrompt::load(path)?;
             if !Revision::of(now.text()).is(read) {

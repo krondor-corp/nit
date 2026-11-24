@@ -80,24 +80,24 @@ async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
     assert!(message.contains("changed since it was read"), "{message}");
 
     // A mistake is refused and the file is as it was.
-    let before = fs::read_to_string(&server.state.place.config_file).unwrap();
+    let before = fs::read_to_string(server.state.paths.config_file()).unwrap();
     let broken = server
         .call("config_set", json!({ "toml": "[agents.x]\nharnes = 1\n" }))
         .await;
     let message = broken["error"]["message"].as_str().unwrap();
     assert!(message.contains("unknown field"), "{message}");
-    let after = fs::read_to_string(&server.state.place.config_file).unwrap();
+    let after = fs::read_to_string(server.state.paths.config_file()).unwrap();
     assert_eq!(before, after);
 }
 
 #[tokio::test]
 async fn with_no_file_the_config_is_a_starting_point_that_reads() {
     let server = Server::new().await;
-    fs::remove_file(&server.state.place.config_file).unwrap();
+    fs::remove_file(server.state.paths.config_file()).unwrap();
     let read = server.call("config_get", json!({})).await["result"].clone();
     let text = read["toml"].as_str().unwrap();
     assert!(text.contains("# nit's config for this account"), "{text}");
-    assert!(!server.state.place.config_file.exists());
+    assert!(!server.state.paths.config_file().exists());
 }
 
 #[tokio::test]

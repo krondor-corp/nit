@@ -1,4 +1,4 @@
-//! `config_set` — replace `agents.toml`, if the new one reads.
+//! `config_set` — replace `config.toml`, if the new one reads.
 
 use std::fs;
 
@@ -27,7 +27,7 @@ impl Procedure for ConfigSet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentLsOutput, ProcedureError> {
-        let path = ctx.state.place.config_file.clone();
+        let path = ctx.state.paths.config_file();
         ProcedureError::blocking(move || {
             if let Some(expected) = &self.expect_revision {
                 let on_disk = fs::read_to_string(&path).unwrap_or_default();

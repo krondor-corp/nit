@@ -18,9 +18,6 @@ use super::worktree::Worktree;
 use crate::state::AppState;
 use nit_core::config::{Facts, SystemPrompt};
 
-/// Where workers' files are kept, under the data directory.
-const DIR: &str = "workers";
-
 pub(super) struct SessionFiles {
     /// Sourced by the session: the daemon's socket and the worker's id.
     env: PathBuf,
@@ -31,7 +28,7 @@ pub(super) struct SessionFiles {
 impl SessionFiles {
     /// The files of `worktree`'s session, whether or not they exist.
     pub(super) fn of(worktree: &Worktree, state: &AppState) -> Self {
-        let dir = state.place.data_dir.join(DIR);
+        let dir = state.paths.workers_dir();
         let id = worktree.id();
         Self {
             env: dir.join(format!("{id}.env")),
@@ -46,7 +43,7 @@ impl SessionFiles {
         cwd: &Path,
         state: &AppState,
     ) -> Result<(), String> {
-        let prompt = SystemPrompt::load(&state.place.system_prompt_file)
+        let prompt = SystemPrompt::load(&state.paths.prompt_file())
             .map_err(|e| e.to_string())?
             .render(&Facts {
                 repo: worktree.repo(),
@@ -56,7 +53,7 @@ impl SessionFiles {
             });
         let env = format!(
             "export {SOCKET_ENV}={}\nexport {WORKER_ENV}={}\n",
-            sh::quote(&state.place.socket.to_string_lossy()),
+            sh::quote(&state.paths.socket().to_string_lossy()),
             sh::quote(&worktree.id().to_string()),
         );
         Self::put(&self.system_prompt, &prompt)

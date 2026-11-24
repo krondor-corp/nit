@@ -1,4 +1,4 @@
-//! `config_get` — the text of `agents.toml`, to be edited.
+//! `config_get` — the text of `config.toml`, to be edited.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -27,7 +27,7 @@ impl Procedure for ConfigGet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<ConfigGetOutput, ProcedureError> {
-        let path = ctx.state.place.config_file.clone();
+        let path = ctx.state.paths.config_file();
         ProcedureError::blocking(move || {
             let on_disk = match fs::read_to_string(&path) {
                 Ok(text) => Some(text),

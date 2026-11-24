@@ -1,16 +1,18 @@
-//! `nit version` — print the CLI's version.
+//! `nit version` — print this nit's version.
 
 use std::convert::Infallible;
 use std::fmt;
 
 use clap::Args;
 
-use crate::cli::ctx::Ctx;
 use crate::cli::op::Op;
+use crate::context::AppCtx;
 
-#[derive(Args)]
+/// Print the version
+#[derive(Args, Debug, Clone)]
 pub struct Version {}
 
+#[derive(Debug)]
 pub struct VersionOutput;
 
 impl fmt::Display for VersionOutput {
@@ -20,10 +22,15 @@ impl fmt::Display for VersionOutput {
 }
 
 impl Op for Version {
-    type Output = VersionOutput;
+    type Context = ();
     type Error = Infallible;
+    type Output = VersionOutput;
 
-    fn run(&self, _ctx: &Ctx) -> Result<VersionOutput, Infallible> {
+    fn build_context(&self, _app: AppCtx) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn run(&self, _: ()) -> Result<VersionOutput, Infallible> {
         Ok(VersionOutput)
     }
 }

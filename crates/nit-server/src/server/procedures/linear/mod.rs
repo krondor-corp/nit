@@ -59,7 +59,7 @@ impl Found {
             return Err(ConnectionError::None.into());
         }
         for candidate in &candidates {
-            let linear = candidate.open(&ctx.state.place.linear_url);
+            let linear = candidate.open(&ctx.state.environment.linear_url);
             if let Some(issue) = linear.issue(id).await? {
                 let documents = linear.documents(&issue.documents).await?;
                 return Ok((issue, documents));

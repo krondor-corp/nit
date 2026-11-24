@@ -8,10 +8,10 @@ use clap::Args;
 use nit_api::linear::{ConnectionInfo, LinearConnect};
 
 use crate::cli::client::ClientError;
-use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, ContextError, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Connect {
     /// What to call the connection: a workspace's name, say
     pub name: String,
@@ -20,7 +20,7 @@ pub struct Connect {
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
+    Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("could not read the key: {0}")]
@@ -57,11 +57,16 @@ fn read_key(name: &str) -> Result<String, ConnectError> {
 }
 
 impl Op for Connect {
-    type Output = Output<ConnectionInfo>;
+    type Context = Ctx;
     type Error = ConnectError;
+    type Output = Output<ConnectionInfo>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ConnectError> {
-        let client = ctx.client()?;
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ConnectError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ConnectError> {
+        let client = ctx.client;
         let api_key = read_key(&self.name)?;
         Ok(Output(client.call(&LinearConnect {
             name: self.name.clone(),

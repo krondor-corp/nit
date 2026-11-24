@@ -8,18 +8,18 @@ use clap::Args;
 use nit_api::prompt::{PromptGet, PromptInfo, PromptSet};
 
 use crate::cli::client::ClientError;
-use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::editor::{Draft, DraftError};
 use crate::cli::op::{Op, Output};
 use crate::cli::ui;
+use crate::context::{AppCtx, ContextError, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Edit {}
 
 #[derive(Debug, thiserror::Error)]
 pub enum EditError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
+    Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error(transparent)]
@@ -29,11 +29,16 @@ pub enum EditError {
 }
 
 impl Op for Edit {
-    type Output = Output<PromptInfo>;
+    type Context = Ctx;
     type Error = EditError;
+    type Output = Output<PromptInfo>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, EditError> {
-        let client = ctx.client()?;
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, EditError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, EditError> {
+        let client = ctx.client;
         let before = client.call(&PromptGet {})?;
         let draft = Draft::edit("prompt.md", &before.text)?;
         if draft.text() == before.text {

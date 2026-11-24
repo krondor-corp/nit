@@ -6,10 +6,10 @@ use clap::Args;
 use nit_api::repos::{RepoRm, RepoRmOutput};
 
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Rm {
     /// The repo's name
     pub name: String,
@@ -22,11 +22,16 @@ impl Render for RepoRmOutput {
 }
 
 impl Op for Rm {
-    type Output = Output<RepoRmOutput>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<RepoRmOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(ctx.client()?.call(&RepoRm {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        Ok(Output(ctx.client.call(&RepoRm {
             name: self.name.clone(),
         })?))
     }

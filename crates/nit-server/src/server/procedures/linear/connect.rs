@@ -27,7 +27,7 @@ impl Procedure for LinearConnect {
         let name = ConnectionName::parse(&self.name)?;
         let key = self.api_key.trim();
         // Nothing is kept until Linear has accepted the key.
-        let account = Linear::new(&ctx.state.place.linear_url, key)
+        let account = Linear::new(&ctx.state.environment.linear_url, key)
             .viewer()
             .await?;
         let connection = Connection::save(&name, key, &ctx.state.db).await?;

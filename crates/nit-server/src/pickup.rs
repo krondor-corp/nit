@@ -77,7 +77,7 @@ impl Surveyed {
         let linear = Connection::pick(rules.linear.as_ref(), db)
             .await
             .map_err(|e| said(&e))?
-            .open(&state.place.linear_url);
+            .open(&state.environment.linear_url);
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
             projects: rules.project.iter().cloned().collect(),
@@ -257,7 +257,7 @@ impl Survey {
         Connection::pick(linear.as_ref(), &state.db)
             .await
             .map_err(|e| e.to_string())?
-            .open(&state.place.linear_url)
+            .open(&state.environment.linear_url)
             .start(issue)
             .await
             .map(|_| ())
@@ -303,7 +303,7 @@ impl Service for PickupService {
     const NAME: &'static str = "pickup";
 
     async fn run(state: AppState, mut shutdown_rx: watch::Receiver<()>) {
-        let every = Duration::from_secs(state.place.pickup_interval_secs.max(1));
+        let every = Duration::from_secs(state.environment.pickup_interval_secs.max(1));
         loop {
             tokio::select! {
                 _ = shutdown_rx.changed() => return,

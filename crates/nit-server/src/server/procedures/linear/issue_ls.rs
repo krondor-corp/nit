@@ -39,7 +39,7 @@ impl Procedure for IssueLs {
             ..IssueFilter::team(TeamKey::parse(&self.team)?)
         };
         let issues = connection
-            .open(&ctx.state.place.linear_url)
+            .open(&ctx.state.environment.linear_url)
             .issues(&wanted)
             .await?;
         Ok(IssueLsOutput {

@@ -57,7 +57,7 @@ impl SocketServer {
         listener: UnixListener,
         mut shutdown_rx: watch::Receiver<()>,
     ) {
-        let path = state.place.socket.clone();
+        let path = state.paths.socket().to_path_buf();
         tracing::info!("listening on {}", path.display());
         let served = axum::serve(listener, http::router(state))
             .with_graceful_shutdown(async move {

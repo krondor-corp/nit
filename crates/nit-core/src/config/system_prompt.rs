@@ -13,8 +13,6 @@ use std::path::{Path, PathBuf};
 
 use crate::names::{Branch, IssueId, RepoName};
 
-pub const PROMPT_FILE: &str = "prompt.md";
-
 /// What a worker's agent is told when the account has said nothing else.
 const SHIPPED: &str = "\
 You are a worker started by nit, which runs coding agents in git worktrees.

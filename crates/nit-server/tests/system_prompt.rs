@@ -13,9 +13,8 @@ use common::Server;
 fn given(server: &Server, id: &str) -> String {
     let file = server
         .state
-        .place
-        .data_dir
-        .join("workers")
+        .paths
+        .workers_dir()
         .join(format!("{id}.prompt.md"));
     fs::read_to_string(file).unwrap()
 }
@@ -48,7 +47,7 @@ async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
     // It goes with the worktree.
     let rm = json!({ "repo": "app", "branch": "fix/a" });
     server.ok("worktree_rm", rm).await;
-    let left = server.state.place.data_dir.join("workers");
+    let left = server.state.paths.workers_dir();
     assert_eq!(fs::read_dir(left).unwrap().count(), 0);
 }
 
@@ -105,5 +104,5 @@ async fn a_prompt_nit_cannot_fill_in_is_refused() {
         .await;
     let message = unknown["error"]["message"].as_str().unwrap();
     assert!(message.contains("`{planet}`"), "{message}");
-    assert!(!server.state.place.system_prompt_file.exists());
+    assert!(!server.state.paths.prompt_file().exists());
 }

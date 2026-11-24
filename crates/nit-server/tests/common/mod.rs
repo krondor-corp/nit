@@ -15,17 +15,18 @@ use axum::http::header::{
 };
 use axum::http::{Request, Response, StatusCode};
 use axum::Router;
-use chrono::Utc;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
+use nit_core::paths::AppPaths;
 use nit_server::database::Database;
+use nit_server::environment::Environment;
 use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
-use nit_server::state::{AppState, Place};
+use nit_server::state::AppState;
 
 /// Where nothing is listening: a test that reaches Linear by mistake
 /// fails at once.
@@ -76,17 +77,17 @@ impl Server {
     async fn build(mux: Arc<dyn Multiplexer>, memory: Arc<Memory>, linear_url: &str) -> Self {
         let db = Database::in_memory().await.unwrap();
         let dir = TempDir::new().unwrap();
-        let data = dir.path().canonicalize().unwrap().join("data");
-        let place = Place {
-            socket: data.join("nit.sock"),
-            data_dir: data,
-            config_file: dir.path().join("agents.toml"),
-            system_prompt_file: dir.path().join("prompt.md"),
-            started_at: Utc::now(),
+        // The real path: macOS's temporary directory is behind a link.
+        let root = dir.path().canonicalize().unwrap();
+        let paths = AppPaths::under(&root.join("config"), &root.join("data"));
+        paths.ensure().unwrap();
+        let environment = Environment {
+            mux: "memory".to_string(),
+            mux_server: None,
             linear_url: linear_url.to_string(),
             pickup_interval_secs: 3600,
         };
-        let state = AppState::new(db, place, mux);
+        let state = AppState::new(db, paths, environment, mux);
         let server = Self {
             router: http::router(state.clone()),
             state,
@@ -127,9 +128,9 @@ impl Server {
         path.to_string_lossy().to_string()
     }
 
-    /// Replace the machine's `agents.toml`.
+    /// Replace the account's `config.toml`.
     pub fn agents(&self, text: &str) {
-        fs::write(&self.state.place.config_file, text).unwrap();
+        fs::write(self.state.paths.config_file(), text).unwrap();
     }
 
     /// A git repository with one commit, under the test's directory. Its

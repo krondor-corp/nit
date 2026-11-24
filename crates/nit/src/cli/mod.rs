@@ -1,32 +1,25 @@
 //! The `nit` command line.
 //!
-//! Every command is a call to this account's daemon through a typed
-//! client ([`client`]), except `nit serve`, which is the daemon.
-//!
-//! Every subcommand is a struct implementing [`op::Op`]. Results go to
-//! stdout (as JSON under `--json`); progress and errors go to stderr.
+//! Every subcommand is a struct implementing [`op::Op`]; what each runs
+//! against is in [`crate::context`]. Results go to stdout (as JSON under
+//! `--json`); progress and errors go to stderr.
+
+#[macro_use]
+pub mod op;
 
 pub mod client;
 pub mod commands;
-pub mod ctx;
-pub mod daemon;
 pub mod editor;
-pub mod op;
 pub mod ui;
 
 use clap::Parser;
 
-use commands::{
-    config as config_cmd, daemon as daemon_cmd, hook, info, issue, mcp, repo, serve, spawn,
-    version, worker, worktree,
-};
-use op::command_enum;
-
-#[derive(Parser)]
+#[derive(Parser, Debug)]
 #[command(
     name = "nit",
-    about = "Local worktrees, and a client for a nit server",
-    disable_help_subcommand = true
+    about = "Worktrees and the agents working in them, for one account",
+    disable_help_subcommand = true,
+    after_help = "Use `nit <command> --help` for more about a command."
 )]
 pub struct Cli {
     /// Print results as JSON
@@ -38,43 +31,57 @@ pub struct Cli {
     pub plain: bool,
 
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
-command_enum! {
-    #[derive(clap::Subcommand)]
-    pub enum Command {
-        /// The worktrees nit tracks: make, list, remove
-        #[command(subcommand, visible_alias = "wt")]
-        Worktree(worktree::WorktreeCommand),
-        /// Run this account's daemon in the foreground
-        Serve(serve::Serve),
-        /// This account's daemon: status, start, stop, restart
-        #[command(subcommand)]
-        Daemon(daemon_cmd::DaemonCommand),
-        /// What the server is and what it can be asked
-        Info(info::Info),
-        /// The repos on the server that work is spawned in
-        #[command(subcommand)]
-        Repo(repo::RepoCommand),
-        /// Everything you set: harnesses, agents, pickup rules, the system prompt, Linear
-        #[command(subcommand)]
-        Config(config_cmd::ConfigCommand),
-        /// Linear issues, and the documents they link to
-        #[command(subcommand)]
-        Issue(issue::IssueCommand),
-        /// Start a worker on the server: a worktree and an agent in it
-        Spawn(spawn::Spawn),
-        /// The workers running on the server
-        #[command(subcommand, visible_alias = "workers")]
-        Worker(worker::WorkerCommand),
-        /// Report what an agent is doing (run by its hooks, not by hand)
-        #[command(hide = true)]
-        Hook(hook::Hook),
-        /// What an agent connected to the daemon over MCP is offered
-        #[command(subcommand)]
-        Mcp(mcp::McpCommand),
-        /// Print the version
-        Version(version::Version),
+// What each command is for is the doc comment on its own struct.
+crate::command_enum! {
+    #[command(visible_alias = "wt")]
+    (Worktree, commands::Worktree),
+    (Spawn, commands::Spawn),
+    #[command(visible_alias = "workers")]
+    (Worker, commands::Worker),
+    (Issue, commands::Issue),
+    (Repo, commands::Repo),
+    (Config, commands::Config),
+    (Daemon, commands::Daemon),
+    (Serve, commands::Serve),
+    (Info, commands::Info),
+    (Mcp, commands::Mcp),
+    #[command(hide = true)]
+    (Hook, commands::Hook),
+    (Version, commands::Version),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::op::{LogSink, Op};
+
+    fn sink(args: &[&str]) -> LogSink {
+        Cli::parse_from(args)
+            .command
+            .expect("a subcommand")
+            .log_sink()
+    }
+
+    #[test]
+    fn only_the_daemon_itself_logs_as_one() {
+        assert_eq!(sink(&["nit", "serve"]), LogSink::Daemon);
+        assert_eq!(sink(&["nit", "serve", "--detached"]), LogSink::Daemon);
+    }
+
+    #[test]
+    fn everything_else_logs_to_stderr() {
+        for args in [
+            &["nit", "daemon", "status"][..],
+            &["nit", "daemon", "start"],
+            &["nit", "wt", "ls"],
+            &["nit", "config", "prompt", "show"],
+            &["nit", "hook", "idle"],
+            &["nit", "version"],
+        ] {
+            assert_eq!(sink(args), LogSink::Stderr, "{args:?}");
+        }
     }
 }

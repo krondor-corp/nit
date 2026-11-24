@@ -10,38 +10,58 @@ pub mod ls;
 pub mod path;
 pub mod rm;
 
-use std::env;
-use std::fmt;
-use std::io;
+use std::{env, fmt, io};
 
 use clap::Args;
 use nit_api::worktrees::{Activity, Phase, WorktreeInfo, WorktreeLsOutput, WorktreeState};
 
 use crate::cli::client::ClientError;
-use crate::cli::ctx::CtxError;
-use crate::cli::op::{command_enum, Render};
+use crate::cli::op::{LogSink, Op, Render};
+use crate::context::{AppCtx, ContextError};
 
-command_enum! {
-    #[derive(clap::Subcommand)]
-    pub enum WorktreeCommand {
-        /// Make a worktree for a branch (new, existing, or on the remote)
-        #[command(visible_alias = "new")]
-        Create(create::Create),
-        /// List the worktrees nit tracks, in every repo
-        #[command(visible_alias = "list")]
-        Ls(ls::Ls),
-        /// Print a worktree's path: cd "$(nit wt path <branch>)"
-        Path(path::Path),
-        /// Remove a worktree, and its agent if it has one (the branch is kept)
-        #[command(visible_alias = "remove")]
-        Rm(rm::Rm),
+/// The worktrees nit tracks: make, list, remove
+#[derive(Args, Debug, Clone)]
+pub struct Worktree {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+crate::command_enum! {
+    /// Make a worktree for a branch (new, existing, or on the remote)
+    #[command(visible_alias = "new")]
+    (Create, create::Create),
+    /// List the worktrees nit tracks, in every repo
+    #[command(visible_alias = "list")]
+    (Ls, ls::Ls),
+    /// Print a worktree's path: cd "$(nit wt path <branch>)"
+    (Path, path::Path),
+    /// Remove a worktree, and its agent if it has one (the branch is kept)
+    #[command(visible_alias = "remove")]
+    (Rm, rm::Rm),
+}
+
+impl Op for Worktree {
+    type Context = AppCtx;
+    type Error = OpError;
+    type Output = OpOutput;
+
+    fn build_context(&self, app: AppCtx) -> Result<AppCtx, OpError> {
+        Ok(app)
+    }
+
+    fn run(&self, app: AppCtx) -> Result<OpOutput, OpError> {
+        self.command.run(app)
+    }
+
+    fn log_sink(&self) -> LogSink {
+        self.command.log_sink()
     }
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorktreeError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
+    Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("could not read the current directory: {0}")]
@@ -53,7 +73,7 @@ pub enum WorktreeError {
 }
 
 /// Which repo a command is about.
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Where {
     /// A registered repo (default: the one this directory is in)
     #[arg(long)]

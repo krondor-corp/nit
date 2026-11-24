@@ -1,26 +1,39 @@
-//! One module per command.
+//! One module per command; a group of commands is a directory.
 
-pub mod config;
-pub mod daemon;
-pub mod hook;
-pub mod info;
-pub mod issue;
-pub mod mcp;
-pub mod repo;
-pub mod serve;
-pub mod spawn;
-pub mod version;
-pub mod worker;
-pub mod worktree;
+mod config;
+mod daemon;
+mod hook;
+mod info;
+mod issue;
+mod mcp;
+mod repo;
+mod serve;
+mod spawn;
+mod version;
+mod worker;
+mod worktree;
+
+pub use config::Config;
+pub use daemon::Daemon;
+pub use hook::Hook;
+pub use info::Info;
+pub use issue::Issue;
+pub use mcp::Mcp;
+pub use repo::Repo;
+pub use serve::Serve;
+pub use spawn::Spawn;
+pub use version::Version;
+pub use worker::Worker;
+pub use worktree::Worktree;
 
 use crate::cli::client::ClientError;
-use crate::cli::ctx::CtxError;
+use crate::context::ContextError;
 
-/// What a command that is one call to the server can fail with.
+/// What a command that is one call to the daemon can fail with.
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
+    Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
 }

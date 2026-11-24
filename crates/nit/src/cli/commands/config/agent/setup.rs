@@ -5,10 +5,10 @@ use nit_api::agents::{AgentHooksOutput, HooksAction};
 
 use super::hooks;
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output};
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Setup {
     /// Report what would change without changing anything
     #[arg(long)]
@@ -16,10 +16,15 @@ pub struct Setup {
 }
 
 impl Op for Setup {
-    type Output = Output<AgentHooksOutput>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<AgentHooksOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        hooks(ctx, HooksAction::Setup, self.dry_run)
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        hooks(&ctx, HooksAction::Setup, self.dry_run)
     }
 }

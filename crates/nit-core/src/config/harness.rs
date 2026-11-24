@@ -23,7 +23,7 @@ pub enum Provider {
 }
 
 impl Provider {
-    /// What the provider is called in `agents.toml`.
+    /// What the provider is called in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             Provider::ClaudeCode => "claude-code",

@@ -28,7 +28,7 @@ impl Procedure for AgentHooks {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentHooksOutput, ProcedureError> {
-        let path = ctx.state.place.config_file.clone();
+        let path = ctx.state.paths.config_file();
         ProcedureError::blocking(move || {
             // Harnesses that share a config directory share a file: it is
             // changed once.

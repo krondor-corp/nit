@@ -1,34 +1,60 @@
 //! `nit daemon …` — this account's daemon: is it running, start it, stop
 //! it. Commands start it themselves when they need it, so these are for
 //! looking, and for after an upgrade.
+//!
+//! These take nit's paths, not a [`crate::context::Ctx`]: building one
+//! would start the daemon they are asking about.
 
-pub mod restart;
-pub mod start;
-pub mod status;
-pub mod stop;
+mod restart;
+mod start;
+mod status;
+mod stop;
 
-use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use clap::Args;
 use nit_api::server::{ServerInfo, ServerInfoOutput, ServerStop};
+use nit_core::paths::AppPaths;
 
-use crate::cli::client::ClientError;
-use crate::cli::ctx::{Ctx, CtxError};
-use crate::cli::daemon::{self, StartError};
-use crate::cli::op::command_enum;
+use crate::cli::client::{Client, ClientError};
+use crate::cli::op::{LogSink, Op};
+use crate::context::daemon::{self, StartError};
+use crate::context::AppCtx;
 
-command_enum! {
-    #[derive(clap::Subcommand)]
-    pub enum DaemonCommand {
-        /// Say whether the daemon is running, and what it is
-        Status(status::Status),
-        /// Start the daemon in the background, if it isn't running
-        Start(start::Start),
-        /// Stop the daemon. Workers' sessions carry on
-        Stop(stop::Stop),
-        /// Stop the daemon and start this version of it
-        Restart(restart::Restart),
+/// This account's daemon: status, start, stop, restart
+#[derive(Args, Debug, Clone)]
+pub struct Daemon {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+crate::command_enum! {
+    /// Say whether the daemon is running, and what it is
+    (Status, status::Status),
+    /// Start the daemon in the background, if it isn't running
+    (Start, start::Start),
+    /// Stop the daemon. Workers' sessions carry on
+    (Stop, stop::Stop),
+    /// Stop the daemon and start this version of it
+    (Restart, restart::Restart),
+}
+
+impl Op for Daemon {
+    type Context = AppCtx;
+    type Error = OpError;
+    type Output = OpOutput;
+
+    fn build_context(&self, app: AppCtx) -> Result<AppCtx, OpError> {
+        Ok(app)
+    }
+
+    fn run(&self, app: AppCtx) -> Result<OpOutput, OpError> {
+        self.command.run(app)
+    }
+
+    fn log_sink(&self) -> LogSink {
+        self.command.log_sink()
     }
 }
 
@@ -38,8 +64,6 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
-    #[error(transparent)]
     Client(#[from] ClientError),
     #[error(transparent)]
     Start(#[from] StartError),
@@ -47,25 +71,21 @@ pub enum DaemonError {
     StillRunning,
 }
 
-fn socket(ctx: &Ctx) -> Result<&Path, DaemonError> {
-    Ok(ctx.socket())
-}
-
 /// What the running daemon says it is; `None` when none is running.
-fn info(ctx: &Ctx) -> Result<Option<ServerInfoOutput>, DaemonError> {
-    if !daemon::running(socket(ctx)?) {
+fn info(paths: &AppPaths) -> Result<Option<ServerInfoOutput>, DaemonError> {
+    if !daemon::running(paths.socket()) {
         return Ok(None);
     }
-    Ok(Some(ctx.client_as_is().call(&ServerInfo {})?))
+    Ok(Some(Client::new(paths.socket()).call(&ServerInfo {})?))
 }
 
 /// Stop the daemon if one is running. Whether one was.
-fn stop(ctx: &Ctx) -> Result<bool, DaemonError> {
-    let socket = socket(ctx)?;
+fn stop(paths: &AppPaths) -> Result<bool, DaemonError> {
+    let socket = paths.socket();
     if !daemon::running(socket) {
         return Ok(false);
     }
-    ctx.client_as_is().call(&ServerStop {})?;
+    Client::new(socket).call(&ServerStop {})?;
     let deadline = Instant::now() + STOP_TIMEOUT;
     while daemon::running(socket) {
         if Instant::now() > deadline {

@@ -10,23 +10,45 @@ pub mod linear;
 pub mod prompt;
 pub mod show;
 
-use crate::cli::op::command_enum;
+use clap::Args;
 
-command_enum! {
-    #[derive(clap::Subcommand)]
-    pub enum ConfigCommand {
-        /// Print the config file: harnesses, agents, repos' pickup rules
-        Show(show::Show),
-        /// Edit it in $EDITOR; a mistake is refused, not saved
-        Edit(edit::Edit),
-        /// The harnesses and agents as the daemon finds them, and nit's hooks in each harness
-        #[command(subcommand)]
-        Agent(agent::AgentCommand),
-        /// What every worker's agent is told first: show, edit, reset
-        #[command(subcommand)]
-        Prompt(prompt::PromptCommand),
-        /// The Linear API keys nit reads issues through
-        #[command(subcommand)]
-        Linear(linear::LinearCommand),
+use crate::cli::op::{LogSink, Op};
+use crate::context::AppCtx;
+
+/// Everything you set: harnesses, agents, pickup rules, the system prompt, Linear
+#[derive(Args, Debug, Clone)]
+pub struct Config {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+crate::command_enum! {
+    /// Print the config file: harnesses, agents, repos' pickup rules
+    (Show, show::Show),
+    /// Edit it in $EDITOR; a mistake is refused, not saved
+    (Edit, edit::Edit),
+    /// The harnesses and agents as the daemon finds them, and nit's hooks in each harness
+    (Agent, agent::Agent),
+    /// What every worker's agent is told first: show, edit, reset
+    (Prompt, prompt::Prompt),
+    /// The Linear API keys nit reads issues through
+    (Linear, linear::Linear),
+}
+
+impl Op for Config {
+    type Context = AppCtx;
+    type Error = OpError;
+    type Output = OpOutput;
+
+    fn build_context(&self, app: AppCtx) -> Result<AppCtx, OpError> {
+        Ok(app)
+    }
+
+    fn run(&self, app: AppCtx) -> Result<OpOutput, OpError> {
+        self.command.run(app)
+    }
+
+    fn log_sink(&self) -> LogSink {
+        self.command.log_sink()
     }
 }

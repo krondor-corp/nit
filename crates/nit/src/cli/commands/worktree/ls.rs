@@ -4,10 +4,10 @@ use clap::Args;
 use nit_api::worktrees::{WorktreeLs, WorktreeLsOutput};
 
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output};
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Ls {
     /// Only this repo's
     #[arg(long)]
@@ -15,11 +15,16 @@ pub struct Ls {
 }
 
 impl Op for Ls {
-    type Output = Output<WorktreeLsOutput>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<WorktreeLsOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(ctx.client()?.call(&WorktreeLs {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        Ok(Output(ctx.client.call(&WorktreeLs {
             repo: self.repo.clone(),
             ..WorktreeLs::default()
         })?))

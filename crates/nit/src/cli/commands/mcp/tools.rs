@@ -8,21 +8,21 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::cli::client::ClientError;
-use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, ContextError, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Tools {}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ToolsError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
+    Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct ToolList {
     tools: Vec<Value>,
 }
@@ -48,11 +48,16 @@ impl Render for ToolList {
 }
 
 impl Op for Tools {
-    type Output = Output<ToolList>;
+    type Context = Ctx;
     type Error = ToolsError;
+    type Output = Output<ToolList>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ToolsError> {
-        let result = ctx.client()?.mcp("tools/list", json!({}))?;
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ToolsError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ToolsError> {
+        let result = ctx.client.mcp("tools/list", json!({}))?;
         let tools = result["tools"]
             .as_array()
             .cloned()

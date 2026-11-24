@@ -165,7 +165,7 @@ impl Worktree {
         let Some(cwd) = self.path().map(Path::to_path_buf) else {
             return self.fail("there is no worktree to start it in", db).await;
         };
-        let config = state.place.config_file.clone();
+        let config = state.paths.config_file();
         let root = self.repo_path().to_path_buf();
         let named = self.agent().cloned();
         let chosen = spawn_blocking(move || Chosen::choose(&config, &root, named.as_ref()))

@@ -2,23 +2,29 @@
 //! daemon keeps executing the binary it started with.
 
 use clap::Args;
+use nit_core::paths::AppPaths;
 
 use super::status::{report, Report};
-use super::{socket, stop, DaemonError};
-use crate::cli::ctx::Ctx;
-use crate::cli::daemon;
+use super::{stop, DaemonError};
 use crate::cli::op::{Op, Output};
+use crate::context::daemon;
+use crate::context::AppCtx;
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Restart {}
 
 impl Op for Restart {
-    type Output = Output<Report>;
+    type Context = AppPaths;
     type Error = DaemonError;
+    type Output = Output<Report>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, DaemonError> {
-        stop(ctx)?;
-        daemon::start(socket(ctx)?)?;
-        report(ctx)
+    fn build_context(&self, app: AppCtx) -> Result<AppPaths, DaemonError> {
+        Ok(app.paths)
+    }
+
+    fn run(&self, paths: AppPaths) -> Result<Self::Output, DaemonError> {
+        stop(&paths)?;
+        daemon::start(&paths)?;
+        report(&paths)
     }
 }

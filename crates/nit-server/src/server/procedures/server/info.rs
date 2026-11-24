@@ -30,9 +30,9 @@ impl Procedure for ServerInfo {
             name: "nit".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             pid: process::id(),
-            started_at: timestamp(&ctx.state.place.started_at),
-            socket: ctx.state.place.socket.display().to_string(),
-            data_dir: ctx.state.place.data_dir.display().to_string(),
+            started_at: timestamp(&ctx.state.started_at),
+            socket: ctx.state.paths.socket().display().to_string(),
+            data_dir: ctx.state.paths.data_dir().display().to_string(),
             mux: ctx.state.mux.name().to_string(),
             procedures: ctx
                 .state

@@ -9,10 +9,10 @@ use clap::Args;
 use nit_api::linear::{IssueGet, IssueInfo};
 
 use crate::cli::client::ClientError;
-use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, ContextError, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Show {
     /// The issue: KRO-12, or a branch name with one in it. Left out, it
     /// is the issue this directory's branch is for
@@ -26,7 +26,7 @@ pub struct Show {
 #[derive(Debug, thiserror::Error)]
 pub enum ShowError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
+    Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("could not read the current directory: {0}")]
@@ -68,10 +68,15 @@ impl Render for IssueInfo {
 }
 
 impl Op for Show {
-    type Output = Output<IssueInfo>;
+    type Context = Ctx;
     type Error = ShowError;
+    type Output = Output<IssueInfo>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ShowError> {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ShowError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ShowError> {
         // With no issue named, the daemon works it out from where this
         // was run.
         let path = match &self.issue {
@@ -81,7 +86,7 @@ impl Op for Show {
                 Some(cwd.to_string_lossy().to_string())
             }
         };
-        Ok(Output(ctx.client()?.call(&IssueGet {
+        Ok(Output(ctx.client.call(&IssueGet {
             issue: self.issue.clone(),
             path,
             connection: self.connection.clone(),

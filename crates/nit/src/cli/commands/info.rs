@@ -6,16 +6,17 @@ use clap::Args;
 use nit_api::server::{ServerInfo, ServerInfoOutput};
 
 use crate::cli::client::ClientError;
-use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, ContextError, Ctx};
 
-#[derive(Args)]
+/// What the daemon is and what it can be asked
+#[derive(Args, Debug, Clone)]
 pub struct Info {}
 
 #[derive(Debug, thiserror::Error)]
 pub enum InfoError {
     #[error(transparent)]
-    Ctx(#[from] CtxError),
+    Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -29,10 +30,15 @@ impl Render for ServerInfoOutput {
 }
 
 impl Op for Info {
-    type Output = Output<ServerInfoOutput>;
+    type Context = Ctx;
     type Error = InfoError;
+    type Output = Output<ServerInfoOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, InfoError> {
-        Ok(Output(ctx.client()?.call(&ServerInfo {})?))
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, InfoError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, InfoError> {
+        Ok(Output(ctx.client.call(&ServerInfo {})?))
     }
 }

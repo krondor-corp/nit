@@ -6,15 +6,17 @@
 use std::io;
 
 use clap::Args;
+use nit_core::paths::AppPaths;
 use nit_server::daemon::{self, DaemonError};
-use nit_server::environment::{Environment, EnvironmentError};
+use nit_server::environment::Environment;
 use tokio::runtime::Runtime;
 use tokio::signal::unix::{signal, SignalKind};
 
-use crate::cli::ctx::Ctx;
-use crate::cli::op::{NoOutput, Op};
+use crate::cli::op::{LogSink, NoOutput, Op};
+use crate::context::AppCtx;
 
-#[derive(Args)]
+/// Run this account's daemon in the foreground
+#[derive(Args, Debug, Clone)]
 pub struct Serve {
     /// Carry on after the terminal that started it is gone
     #[arg(long, hide = true)]
@@ -23,8 +25,6 @@ pub struct Serve {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
-    #[error(transparent)]
-    Environment(#[from] EnvironmentError),
     #[error("could not start the async runtime: {0}")]
     Runtime(io::Error),
     #[error(transparent)]
@@ -32,25 +32,29 @@ pub enum ServeError {
 }
 
 impl Op for Serve {
-    type Output = NoOutput;
+    type Context = AppPaths;
     type Error = ServeError;
+    type Output = NoOutput;
 
-    fn run(&self, _ctx: &Ctx) -> Result<NoOutput, ServeError> {
-        let environment = Environment::from_env()?;
-        tracing_subscriber::fmt()
-            .with_max_level(environment.log_level)
-            .with_writer(io::stderr)
-            .with_ansi(!self.detached)
-            .init();
+    fn build_context(&self, app: AppCtx) -> Result<AppPaths, ServeError> {
+        Ok(app.paths)
+    }
+
+    fn run(&self, paths: AppPaths) -> Result<NoOutput, ServeError> {
+        let environment = Environment::from_env();
         let runtime = Runtime::new().map_err(ServeError::Runtime)?;
         let detached = self.detached;
         runtime.block_on(async move {
             if detached {
                 tokio::spawn(outlive_the_terminal());
             }
-            daemon::run(environment).await
+            daemon::run(paths, environment).await
         })?;
         Ok(NoOutput)
+    }
+
+    fn log_sink(&self) -> LogSink {
+        LogSink::Daemon
     }
 }
 

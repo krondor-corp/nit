@@ -10,7 +10,7 @@ pub const NAME: &str = "config_set";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ConfigSet {
-    /// The whole of the new `agents.toml`.
+    /// The whole of the new `config.toml`.
     pub toml: String,
     /// The `revision` config_get gave when this text was read. Omit to
     /// replace whatever is there.

@@ -1,7 +1,7 @@
 //! Agent procedures: the harnesses on this machine, the agents made of
 //! them, and nit's hooks in each harness's settings.
 //!
-//! All of it is files on the daemon's machine (`agents.toml`, and each
+//! All of it is files on the daemon's machine (`config.toml`, and each
 //! harness's own settings), read and written here so that a command
 //! never touches them itself.
 

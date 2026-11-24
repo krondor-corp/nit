@@ -5,17 +5,42 @@ pub mod ls;
 pub mod pickup;
 pub mod show;
 
-use crate::cli::op::command_enum;
+use clap::Args;
 
-command_enum! {
-    #[derive(clap::Subcommand)]
-    pub enum IssueCommand {
-        /// List a Linear team's issues
-        #[command(visible_alias = "list")]
-        Ls(ls::Ls),
-        /// Print an issue and the documents it links to
-        Show(show::Show),
-        /// Show what the pickup rules would do with each unstarted issue
-        Pickup(pickup::Pickup),
+use crate::cli::op::{LogSink, Op};
+use crate::context::AppCtx;
+
+/// Linear issues, and the documents they link to
+#[derive(Args, Debug, Clone)]
+pub struct Issue {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+crate::command_enum! {
+    /// List a Linear team's issues
+    #[command(visible_alias = "list")]
+    (Ls, ls::Ls),
+    /// Print an issue and the documents it links to
+    (Show, show::Show),
+    /// Show what the pickup rules would do with each unstarted issue
+    (Pickup, pickup::Pickup),
+}
+
+impl Op for Issue {
+    type Context = AppCtx;
+    type Error = OpError;
+    type Output = OpOutput;
+
+    fn build_context(&self, app: AppCtx) -> Result<AppCtx, OpError> {
+        Ok(app)
+    }
+
+    fn run(&self, app: AppCtx) -> Result<OpOutput, OpError> {
+        self.command.run(app)
+    }
+
+    fn log_sink(&self) -> LogSink {
+        self.command.log_sink()
     }
 }

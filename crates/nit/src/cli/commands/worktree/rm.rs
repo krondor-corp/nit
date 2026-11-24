@@ -6,10 +6,10 @@ use clap::Args;
 use nit_api::worktrees::{WorktreeRm, WorktreeRmOutput};
 
 use super::{Where, WorktreeError};
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Rm {
     /// The worktree's branch
     pub branch: String,
@@ -33,12 +33,17 @@ impl Render for WorktreeRmOutput {
 }
 
 impl Op for Rm {
-    type Output = Output<WorktreeRmOutput>;
+    type Context = Ctx;
     type Error = WorktreeError;
+    type Output = Output<WorktreeRmOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, WorktreeError> {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, WorktreeError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, WorktreeError> {
         let (repo, path) = self.place.named()?;
-        Ok(Output(ctx.client()?.call(&WorktreeRm {
+        Ok(Output(ctx.client.call(&WorktreeRm {
             repo,
             path,
             branch: self.branch.clone(),

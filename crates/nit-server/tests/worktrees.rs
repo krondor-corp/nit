@@ -223,7 +223,7 @@ async fn a_harness_that_is_missing_or_too_old_fails_the_spawn_saying_so() {
 }
 
 #[tokio::test]
-async fn a_broken_agents_file_fails_the_spawn_saying_why() {
+async fn a_broken_config_file_fails_the_spawn_saying_why() {
     let server = with_repo().await;
     server.agents("[agents.work]\nharnes = \"claude\"\n");
 
@@ -232,7 +232,7 @@ async fn a_broken_agents_file_fails_the_spawn_saying_why() {
     assert_eq!(worker["state"], "failed");
     assert_eq!(worker["phase"], "session");
     let error = worker["error"].as_str().unwrap();
-    assert!(error.contains("agents.toml"), "{error}");
+    assert!(error.contains("config.toml"), "{error}");
     assert!(server.mux.sessions().is_empty());
 }
 
@@ -394,15 +394,10 @@ async fn a_worker_s_session_is_told_where_to_report_and_which_worker_it_is() {
     // the command.
     let command = &server.mux.sessions()[0].command;
     assert!(!command.contains("nit_"), "{command}");
-    let env = server
-        .state
-        .place
-        .data_dir
-        .join("workers")
-        .join(format!("{id}.env"));
+    let env = server.state.paths.workers_dir().join(format!("{id}.env"));
     let text = fs::read_to_string(&env).unwrap();
     assert!(text.contains(&format!("NIT_WORKER='{id}'")), "{text}");
-    let socket = server.state.place.socket.display();
+    let socket = server.state.paths.socket().display();
     assert!(text.contains(&format!("NIT_SOCKET='{socket}'")), "{text}");
     assert_eq!(
         fs::metadata(&env).unwrap().permissions().mode() & 0o777,

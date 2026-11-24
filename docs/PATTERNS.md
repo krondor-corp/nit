@@ -62,7 +62,8 @@ binary as the commands, and it is always what does the work.
 - **A command starts the daemon when nothing answers**
   (`cli/daemon.rs`). `nit hook` never does.
 - **One daemon per account**: it binds the socket before anything else.
-- **Paths come from one place**, `nit_core::paths`.
+- **Paths come from one place**, `nit_core::paths::AppPaths`, resolved
+  once in `main` and handed down.
 - **What the daemon is started with is `Environment`**
   (`environment.rs`); what the account sets is `nit_core::config`.
 
@@ -192,18 +193,49 @@ tests.
 
 ## The CLI
 
-Every subcommand is a struct implementing `Op`; `command_enum!`
-stitches them into one enum.
+Ported from jig's, whole: every subcommand is a struct implementing
+`Op`, which says what it runs against and builds it before it runs.
 
+```rust
+impl Op for Create {
+    type Context = Ctx;
+    type Error = WorktreeError;
+    type Output = Output<Made>;
+
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, WorktreeError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, WorktreeError> { … }
+}
+```
+
+- **`main` builds `AppCtx` once**: `AppPaths::from_env()` (the one place
+  nit reads where its files are), `Flags` from the top-level CLI, then
+  `set_globals()`. Then `build_context`, then `run`, then the output is
+  printed if it is not empty.
+- **Pick the context the command needs** (`crate::context`):
+  - `()` — nothing (`version`).
+  - `AppPaths` — nit's files but no daemon (`daemon …`, `serve`): a
+    context that connects would start the daemon they are about.
+  - `Ctx` — the daemon. `Ctx::connect(app)` starts it if none answers;
+    `Ctx::as_is(app)` never does (`hook`).
+  - `AppCtx` — passed straight through, by a group.
+- **A group is a struct** holding its `Command`, a module-local
+  `command_enum!`, and an `Op` with `Context = AppCtx` that forwards.
 - **One file per command**, at `cli/commands/<noun>/<verb>.rs`, in this
   order: the args struct, its output's `Render`, its error, `impl Op`.
-- **Directories follow the command tree**: `nit config prompt edit` is
-  `commands/config/prompt/edit.rs`.
+  Directories follow the command tree. Help text is the doc comment on
+  the variant, or on the struct for a top-level command.
 - **Everything the account sets goes under `nit config`**, never a new
   top-level command.
-- **Results go to stdout** (JSON under `--json`); progress and errors go
-  to stderr, through `ui`.
+- **stdout carries the result and nothing else** (JSON under `--json`);
+  progress and errors go to stderr, through `ui`.
+- **`Op::log_sink`** decides where tracing goes: `warn` to stderr by
+  default, `info` for `nit serve`.
 - **Editing is a `Draft`**: what was typed is kept until it is saved.
+- **Tests run the binary against a `Sandbox`** (`tests/common`): its own
+  config and data roots, the account's daemon never reached.
 
 ## Errors
 

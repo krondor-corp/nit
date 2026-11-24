@@ -8,10 +8,11 @@ use nit_api::worktrees::WorktreeInfo;
 
 use crate::cli::commands::worktree::describe;
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+/// Start a worker: a worktree and an agent in it
+#[derive(Args, Debug, Clone)]
 pub struct Spawn {
     /// A registered repo (see `nit repo ls`)
     pub repo: String,
@@ -63,11 +64,16 @@ impl Render for WorktreeInfo {
 }
 
 impl Op for Spawn {
-    type Output = Output<WorktreeInfo>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<WorktreeInfo>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(ctx.client()?.call(&WorkerSpawn {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        Ok(Output(ctx.client.call(&WorkerSpawn {
             repo: self.repo.clone(),
             branch: self.branch.clone(),
             issue: self.issue.clone(),

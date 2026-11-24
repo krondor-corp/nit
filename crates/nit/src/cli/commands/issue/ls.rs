@@ -6,10 +6,10 @@ use clap::Args;
 use nit_api::linear::{IssueLs, IssueLsOutput};
 
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Ls {
     /// The team's key, as in its issue ids: KRO
     #[arg(short, long)]
@@ -69,11 +69,16 @@ impl Render for IssueLsOutput {
 }
 
 impl Op for Ls {
-    type Output = Output<IssueLsOutput>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<IssueLsOutput>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(ctx.client()?.call(&IssueLs {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        Ok(Output(ctx.client.call(&IssueLs {
             team: self.team.clone(),
             projects: self.projects.clone(),
             labels: self.labels.clone(),

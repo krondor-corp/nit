@@ -31,7 +31,6 @@
 //! there is one for each harness, by the harness's name.
 
 mod agent;
-mod files;
 mod harness;
 mod hooks;
 mod pickup;
@@ -50,13 +49,12 @@ use crate::names::{AgentName, HarnessName, RepoName};
 use crate::sh;
 
 pub use agent::Agent;
-pub use files::{config_path, CONFIG_FILE};
 pub use harness::{Harness, HarnessError, Provider, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use pickup::{
     Candidate, Conditions, Person, Pickup, Priority, RepoRules, Rule, DEFAULT_MAX_WORKERS,
 };
-pub use system_prompt::{Facts, SystemPrompt, SystemPromptError, PROMPT_FILE};
+pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
 
 /// The harness, and so the agent, there is when none is configured.
@@ -72,8 +70,6 @@ fn builtin_agent() -> AgentName {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("could not work out a config directory: set NIT_CONFIG_DIR or HOME")]
-    NoConfigDir,
     #[error("{path}: {error}")]
     Io { path: PathBuf, error: io::Error },
     #[error("{path}: {msg}")]
@@ -86,7 +82,6 @@ pub enum ConfigError {
     },
 }
 
-/// Where a saved login for another daemon is kept. It used to be
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HarnessEntry {
@@ -119,12 +114,8 @@ pub struct Config {
 }
 
 impl Config {
-    /// This account's agents. A file that isn't there is not an error:
-    /// there is `claude`.
-    pub fn load() -> Result<Self, ConfigError> {
-        Self::load_from(&config_path()?)
-    }
-
+    /// The config in the file at `path`. A file that isn't there is
+    /// not an error: there is `claude`.
     pub fn load_from(path: &Path) -> Result<Self, ConfigError> {
         match fs::read_to_string(path) {
             Ok(text) => Self::parse(path, &text),
@@ -382,7 +373,7 @@ mod tests {
     "#;
 
     fn parse(text: &str) -> Result<Config, ConfigError> {
-        Config::parse(Path::new("/etc/agents.toml"), text)
+        Config::parse(Path::new("/etc/config.toml"), text)
     }
 
     fn line(agents: &Config, name: &str) -> String {
@@ -479,7 +470,7 @@ mod tests {
         ] {
             let error = parse(&text).unwrap_err().to_string();
             assert!(error.contains(said), "{text:?}: {error}");
-            assert!(error.contains("/etc/agents.toml"), "{error}");
+            assert!(error.contains("/etc/config.toml"), "{error}");
         }
     }
 

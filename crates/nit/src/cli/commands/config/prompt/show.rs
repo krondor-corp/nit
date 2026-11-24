@@ -4,19 +4,24 @@ use clap::Args;
 use nit_api::prompt::{PromptGet, PromptInfo};
 
 use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output};
 use crate::cli::ui;
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Show {}
 
 impl Op for Show {
-    type Output = Output<PromptInfo>;
+    type Context = Ctx;
     type Error = ServerError;
+    type Output = Output<PromptInfo>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        let prompt = ctx.client()?.call(&PromptGet {})?;
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        let prompt = ctx.client.call(&PromptGet {})?;
         if prompt.shipped {
             ui::progress(
                 "this is the system prompt nit ships; `nit config prompt edit` makes it yours",

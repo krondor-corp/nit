@@ -1,6 +1,5 @@
 //! Shared application state.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -8,10 +7,12 @@ use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 
 use nit_core::config::{Config, ConfigError};
+use nit_core::paths::AppPaths;
 
 use nit_api::{agents, linear, repos, server, worktrees};
 
 use crate::database::Database;
+use crate::environment::Environment;
 use crate::mux::Multiplexer;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
@@ -29,28 +30,14 @@ pub const MCP_CATALOGUE: &[&str] = &[
     worktrees::ls::NAME,
 ];
 
-/// Where the daemon is and what it was started with.
-#[derive(Debug, Clone)]
-pub struct Place {
-    /// Where the daemon keeps its own files, absolute.
-    pub data_dir: PathBuf,
-    /// The unix socket commands call.
-    pub socket: PathBuf,
-    /// The machine's `config.toml`: what workers can run.
-    pub config_file: PathBuf,
-    /// The account's own system prompt for workers, if it has written one.
-    pub system_prompt_file: PathBuf,
-    pub started_at: DateTime<Utc>,
-    /// Where Linear's API is.
-    pub linear_url: String,
-    /// How often pickup looks for issues.
-    pub pickup_interval_secs: u64,
-}
-
 #[derive(Clone)]
 pub struct AppState {
     pub db: Database,
-    pub place: Arc<Place>,
+    /// Where nit's files are.
+    pub paths: Arc<AppPaths>,
+    /// What the daemon was started with.
+    pub environment: Arc<Environment>,
+    pub started_at: DateTime<Utc>,
     /// Where workers' sessions are started.
     pub mux: Arc<dyn Multiplexer>,
     /// Told when the daemon has been asked to stop.
@@ -62,12 +49,19 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: Database, place: Place, mux: Arc<dyn Multiplexer>) -> Self {
+    pub fn new(
+        db: Database,
+        paths: AppPaths,
+        environment: Environment,
+        mux: Arc<dyn Multiplexer>,
+    ) -> Self {
         let procedures = procedures::registry();
         let mcp = McpServer::new(procedures.clone(), MCP_CATALOGUE);
         Self {
             db,
-            place: Arc::new(place),
+            paths: Arc::new(paths),
+            environment: Arc::new(environment),
+            started_at: Utc::now(),
             mux,
             stop: Arc::new(Notify::new()),
             procedures,
@@ -79,12 +73,12 @@ impl AppState {
     /// restart. Reading it runs nothing, but it is file work, so it is
     /// done off the async threads.
     pub async fn config(&self) -> Result<Config, ConfigError> {
-        let path = self.place.config_file.clone();
+        let path = self.paths.config_file();
         spawn_blocking(move || Config::load_from(&path))
             .await
             .unwrap_or_else(|e| {
                 Err(ConfigError::Invalid {
-                    path: self.place.config_file.clone(),
+                    path: self.paths.config_file(),
                     msg: e.to_string(),
                 })
             })

@@ -22,7 +22,7 @@ impl Procedure for PromptReset {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<PromptInfo, ProcedureError> {
-        let path = &ctx.state.place.system_prompt_file;
+        let path = &ctx.state.paths.prompt_file();
         Ok(info(&SystemPrompt::reset(path)?, path))
     }
 }

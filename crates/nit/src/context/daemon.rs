@@ -14,13 +14,12 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use nit_core::paths;
+use nit_core::paths::AppPaths;
 
 use crate::cli::ui;
 
-/// Set to stop a command starting the daemon itself.
+/// Set to stop a command starting the daemon itself. Read by `main`.
 pub const NO_AUTOSTART_ENV: &str = "NIT_NO_AUTOSTART";
-const LOG_FILE: &str = "daemon.log";
 /// How long a daemon gets to answer on its socket.
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(50);
@@ -29,8 +28,6 @@ const POLL: Duration = Duration::from_millis(50);
 pub enum StartError {
     #[error("the nit daemon is not running: start it with `nit daemon start`")]
     NotRunning,
-    #[error("could not work out where to keep the daemon's log: set NIT_DATA_DIR or HOME")]
-    NoDataDir,
     #[error("could not start the nit daemon ({path}): {error}")]
     Spawn { path: PathBuf, error: io::Error },
     #[error("the nit daemon stopped as it started; its log is {}\n{tail}", log.display())]
@@ -44,32 +41,27 @@ pub fn running(socket: &Path) -> bool {
     UnixStream::connect(socket).is_ok()
 }
 
-/// Where the daemon's output goes when it is started in the background.
-pub fn log_path() -> Option<PathBuf> {
-    paths::data_dir().map(|dir| dir.join(LOG_FILE))
-}
-
-/// Make sure a daemon is answering on `socket`, starting one if not.
-pub fn ensure(socket: &Path) -> Result<(), StartError> {
-    if running(socket) {
+/// Make sure a daemon is answering on the socket, starting one if not
+/// and `autostart` allows.
+pub fn ensure(paths: &AppPaths, autostart: bool) -> Result<(), StartError> {
+    if running(paths.socket()) {
         return Ok(());
     }
-    if env::var_os(NO_AUTOSTART_ENV).is_some_and(|v| !v.is_empty()) {
+    if !autostart {
         return Err(StartError::NotRunning);
     }
-    start(socket)
+    start(paths)
 }
 
 /// Start a daemon in the background and wait for it to answer.
-pub fn start(socket: &Path) -> Result<(), StartError> {
-    let log = log_path().ok_or(StartError::NoDataDir)?;
+pub fn start(paths: &AppPaths) -> Result<(), StartError> {
+    let socket = paths.socket();
+    let log = paths.daemon_log();
     let spawn = |path: &Path, error| StartError::Spawn {
         path: path.to_path_buf(),
         error,
     };
-    if let Some(parent) = log.parent() {
-        fs::create_dir_all(parent).map_err(|e| spawn(parent, e))?;
-    }
+    paths.ensure().map_err(|e| spawn(paths.data_dir(), e))?;
     let out = OpenOptions::new()
         .create(true)
         .append(true)

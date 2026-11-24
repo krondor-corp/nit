@@ -4,14 +4,14 @@ use std::fmt;
 
 use clap::Args;
 use nit_api::server::ServerInfoOutput;
+use nit_core::paths::AppPaths;
 use serde::Serialize;
 
 use super::{info, DaemonError};
-use crate::cli::ctx::Ctx;
-use crate::cli::daemon;
 use crate::cli::op::{Op, Output, Render};
+use crate::context::AppCtx;
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Status {}
 
 /// The daemon as it is, next to the nit that asked.
@@ -54,21 +54,26 @@ impl Render for Report {
     }
 }
 
-pub(super) fn report(ctx: &Ctx) -> Result<Output<Report>, DaemonError> {
-    let daemon = info(ctx)?;
+pub(super) fn report(paths: &AppPaths) -> Result<Output<Report>, DaemonError> {
+    let daemon = info(paths)?;
     Ok(Output(Report {
         running: daemon.is_some(),
         cli_version: env!("CARGO_PKG_VERSION"),
         daemon,
-        log: daemon::log_path().map(|p| p.display().to_string()),
+        log: Some(paths.daemon_log().display().to_string()),
     }))
 }
 
 impl Op for Status {
-    type Output = Output<Report>;
+    type Context = AppPaths;
     type Error = DaemonError;
+    type Output = Output<Report>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, DaemonError> {
-        report(ctx)
+    fn build_context(&self, app: AppCtx) -> Result<AppPaths, DaemonError> {
+        Ok(app.paths)
+    }
+
+    fn run(&self, paths: AppPaths) -> Result<Self::Output, DaemonError> {
+        report(&paths)
     }
 }

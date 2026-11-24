@@ -1,21 +1,27 @@
 //! `nit daemon stop`.
 
 use clap::Args;
+use nit_core::paths::AppPaths;
 
 use super::{stop, DaemonError};
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{NoOutput, Op};
 use crate::cli::ui;
+use crate::context::AppCtx;
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Stop {}
 
 impl Op for Stop {
-    type Output = NoOutput;
+    type Context = AppPaths;
     type Error = DaemonError;
+    type Output = NoOutput;
 
-    fn run(&self, ctx: &Ctx) -> Result<NoOutput, DaemonError> {
-        if stop(ctx)? {
+    fn build_context(&self, app: AppCtx) -> Result<AppPaths, DaemonError> {
+        Ok(app.paths)
+    }
+
+    fn run(&self, paths: AppPaths) -> Result<NoOutput, DaemonError> {
+        if stop(&paths)? {
             ui::success("stopped the nit daemon");
         } else {
             ui::progress("the nit daemon was not running");

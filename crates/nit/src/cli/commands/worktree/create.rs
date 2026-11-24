@@ -9,11 +9,11 @@ use nit_api::worktrees::{WorktreeCreate, WorktreeInfo, WorktreeLs, WorktreeState
 
 use super::{Where, WorktreeError};
 use crate::cli::client::Client;
-use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
 use crate::cli::ui;
+use crate::context::{AppCtx, Ctx};
 
-#[derive(Args)]
+#[derive(Args, Debug, Clone)]
 pub struct Create {
     /// The branch: an existing one, one on the remote, or a new name
     pub branch: String,
@@ -28,6 +28,7 @@ pub struct Create {
 }
 
 /// What `create` prints: the path, so `cd "$(nit wt create x)"` works.
+#[derive(Debug)]
 pub struct Made(pub WorktreeInfo);
 
 impl serde::Serialize for Made {
@@ -66,12 +67,17 @@ fn settled(client: &Client, made: WorktreeInfo) -> Result<WorktreeInfo, Worktree
 }
 
 impl Op for Create {
-    type Output = Output<Made>;
+    type Context = Ctx;
     type Error = WorktreeError;
+    type Output = Output<Made>;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, WorktreeError> {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, WorktreeError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, WorktreeError> {
         let (repo, path) = self.place.named()?;
-        let client = ctx.client()?;
+        let client = ctx.client;
         let made = client.call(&WorktreeCreate {
             repo,
             path,
