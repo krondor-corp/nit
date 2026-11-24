@@ -45,7 +45,7 @@ pub enum WorktreeError {
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("could not read the current directory: {0}")]
-    Cwd(#[source] io::Error),
+    Cwd(io::Error),
     #[error("nit tracks no worktree for `{0}` here: see `nit wt ls`")]
     NotFound(String),
     #[error("the worktree for `{branch}` could not be set up\n{error}")]

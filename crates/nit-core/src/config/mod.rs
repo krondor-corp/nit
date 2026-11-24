@@ -74,12 +74,8 @@ fn builtin_agent() -> AgentName {
 pub enum ConfigError {
     #[error("could not work out a config directory: set NIT_CONFIG_DIR or HOME")]
     NoConfigDir,
-    #[error("{path}: {source}")]
-    Io {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("{path}: {error}")]
+    Io { path: PathBuf, error: io::Error },
     #[error("{path}: {msg}")]
     Invalid { path: PathBuf, msg: String },
     #[error("there is no agent `{name}` on this machine: there is {known} ({path})")]
@@ -133,9 +129,9 @@ impl Config {
         match fs::read_to_string(path) {
             Ok(text) => Self::parse(path, &text),
             Err(e) if e.kind() == ErrorKind::NotFound => Self::parse(path, ""),
-            Err(source) => Err(ConfigError::Io {
+            Err(error) => Err(ConfigError::Io {
                 path: path.to_path_buf(),
-                source,
+                error,
             }),
         }
     }
@@ -261,9 +257,9 @@ impl Config {
     /// workers are spawned from is only ever one that does.
     pub fn save(path: &Path, text: &str) -> Result<Self, ConfigError> {
         let agents = Self::parse(path, text)?;
-        let io = |source| ConfigError::Io {
+        let io = |error| ConfigError::Io {
             path: path.to_path_buf(),
-            source,
+            error,
         };
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(io)?;

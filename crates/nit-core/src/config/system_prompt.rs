@@ -49,8 +49,8 @@ const PLACEHOLDERS: [&str; 4] = ["repo", "branch", "worktree", "issue"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum SystemPromptError {
-    #[error("{}: {source}", path.display())]
-    Io { path: PathBuf, source: io::Error },
+    #[error("{}: {error}", path.display())]
+    Io { path: PathBuf, error: io::Error },
     #[error("`{{{0}}}` is not something a system prompt can say: there is {known}", known = SystemPrompt::placeholders())]
     UnknownPlaceholder(String),
 }
@@ -82,9 +82,9 @@ impl SystemPrompt {
                 text: SHIPPED.to_string(),
                 shipped: true,
             }),
-            Err(source) => Err(SystemPromptError::Io {
+            Err(error) => Err(SystemPromptError::Io {
                 path: path.to_path_buf(),
-                source,
+                error,
             }),
         }
     }
@@ -92,9 +92,9 @@ impl SystemPrompt {
     /// Make `text` the account's own, at `path`, if nit can fill it in.
     pub fn save(path: &Path, text: &str) -> Result<Self, SystemPromptError> {
         Self::check(text)?;
-        let io = |source| SystemPromptError::Io {
+        let io = |error| SystemPromptError::Io {
             path: path.to_path_buf(),
-            source,
+            error,
         };
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(io)?;
@@ -110,10 +110,10 @@ impl SystemPrompt {
         match fs::remove_file(path) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(source) => {
+            Err(error) => {
                 return Err(SystemPromptError::Io {
                     path: path.to_path_buf(),
-                    source,
+                    error,
                 })
             }
         }

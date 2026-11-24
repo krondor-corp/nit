@@ -73,19 +73,19 @@ impl Checkout {
         let current = match fs::read_to_string(&exclude) {
             Ok(text) => text,
             Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
-            Err(source) => {
+            Err(error) => {
                 return Err(CheckoutError::Io {
                     path: exclude,
-                    source,
+                    error,
                 })
             }
         };
         if current.lines().any(|l| l.trim() == pattern) {
             return Ok(());
         }
-        let io = |source| CheckoutError::Io {
+        let io = |error| CheckoutError::Io {
             path: exclude.clone(),
-            source,
+            error,
         };
         if let Some(parent) = exclude.parent() {
             fs::create_dir_all(parent).map_err(io)?;

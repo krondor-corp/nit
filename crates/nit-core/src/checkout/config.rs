@@ -59,7 +59,7 @@ impl CheckoutConfig {
                 msg: e.to_string(),
             }),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            Err(source) => Err(CheckoutError::Io { path, source }),
+            Err(error) => Err(CheckoutError::Io { path, error }),
         }
     }
 }

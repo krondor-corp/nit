@@ -30,7 +30,7 @@ pub enum ShowError {
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("could not read the current directory: {0}")]
-    Cwd(#[source] io::Error),
+    Cwd(io::Error),
 }
 
 impl Render for IssueInfo {

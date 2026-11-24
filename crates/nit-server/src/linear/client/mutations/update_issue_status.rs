@@ -22,18 +22,11 @@ pub struct UpdateIssueStatus {
     pub state_id: String,
 }
 
+/// What Linear answers. A failure comes back as a GraphQL error, which
+/// the client has already turned into one; nothing in the answer itself
+/// is read.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateIssueStatusResponse {
-    #[allow(dead_code)]
-    pub issue_update: UpdateResult,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateResult {
-    #[allow(dead_code)]
-    pub success: bool,
-}
+pub struct UpdateIssueStatusResponse {}
 
 impl LinearRequest for UpdateIssueStatus {
     type Response = UpdateIssueStatusResponse;

@@ -24,7 +24,7 @@ pub enum ConnectError {
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error("could not read the key: {0}")]
-    Read(#[source] io::Error),
+    Read(io::Error),
     #[error("no key given: make one in Linear > Settings > API")]
     NoKey,
 }

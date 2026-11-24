@@ -111,12 +111,8 @@ impl fmt::Display for Version {
 
 #[derive(Debug, thiserror::Error)]
 pub enum HarnessError {
-    #[error("could not run `{bin}`: {source}")]
-    Run {
-        bin: String,
-        #[source]
-        source: io::Error,
-    },
+    #[error("could not run `{bin}`: {error}")]
+    Run { bin: String, error: io::Error },
     #[error("`{bin} --version` did not say a version: {said}")]
     NoVersion { bin: String, said: String },
     #[error("`{bin}` is {provider} {found}; nit needs {needed} or newer")]
@@ -167,9 +163,9 @@ impl Harness {
         let output = Command::new(&self.bin)
             .args(self.provider.version_args())
             .output()
-            .map_err(|source| HarnessError::Run {
+            .map_err(|error| HarnessError::Run {
                 bin: self.bin.clone(),
-                source,
+                error,
             })?;
         let said = String::from_utf8_lossy(&output.stdout);
         Version::find(&said).ok_or_else(|| HarnessError::NoVersion {

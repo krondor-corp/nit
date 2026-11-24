@@ -37,12 +37,8 @@ pub enum CheckoutError {
     UnknownBase(String),
     #[error("{path}: {msg}")]
     Config { path: PathBuf, msg: String },
-    #[error("{path}: {source}")]
-    Io {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("{path}: {error}")]
+    Io { path: PathBuf, error: io::Error },
     /// The worktree exists but its setup did not finish. It is left in
     /// place so the failure can be looked at; `nit worktree remove` clears it.
     #[error("on_create failed ({status}) in {path} — the worktree is kept; fix it there or remove it\n{output}")]
@@ -281,9 +277,9 @@ impl Checkout {
                 continue;
             }
             let to = worktree.join(relative);
-            let io = |source| CheckoutError::Io {
+            let io = |error| CheckoutError::Io {
                 path: to.clone(),
-                source,
+                error,
             };
             if let Some(parent) = to.parent() {
                 fs::create_dir_all(parent).map_err(io)?;
@@ -300,9 +296,9 @@ impl Checkout {
             .arg(command)
             .current_dir(worktree)
             .output()
-            .map_err(|source| CheckoutError::Io {
+            .map_err(|error| CheckoutError::Io {
                 path: worktree.to_path_buf(),
-                source,
+                error,
             })?;
         if output.status.success() {
             return Ok(());

@@ -7,7 +7,7 @@ use std::process::Command;
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
     #[error("could not run git: {0}")]
-    Spawn(#[source] io::Error),
+    Spawn(io::Error),
     /// git ran and said no. `stderr` is its own words.
     #[error("git {args}: {stderr}")]
     Failed { args: String, stderr: String },

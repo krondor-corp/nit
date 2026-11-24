@@ -41,11 +41,10 @@ pub struct Launch<'a> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MuxError {
-    #[error("could not run {program}: {source}")]
+    #[error("could not run {program}: {error}")]
     Spawn {
         program: &'static str,
-        #[source]
-        source: io::Error,
+        error: io::Error,
     },
     /// The multiplexer ran and said no. `output` is its own words.
     #[error("{command}: {output}")]
@@ -92,7 +91,7 @@ async fn run(program: &'static str, args: &[&str]) -> Result<Output, MuxError> {
         .args(args)
         .output()
         .await
-        .map_err(|source| MuxError::Spawn { program, source })?;
+        .map_err(|error| MuxError::Spawn { program, error })?;
     if output.status.success() {
         return Ok(output);
     }

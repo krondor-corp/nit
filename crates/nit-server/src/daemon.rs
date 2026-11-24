@@ -32,12 +32,8 @@ pub enum DaemonError {
     Query(#[from] sqlx::Error),
     #[error(transparent)]
     Mux(#[from] MuxError),
-    #[error("{}: {source}", .path.display())]
-    DataDir {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("{}: {error}", .path.display())]
+    DataDir { path: PathBuf, error: io::Error },
     #[error(transparent)]
     Config(#[from] ConfigError),
 }
@@ -49,9 +45,9 @@ pub async fn run(environment: Environment) -> Result<(), DaemonError> {
     let mux = mux::from_config(&environment.mux, environment.mux_server.clone())?;
     // Opening the database made the directory.
     let data_dir =
-        fs::canonicalize(&environment.data_dir).map_err(|source| DaemonError::DataDir {
+        fs::canonicalize(&environment.data_dir).map_err(|error| DaemonError::DataDir {
             path: environment.data_dir.clone(),
-            source,
+            error,
         })?;
     let interrupted = Worktree::fail_interrupted(&db).await?;
     if interrupted > 0 {

@@ -44,12 +44,8 @@ impl Reported {
 pub enum HooksError {
     #[error("could not find Claude Code's settings: set CLAUDE_CONFIG_DIR or HOME")]
     NoSettingsDir,
-    #[error("{path}: {source}")]
-    Io {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("{path}: {error}")]
+    Io { path: PathBuf, error: io::Error },
     #[error("{path} is not JSON nit can edit ({msg}); it was left as it is")]
     Unreadable { path: PathBuf, msg: String },
 }
@@ -122,7 +118,7 @@ impl Hooks {
                 msg: e.to_string(),
             })?,
             Err(e) if e.kind() == ErrorKind::NotFound => json!({}),
-            Err(source) => return Err(HooksError::Io { path, source }),
+            Err(error) => return Err(HooksError::Io { path, error }),
         };
         Ok(Self { path, settings })
     }
@@ -167,9 +163,9 @@ impl Hooks {
     /// Replace the settings file in one step: a session reading it
     /// mid-write never sees half of it.
     pub fn save(&self) -> Result<(), HooksError> {
-        let io = |source| HooksError::Io {
+        let io = |error| HooksError::Io {
             path: self.path.clone(),
-            source,
+            error,
         };
         let mut text = serde_json::to_string_pretty(&self.settings).map_err(|e| io(e.into()))?;
         text.push('\n');

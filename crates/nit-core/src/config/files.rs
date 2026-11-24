@@ -27,9 +27,9 @@ pub fn config_path() -> Result<PathBuf, ConfigError> {
 /// NOTE(canonical): the one place old file names are known.
 pub(super) fn carry_over(dir: &Path) -> Result<(), ConfigError> {
     let moved = |from: &Path, to: &Path| {
-        fs::rename(from, to).map_err(|source| ConfigError::Io {
+        fs::rename(from, to).map_err(|error| ConfigError::Io {
             path: from.to_path_buf(),
-            source,
+            error,
         })
     };
     let config = dir.join(CONFIG_FILE);

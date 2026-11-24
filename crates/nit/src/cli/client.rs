@@ -28,20 +28,19 @@ pub struct Client {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
-    #[error("could not reach the nit daemon ({}): {source}", socket.display())]
+    #[error("could not reach the nit daemon ({}): {error}", socket.display())]
     Transport {
         socket: PathBuf,
-        #[source]
-        source: reqwest::Error,
+        error: reqwest::Error,
     },
     #[error("the nit daemon answered HTTP {0}")]
     Status(u16),
     #[error("{message} (rpc error {code})")]
     Rpc { code: i64, message: String },
     #[error("could not encode the request: {0}")]
-    Encode(#[source] serde_json::Error),
+    Encode(serde_json::Error),
     #[error("the daemon's answer was not what this nit expects: {0}")]
-    Decode(#[source] serde_json::Error),
+    Decode(serde_json::Error),
     #[error("the daemon's answer was not what this nit expects: {0}")]
     Shape(&'static str),
 }
@@ -79,11 +78,11 @@ impl Client {
             .post(format!("{BASE}{path}"))
             .json(&body)
             .send()
-            .map_err(|source| self.transport(source))?;
+            .map_err(|error| self.transport(error))?;
         let envelope: Value = self
             .checked(response)?
             .json()
-            .map_err(|source| self.transport(source))?;
+            .map_err(|error| self.transport(error))?;
         if let Some(error) = envelope.get("error").filter(|e| !e.is_null()) {
             return Err(ClientError::Rpc {
                 code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
@@ -97,10 +96,10 @@ impl Client {
         Ok(envelope.get("result").cloned().unwrap_or(Value::Null))
     }
 
-    fn transport(&self, source: reqwest::Error) -> ClientError {
+    fn transport(&self, error: reqwest::Error) -> ClientError {
         ClientError::Transport {
             socket: self.socket.clone(),
-            source,
+            error,
         }
     }
 

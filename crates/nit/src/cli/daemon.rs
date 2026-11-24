@@ -31,12 +31,8 @@ pub enum StartError {
     NotRunning,
     #[error("could not work out where to keep the daemon's log: set NIT_DATA_DIR or HOME")]
     NoDataDir,
-    #[error("could not start the nit daemon ({path}): {source}")]
-    Spawn {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("could not start the nit daemon ({path}): {error}")]
+    Spawn { path: PathBuf, error: io::Error },
     #[error("the nit daemon stopped as it started; its log is {}\n{tail}", log.display())]
     Died { log: PathBuf, tail: String },
     #[error("the nit daemon did not answer within {}s; its log is {}", START_TIMEOUT.as_secs(), log.display())]
@@ -67,9 +63,9 @@ pub fn ensure(socket: &Path) -> Result<(), StartError> {
 /// Start a daemon in the background and wait for it to answer.
 pub fn start(socket: &Path) -> Result<(), StartError> {
     let log = log_path().ok_or(StartError::NoDataDir)?;
-    let spawn = |path: &Path, source| StartError::Spawn {
+    let spawn = |path: &Path, error| StartError::Spawn {
         path: path.to_path_buf(),
-        source,
+        error,
     };
     if let Some(parent) = log.parent() {
         fs::create_dir_all(parent).map_err(|e| spawn(parent, e))?;

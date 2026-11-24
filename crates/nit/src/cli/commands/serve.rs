@@ -26,7 +26,7 @@ pub enum ServeError {
     #[error(transparent)]
     Environment(#[from] EnvironmentError),
     #[error("could not start the async runtime: {0}")]
-    Runtime(#[source] io::Error),
+    Runtime(io::Error),
     #[error(transparent)]
     Daemon(#[from] DaemonError),
 }

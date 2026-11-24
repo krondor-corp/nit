@@ -1,3 +1,6 @@
+//! A checkout and its worktrees, against real git in temporary
+//! repositories.
+
 use std::fs;
 use std::path::Path;
 

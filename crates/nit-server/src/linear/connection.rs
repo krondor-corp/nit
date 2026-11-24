@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 
 use nit_core::names::ConnectionName;
 
-use super::linear::Linear;
+use super::workspace::Linear;
 use crate::database::{Database, DbText};
 
 #[derive(Debug, Clone, sqlx::FromRow)]

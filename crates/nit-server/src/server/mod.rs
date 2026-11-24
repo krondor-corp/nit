@@ -24,21 +24,17 @@ pub struct SocketServer;
 pub enum SocketError {
     #[error("a nit daemon is already running for this account ({0})")]
     Running(String),
-    #[error("{path}: {source}")]
-    Io {
-        path: String,
-        #[source]
-        source: io::Error,
-    },
+    #[error("{path}: {error}")]
+    Io { path: String, error: io::Error },
 }
 
 /// Listen on `path`, readable by this account only. A socket left by a
 /// daemon that died is taken over; one a daemon is answering on is not.
 pub async fn bind_socket(path: &Path) -> Result<UnixListener, SocketError> {
     let shown = path.display().to_string();
-    let io = |source| SocketError::Io {
+    let io = |error| SocketError::Io {
         path: shown.clone(),
-        source,
+        error,
     };
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io)?;
