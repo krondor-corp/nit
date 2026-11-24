@@ -47,11 +47,10 @@ and still describe a central server with workspaces and shared context.
   context and skills live in the repo; planning documents live in
   Linear.
 - **No web client, no user accounts, no sign-in.** Unchanged.
-- **GitHub feedback**: the nit that spawned a worker polls that
-  worker's PR and delivers what is new (review comments, a failing
-  check, a conflict) to its session, queued until the agent is idle.
-  An agent answers and resolves review threads through nit, never by
-  posting to GitHub itself.
+- **Feedback is threads** (decided 2026-11-24, see "The feedback
+  loop"): GitHub reviews, CI, conflicts and your own diff comments are
+  all threads in nit's database, kept for good. The agent must answer
+  every one it is given, through nit.
 - **Hooks are installed once per harness**, into its own settings.
 
 - **Everything the account sets is under `nit config`**: the config
@@ -412,6 +411,45 @@ built; see "Built" above. Left:
 - **Don't hard-code the flat case** (for Phase 5): a PR's base may be
   another PR's branch.
 
+### The feedback loop (decided 2026-11-24)
+
+GitHub and the review loop are one thing: feedback, held as threads.
+The model is built first, with GitHub as its first source and your own
+diff comments next. This replaces jig's nudges, which re-sent a failing
+check on a timer for as long as it failed, whatever the agent did.
+
+- **One record per item**: a review thread, a failing check on a commit,
+  a conflict, your comment on a diff. Each has its history and a status.
+  Nothing in a thread is deleted: messages, what was delivered and when,
+  and the outcome (the commit that answered it, the reason it was
+  ignored) are the record Phase 7 learns from. Session transcripts are
+  left for Phase 7.
+- **What is watched**: the PRs of nit's workers only.
+- **CI**: a failure is raised once for the commit it happened on. A new
+  failing commit raises it again; nothing else does.
+- **Conflicts and a moved base**: nit rebases when that applies cleanly.
+  Only a real conflict becomes a thread.
+- **Delivery**: when the agent stops working. A review (from GitHub or
+  from nit) arrives as one unit; single comments go as they come, with
+  whatever else is waiting.
+- **The agent must answer every item it is given**, through nit's
+  tools: reply, resolve with a reason, ignore with a reason, or escalate
+  to your inbox with a note. nit's Stop hook does not let a turn end
+  while an item it was given is unanswered. If the agent cannot answer
+  (its tools are broken, say), nit escalates for it after a few blocked
+  stops, saying so.
+- **Nothing is delivered again on a timer.** An item is delivered once;
+  you can reopen anything (an ignored flake, a resolved thread) and it is
+  delivered again with your note. You can resolve or ignore too.
+- **GitHub threads stay GitHub threads**: the agent's reply is posted
+  back there, and the thread resolved there when nit's is. The agent
+  never posts to GitHub itself, so nit knows its own comments.
+- **Live work can be commented on**, before any PR, through snapshots
+  (below).
+- **Where you see it**: the terminal UI (moved up from "Later"), whose
+  inbox is the only notification for now. Notifications on other
+  devices come later.
+
 ### Phase 4 — The review loop
 
 *The centre of the product. Its model is the hard part: prototype it
@@ -428,6 +466,8 @@ before building much on top.*
 - **What changed since**: the diff between the snapshot you commented on
   and now.
 - **An inbox**: threads waiting on you, across every worker.
+- **The terminal UI** (octorus-inspired, ratatui): workers, diffs,
+  threads, the inbox. Built with this phase, not later.
 - **The harness adapter**: deliver a message, know when a turn ends and
   what was said, expose tools. Claude Code first.
 - **Don't hard-code the flat case** (for Phase 5): a thread can be routed
@@ -465,10 +505,9 @@ Tickets' blocked-by relation gets a second reading here: jig read it as
 "wait until the blocker has merged"; in a stack it means "start on top of
 the blocker's branch now".
 
-### Phase 6 — GitHub reviews in the same model
+### Phase 6 — merged into the feedback loop
 
-- Outside reviews pulled in as threads.
-- The agent's replies posted back to the GitHub thread.
+GitHub reviews are the feedback loop's first source (above).
 
 ### Phase 7 — Learning from the conversations
 
@@ -486,7 +525,8 @@ propose, a person decides".
 
 ### Later
 
-- **A terminal UI**: workers, diffs and threads.
+- **Notifications elsewhere**: on a phone, another app, for a nit on a
+  machine you are not at.
 - **Peek and type**: see a session's screen and send it keys through the
   server, for any multiplexer.
 - **Isolation**: sandboxing agents beyond a worktree. Needed before
