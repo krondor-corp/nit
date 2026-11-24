@@ -7,7 +7,7 @@ use crate::Method;
 
 pub const NAME: &str = "server_info";
 
-/// What server this is — no input.
+/// What daemon this is — no input.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {}
 
@@ -20,7 +20,20 @@ impl Method for ServerInfo {
 pub struct ServerInfoOutput {
     pub name: String,
     pub version: String,
-    /// The procedures this server serves over `/rpc`, by name.
+    /// The daemon's process id.
+    pub pid: u32,
+    /// When it started, RFC 3339.
+    pub started_at: String,
+    /// The unix socket the account's own commands call.
+    pub socket: String,
+    /// The TCP address it also listens on, for callers with a key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen_address: Option<String>,
+    /// Where it keeps the database and workers' files.
+    pub data_dir: String,
+    /// The multiplexer workers' sessions go in.
+    pub mux: String,
+    /// The procedures it serves over `/rpc`, by name.
     pub procedures: Vec<String>,
     /// The subset of those exposed to agents as MCP tools over `/mcp`.
     pub mcp_tools: Vec<String>,

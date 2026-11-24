@@ -15,6 +15,7 @@ use axum::http::header::{
 };
 use axum::http::{Request, Response, StatusCode};
 use axum::Router;
+use chrono::Utc;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -25,7 +26,7 @@ use nit_server::admin;
 use nit_server::db::Database;
 use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
-use nit_server::state::AppState;
+use nit_server::state::{AppState, Place};
 
 pub struct Server {
     pub state: AppState,
@@ -35,6 +36,8 @@ pub struct Server {
     /// The server's data directory, and room for a test's repos.
     pub dir: TempDir,
     router: Router,
+    /// The same server as its own socket serves it.
+    local: Router,
 }
 
 /// What came back: the status, the headers that matter, the body.
@@ -68,10 +71,17 @@ impl Server {
         let db = Database::in_memory().await.unwrap();
         let dir = TempDir::new().unwrap();
         let data = dir.path().canonicalize().unwrap().join("data");
-        let agents = dir.path().join("agents.toml");
-        let state = AppState::new("127.0.0.1:7410".parse().unwrap(), db, data, mux, agents);
+        let place = Place {
+            socket: data.join("nit.sock"),
+            data_dir: data,
+            listen_address: None,
+            agents_file: dir.path().join("agents.toml"),
+            started_at: Utc::now(),
+        };
+        let state = AppState::new(db, place, mux);
         let server = Self {
             router: http::router(state.clone()),
+            local: http::local_router(state.clone()),
             state,
             mux: memory,
             dir,
@@ -103,7 +113,7 @@ impl Server {
 
     /// Replace the machine's `agents.toml`.
     pub fn agents(&self, text: &str) {
-        fs::write(&self.state.agents_file, text).unwrap();
+        fs::write(&self.state.place.agents_file, text).unwrap();
     }
 
     /// A git repository with one commit, under the test's directory. Its
@@ -161,7 +171,22 @@ impl Server {
     }
 
     pub async fn send(&self, request: Request<Body>) -> Reply {
-        let response: Response<_> = self.router.clone().oneshot(request).await.unwrap();
+        Self::answer(self.router.clone(), request).await
+    }
+
+    /// One JSON-RPC call over the daemon's own socket, as the account
+    /// makes it: with no key.
+    pub async fn local(&self, method: &str, params: Value) -> Value {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let request = Request::post("/rpc")
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        Self::answer(self.local.clone(), request).await.json()
+    }
+
+    async fn answer(router: Router, request: Request<Body>) -> Reply {
+        let response: Response<_> = router.oneshot(request).await.unwrap();
         let status = response.status();
         let header = |name| {
             response

@@ -49,12 +49,12 @@ fn choose(agents: &Path, spawn: Option<&str>, repo: Option<&str>) -> Result<Chos
 /// The agents on this machine, as the file says now: an edit needs no
 /// restart.
 pub async fn load_agents(state: &AppState) -> Result<Agents, AgentsError> {
-    let path = state.agents_file.clone();
+    let path = state.place.agents_file.clone();
     spawn_blocking(move || Agents::load_from(&path))
         .await
         .unwrap_or_else(|e| {
             Err(AgentsError::Invalid {
-                path: state.agents_file.clone(),
+                path: state.place.agents_file.clone(),
                 msg: e.to_string(),
             })
         })
@@ -107,7 +107,7 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
     worker.claim_worktree(db, Some(&prepared.path)).await?;
 
     worker.enter(db, Phase::Session).await?;
-    let agents = state.agents_file.clone();
+    let agents = state.place.agents_file.clone();
     let named = worker.agent().map(str::to_string);
     let chosen =
         spawn_blocking(move || choose(&agents, named.as_deref(), prepared.agent.as_deref()))
@@ -122,7 +122,7 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
     let name = format!("worker:{}/{}", worker.repo(), worker.branch());
     let (key, token) = ApiKey::mint(db, &name).await?;
     let env = env_file(state, worker.id());
-    let started = match write_env(&env, &state.server_url(), &token, worker.id()) {
+    let started = match write_env(&env, &state.place.socket, &token, worker.id()) {
         Ok(()) => {
             let line = session_line(&env, &command, worker.prompt());
             state
@@ -177,18 +177,22 @@ fn prepare(root: &Path, branch: &str, base: Option<String>) -> Result<Prepared, 
 
 /// Where a worker's session reads its environment from.
 fn env_file(state: &AppState, id: Uuid) -> PathBuf {
-    state.data_dir.join("workers").join(format!("{id}.env"))
+    state
+        .place
+        .data_dir
+        .join("workers")
+        .join(format!("{id}.env"))
 }
 
 /// The session's way back to the server. A file the session sources,
 /// readable only by this account, so the key is never on a command line.
-fn write_env(path: &Path, server: &str, token: &str, id: Uuid) -> io::Result<()> {
+fn write_env(path: &Path, socket: &Path, token: &str, id: Uuid) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let text = format!(
-        "export NIT_SERVER={}\nexport NIT_API_KEY={}\nexport NIT_WORKER={}\n",
-        quoted(server),
+        "export NIT_SOCKET={}\nexport NIT_API_KEY={}\nexport NIT_WORKER={}\n",
+        quoted(&socket.to_string_lossy()),
         quoted(token),
         quoted(&id.to_string()),
     );

@@ -4,7 +4,6 @@
 //! no sessions, cookies or sign-in pages: a key is minted on nit's
 //! machine (`nit key create`) and sent as a bearer token.
 
-use axum::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use axum::http::request::Parts;
@@ -14,6 +13,11 @@ use axum::response::{IntoResponse, Response};
 use crate::auth::{ApiKey, Caller};
 use crate::server::procedures::Ctx;
 use crate::state::AppState;
+
+/// Marks a request that came in over the daemon's unix socket. Only the
+/// account can reach that socket, so such a request needs no key.
+#[derive(Debug, Clone, Copy)]
+pub struct Local;
 
 /// The caller behind an `/rpc` or `/mcp` call, once the request has
 /// shown who it is.
@@ -29,7 +33,6 @@ impl Authenticated {
     }
 }
 
-#[async_trait]
 impl FromRequestParts<AppState> for Authenticated {
     type Rejection = Response;
 
@@ -37,7 +40,14 @@ impl FromRequestParts<AppState> for Authenticated {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let token = bearer_token(&parts.headers).ok_or_else(unauthorized)?;
+        // A key says who is calling wherever it is sent: a worker's
+        // session uses the socket too, and is still that worker.
+        let Some(token) = bearer_token(&parts.headers) else {
+            return match parts.extensions.get::<Local>() {
+                Some(Local) => Ok(Authenticated(Caller::Owner)),
+                None => Err(unauthorized()),
+            };
+        };
         let api_key = ApiKey::verify(&state.db, &token)
             .await
             .map_err(internal)?

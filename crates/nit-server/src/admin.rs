@@ -1,10 +1,8 @@
 //! What the account does on nit's own machine: mint, list and revoke
 //! the keys other callers use.
 //!
-//! These run against the database directly (`nit key …`), not through
-//! the server: being able to run them is being able to read the
-//! database, which is the authority. A running server sees the changes
-//! at once.
+//! What `nit key …` asks for, through the key procedures, which only
+//! the account itself may call.
 
 use crate::auth::ApiKey;
 use crate::db::Database;

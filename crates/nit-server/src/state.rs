@@ -1,9 +1,11 @@
-//! The shared handle passed to every handler and service. Cheap to clone:
-//! everything inside is a pool, an `Arc`, or small.
+//! Shared application state.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use tokio::sync::Notify;
 
 use nit_api::{auth, repos, server, workers};
 
@@ -12,12 +14,10 @@ use crate::mux::Multiplexer;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
 
-/// The procedures exposed to agents as MCP tools: an opt-in subset of the
-/// registry. Everything in the registry is callable over `/rpc`; only
-/// what is named here is advertised and callable over `/mcp`.
-///
-/// NOTE(canonical): making a procedure an agent tool is adding its name
-/// here, nothing else.
+/// NOTE(canonical): the procedures an agent is offered as MCP tools.
+/// Everything registered is callable over `/rpc`; a tool is only shown
+/// to agents if it is named here. A procedure that changes or destroys
+/// something goes in deliberately, never by default.
 pub const MCP_CATALOGUE: &[&str] = &[
     auth::whoami::NAME,
     server::info::NAME,
@@ -25,16 +25,28 @@ pub const MCP_CATALOGUE: &[&str] = &[
     workers::ls::NAME,
 ];
 
+/// Where the daemon is and what it was started with.
+#[derive(Debug, Clone)]
+pub struct Place {
+    /// Where the daemon keeps its own files, absolute.
+    pub data_dir: PathBuf,
+    /// The unix socket the account's own commands call.
+    pub socket: PathBuf,
+    /// The TCP address it also listens on, if any.
+    pub listen_address: Option<SocketAddr>,
+    /// The machine's `agents.toml`: what workers can run.
+    pub agents_file: PathBuf,
+    pub started_at: DateTime<Utc>,
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Database,
-    pub listen_address: SocketAddr,
-    /// Where the server keeps its own files, absolute.
-    pub data_dir: PathBuf,
+    pub place: Arc<Place>,
     /// Where workers' sessions are started.
     pub mux: Arc<dyn Multiplexer>,
-    /// The machine's `agents.toml`: what workers can run.
-    pub agents_file: PathBuf,
+    /// Told when the daemon has been asked to stop.
+    pub stop: Arc<Notify>,
     /// Every procedure, served raw over `/rpc`.
     pub procedures: ProcedureRegistry,
     /// The same procedures, the catalogued ones, as MCP tools over `/mcp`.
@@ -42,33 +54,16 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(
-        listen_address: SocketAddr,
-        db: Database,
-        data_dir: PathBuf,
-        mux: Arc<dyn Multiplexer>,
-        agents_file: PathBuf,
-    ) -> Self {
+    pub fn new(db: Database, place: Place, mux: Arc<dyn Multiplexer>) -> Self {
         let procedures = procedures::registry();
         let mcp = McpServer::new(procedures.clone(), MCP_CATALOGUE);
         Self {
             db,
-            listen_address,
-            data_dir,
+            place: Arc::new(place),
             mux,
-            agents_file,
+            stop: Arc::new(Notify::new()),
             procedures,
             mcp,
-        }
-    }
-
-    /// Where a session on this machine reaches the server.
-    pub fn server_url(&self) -> String {
-        let address = self.listen_address;
-        if address.ip().is_unspecified() {
-            format!("http://127.0.0.1:{}", address.port())
-        } else {
-            format!("http://{address}")
         }
     }
 }

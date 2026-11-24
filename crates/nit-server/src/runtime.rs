@@ -14,7 +14,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use tokio::signal::unix::{signal, SignalKind};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 use tokio::task::JoinHandle;
 
 /// How long services get to finish after a signal before the process exits
@@ -66,9 +66,9 @@ impl ShutdownHandle {
         self.handles.push(service);
     }
 
-    /// Block until a signal arrives (or a service ends on its own), then
-    /// give the rest [`SHUTDOWN_TIMEOUT`] to finish.
-    pub async fn wait(mut self) {
+    /// Block until a signal arrives, `stop` is notified, or a service ends
+    /// on its own; then give the rest [`SHUTDOWN_TIMEOUT`] to finish.
+    pub async fn wait(mut self, stop: &Notify) {
         let mut sigint = signal(SignalKind::interrupt()).expect("SIGINT handler");
         let mut sigterm = signal(SignalKind::terminate()).expect("SIGTERM handler");
         let mut ended = None;
@@ -77,6 +77,7 @@ impl ShutdownHandle {
             tokio::select! {
                 _ = sigint.recv() => tracing::info!("SIGINT: shutting down"),
                 _ = sigterm.recv() => tracing::info!("SIGTERM: shutting down"),
+                _ = stop.notified() => tracing::info!("asked to stop: shutting down"),
                 index = any_ended => ended = Some(index),
             }
         }

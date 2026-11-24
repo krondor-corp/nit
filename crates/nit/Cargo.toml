@@ -3,7 +3,7 @@ name = "nit"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The nit command line: local worktrees, and a client for a nit server"
+description = "nit: the command line and the daemon behind it, in one binary"
 
 [[bin]]
 name = "nit"
@@ -12,6 +12,9 @@ path = "src/main.rs"
 [dependencies]
 nit-api = { workspace = true }
 nit-core = { workspace = true }
+nit-server = { workspace = true }
+tokio = { workspace = true }
+tracing-subscriber = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
 toml = { workspace = true }

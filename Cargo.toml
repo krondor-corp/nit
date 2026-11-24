@@ -12,6 +12,7 @@ repository = "https://github.com/krondor-corp/nit"
 # Internal
 nit-api = { path = "crates/nit-api" }
 nit-core = { path = "crates/nit-core" }
+nit-server = { path = "crates/nit-server" }
 
 # Async runtime (server only — the CLI and nit-core are synchronous)
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "fs"] }
@@ -24,7 +25,7 @@ schemars = "0.8"
 toml = "0.8"
 
 # Web framework
-axum = { version = "0.7", features = ["macros"] }
+axum = { version = "0.8", features = ["macros"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["trace", "set-header"] }
 

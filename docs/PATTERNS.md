@@ -11,14 +11,41 @@ pack (procedures, MCP) and generic (the server runtime).
 | `nit-api` | nothing of ours | no — data shapes only |
 | `nit-core` | nothing of ours | no |
 | `nit-server` | `nit-api`, `nit-core` | yes (tokio) |
-| `nit` (CLI) | `nit-api`, `nit-core` | no — a blocking HTTP client |
+| `nit` (the binary) | all three | no, except `nit serve` |
 
-The async runtime stays in the server. The CLI and `nit-core` are plain
-synchronous Rust; the server calls `nit-core` inside `spawn_blocking`.
+The async runtime stays in the daemon. Commands and `nit-core` are plain
+synchronous Rust; the daemon calls `nit-core` inside `spawn_blocking`,
+and `nit serve` is the one command that starts a runtime.
+
+## The daemon and its socket
+
+One nit serves one OS account. The daemon is `nit serve`, the same
+binary as the commands, and it is always what does the work.
+
+- **Every command is a call to the daemon.** A command never opens the
+  database or reads nit's files itself. That is what lets the same
+  command work against this account's daemon or one at an address, and
+  what keeps "which machine am I on" out of every command.
+- **The account reaches its daemon over a unix socket**
+  (`server::bind_socket`, mode 0600). Reaching it is being the account,
+  so a call there needs no key: it is `Caller::Owner`. A call that does
+  bring a key is that key's, wherever it arrives; a worker's session
+  uses the socket and is still that worker.
+- **The same router is served on a TCP address** when `LISTEN_ADDRESS`
+  is set (`http::router` and `http::local_router` differ by one
+  marker). There, every call needs a key.
+- **A command starts the daemon when nothing answers**
+  (`cli/daemon.rs`), in the background, in its own process group, with
+  its output in the data directory. `nit hook` never does: with no
+  daemon there is nobody to tell.
+- **One daemon per account**: it binds the socket before anything else,
+  and a second one finds the first answering and stops.
+- **Paths come from one place**, `nit_core::paths`, so the daemon and
+  the commands agree on where the socket and the data are.
 
 ## Procedures
 
-Every operation a client or an agent can ask the server for is a
+Every operation a command or an agent can ask the daemon for is a
 **procedure**: typed input, typed output, one `run`.
 
 1. **The contract**, in `nit-api`: an input struct implementing `Method`
@@ -45,64 +72,41 @@ A procedure's error is one of three: `InvalidParams` (the caller's
 mistake), `Failed` (a domain failure — over MCP this is an `isError`
 result the agent can read, not a protocol error), `Internal`.
 
-A procedure gets a `Ctx`: the API key that is calling, the workspace it
-acts in, and the app state. It never sees HTTP.
+A procedure gets a `Ctx`: who is calling (`Caller::Owner` or
+`Caller::Key`) and the app state. It never sees HTTP. One that only the
+account may run says so first, with `ctx.owner_only(...)`.
 
 Don't add a bespoke endpoint for something a procedure can do. The
 only endpoint that isn't one is health.
 
 ## Subjects and delivery
 
-`nit-server` is organized by **subject** — `auth`, `workspaces`, `docs`,
-`repos`, `workers` — each
-owning its models and queries. `server/` is the delivery layer: HTTP
-handlers and procedures. Delivery depends on subjects; a subject never
-imports from `server/`.
+`nit-server` is organized by **subject** — `auth`, `repos`, `workers` —
+each owning its models and queries. `server/` is the delivery layer:
+HTTP handlers and procedures. Delivery depends on subjects; a subject
+never imports from `server/`.
 
 Models have private fields and public getters. Queries are methods on the
-model (`Workspace::find_by_slug`), taking `&Database`.
+model (`Repo::find`), taking `&Database`.
 
-## Workspaces
-
-Everything belongs to a workspace. New tables carry `workspace_id`. A
-call acts in exactly one workspace: its API key's.
-
-A workspace separates data. It does not isolate execution; see
-ROADMAP.md.
-
-## Documents
-
-Shared context is text at a path in a workspace, with tags
-(`crates/nit-server/src/docs/`). Three rules:
-
-- **Every change is a version.** `documents` holds the latest;
-  `document_versions` holds all of them, each with the key it came
-  through. Changes go only through `docs::write`, `edit` and
-  `remove`.
-- **Deleting keeps the history.** The row is marked, not removed.
-- **A write can name the version it expects** (`expect_version`; 0 for
-  "nothing there"). Anything that reads then writes — an editor, an agent
-  — passes it, and gets a conflict instead of overwriting.
-
-Paths and tags are checked once, into `DocPath` and `Tag`; a bad one is
-the caller's mistake (`InvalidParams`), not a domain failure.
+There are no workspaces and no users: what is in the database belongs to
+the account the daemon runs as.
 
 ## Keys
 
 There are no user accounts, sessions or sign-in pages.
 
-- **A caller is an API key.** A key acts in one workspace, and holding it
-  is the whole of the authority. `Caller` (`server/http/auth.rs`) is the
-  one extractor: a live bearer token, or a 401.
-- **Keys are made on the server's machine**, never over HTTP:
-  `nit-server workspace create`, `nit-server key create | ls | revoke`
-  (`src/admin.rs`, wired in `main.rs`). They open the database directly;
-  being able to run them is being able to read it. A running server sees
-  the change at once.
+- **A key is for a caller that is not the account**: a worker's session
+  calling back, or someone reaching the daemon at its TCP address.
+  Holding it is the whole of the authority. `Authenticated`
+  (`server/http/auth.rs`) is the one extractor.
+- **Only the account manages keys**: `key_create`, `key_ls` and
+  `key_revoke` refuse a caller that came with one. So does
+  `server_stop`.
 - **A token is shown once.** Only its SHA-256 is stored; `key ls` shows
   the first characters, which is also what `key revoke` takes.
-- **The CLI** (`nit login`) is given a key, checks the server accepts it,
-  and saves it. It never mints one.
+- **`nit login`** is given a key for a daemon at an address, checks it is
+  accepted, and saves it. It never mints one.
 
 ## Workers
 
@@ -126,7 +130,7 @@ its repo and branch, and a branch has one worker.
   kept by a timer: a session that ended is seen as `exited` on the next
   `worker_ls`.
 - **A session calls back with its own key**, minted at spawn and revoked
-  at removal. `NIT_SERVER`, `NIT_API_KEY` and `NIT_WORKER` reach it
+  at removal. `NIT_SOCKET`, `NIT_API_KEY` and `NIT_WORKER` reach it
   through a file under the data directory that only the account can
   read, which the session sources; the key is never on a command line.
 - **Nothing is flat**: a worker's base is any ref, and it can have a
@@ -199,9 +203,11 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
 - Results go to **stdout**; under `--json`, as JSON. A result type
   implements `Render` for its human form.
 - Progress and errors go to **stderr**, through `ui`.
-- **Local commands** (`nit worktree`) use `nit-core` and never touch the
-  network. **Server commands** go through `client::Client::call` with a
-  `nit_api::Method`.
+- **Commands go through `client::Client::call`** with a
+  `nit_api::Method`. `Ctx::client()` gives the client for the daemon the
+  invocation is for, starting this account's if it isn't running.
+- **Two commands still work on files themselves** and are moving behind
+  the daemon: `nit worktree` and `nit agent`.
 
 ## Code conventions
 
@@ -218,7 +224,8 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
   `a_revoked_key_stops_working_at_once`.
 - `nit-core`: real git, in temp repos.
 - `nit-server`: the real router over an in-memory database
-  (`tests/common`), with real git repos in a temp directory and the
-  remembering multiplexer. One test starts a real tmux session, on a
+  (`tests/common`), with real git repos in a temp directory, a stand-in
+  harness and the remembering multiplexer. `Server::rpc` calls with a
+  key, `Server::local` as the account does on its socket. One test starts a real tmux session, on a
   tmux server of its own that it ends.
 - A test for a bug is run against the unfixed code first, to see it fail.

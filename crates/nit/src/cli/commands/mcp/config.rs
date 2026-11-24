@@ -41,9 +41,11 @@ impl Op for McpConfig {
     type Error = McpConfigError;
 
     fn run(&self, ctx: &Ctx) -> Result<McpConfigOutput, McpConfigError> {
-        let client = ctx.client()?;
-        let key = client.api_key().ok_or(McpConfigError::NoKey)?;
-        Ok(McpConfigOutput(entry(&self.name, client.server(), key)))
+        // An agent's MCP client speaks HTTP to an address, so this is for
+        // a daemon that listens on one.
+        let server = ctx.server()?;
+        let key = ctx.api_key().ok_or(McpConfigError::NoKey)?;
+        Ok(McpConfigOutput(entry(&self.name, server, key)))
     }
 }
 

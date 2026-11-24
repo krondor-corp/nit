@@ -36,6 +36,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::harness::{Harness, Provider};
+use crate::paths::config_dir;
 
 pub const AGENTS_FILE: &str = "agents.toml";
 /// The harness, and so the agent, there is when none is configured.
@@ -59,20 +60,6 @@ pub enum AgentsError {
         known: String,
         path: PathBuf,
     },
-}
-
-/// NOTE(canonical): where nit keeps this account's files —
-/// `$NIT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/nit`, else `~/.config/nit`.
-/// The saved login and `agents.toml` both live here.
-pub fn config_dir() -> Option<PathBuf> {
-    let non_empty = |name: &str| env::var_os(name).filter(|v| !v.is_empty());
-    if let Some(dir) = non_empty("NIT_CONFIG_DIR") {
-        Some(PathBuf::from(dir))
-    } else if let Some(xdg) = non_empty("XDG_CONFIG_HOME") {
-        Some(PathBuf::from(xdg).join("nit"))
-    } else {
-        non_empty("HOME").map(|home| PathBuf::from(home).join(".config").join("nit"))
-    }
 }
 
 /// Where `agents.toml` is, whether or not it exists.

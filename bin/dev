@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 #
-# nit's dev loop: the server, restarted on a change under crates/. Ctrl-C
-# stops it.
+# nit's dev loop: the daemon in the foreground, restarted on a change
+# under crates/. Ctrl-C stops it.
 #
-# To call it you need a key. In another terminal, once:
-#   cargo run -p nit-server -- workspace create dev
-#   cargo run -p nit-server -- key create dev --name laptop
-#   nit login --server http://127.0.0.1:7410      # paste the key
-#
-# Everything the server reads from the environment can be set first (the
-# key commands above read the same NIT_DATA_DIR):
-#   LISTEN_ADDRESS=127.0.0.1:7411 NIT_DATA_DIR=/tmp/nit ./bin/dev
+# It is this account's daemon unless told otherwise, so stop a running
+# one first (`nit daemon stop`), or keep it apart:
+#   NIT_DATA_DIR=/tmp/nit-dev NIT_SOCKET=/tmp/nit-dev.sock ./bin/dev
+# and give the same two variables to the `nit` commands you try it with.
 
 set -euo pipefail
 
@@ -22,7 +18,7 @@ command -v cargo-watch >/dev/null 2>&1 || {
     exit 1
 }
 
-echo "==> watching the server (crates/)" >&2
+echo "==> watching the daemon (crates/)" >&2
 exec cargo watch --quiet \
     --watch crates --watch Cargo.toml \
-    --exec 'run -p nit-server'
+    --exec 'run -p nit -- serve'

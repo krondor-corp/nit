@@ -15,11 +15,13 @@ test:
 build:
 	cargo build --release
 
-# The nit CLI and nit-server, into ~/.cargo/bin.
+# nit into ~/.cargo/bin. A daemon that is running is the old binary until
+# it is restarted, so restart it if there is one.
 install:
 	cargo install --path crates/nit
-	cargo install --path crates/nit-server
+	@if nit daemon status 2>/dev/null | grep -q '^running'; then nit daemon restart; fi
 
-# The dev loop: the server, restarted when its source changes.
+# The dev loop: the daemon in the foreground, restarted when its source
+# changes.
 dev:
 	./bin/dev

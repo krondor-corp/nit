@@ -1,12 +1,15 @@
 //! One module per command.
 
 pub mod agent;
+pub mod daemon;
 pub mod hook;
 pub mod info;
+pub mod key;
 pub mod login;
 pub mod logout;
 pub mod mcp;
 pub mod repo;
+pub mod serve;
 pub mod spawn;
 pub mod version;
 pub mod whoami;

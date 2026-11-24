@@ -278,15 +278,14 @@ async fn a_worker_s_session_can_call_back_as_that_worker_and_its_key_never_shows
     assert!(!command.contains("nit_"), "{command}");
     let env = server
         .state
+        .place
         .data_dir
         .join("workers")
         .join(format!("{id}.env"));
     let text = fs::read_to_string(&env).unwrap();
     assert!(text.contains(&format!("NIT_WORKER='{id}'")), "{text}");
-    assert!(
-        text.contains("NIT_SERVER='http://127.0.0.1:7410'"),
-        "{text}"
-    );
+    let socket = server.state.place.socket.display();
+    assert!(text.contains(&format!("NIT_SOCKET='{socket}'")), "{text}");
     assert_eq!(
         fs::metadata(&env).unwrap().permissions().mode() & 0o777,
         0o600

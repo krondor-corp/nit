@@ -1,11 +1,13 @@
-//! The client for a nit server: typed procedure calls over `/rpc`, plus
-//! `/mcp` itself, for checking what an agent would see.
+//! The client for a nit daemon: typed procedure calls over `/rpc`, plus
+//! `/mcp` itself, for checking what an agent would see. It is HTTP
+//! either way: over the account's unix socket, or to an address.
 //!
 //! NOTE(canonical): server calls go through [`Client::call`] with a
 //! `nit_api::Method`. The method name and the output type both come from
 //! the input type, so a call can't name one method and send another's
 //! params.
 
+use std::path::Path;
 use std::time::Duration;
 
 use nit_api::Method;
@@ -16,8 +18,14 @@ use serde_json::{json, Value};
 /// How long one request may take. Nothing waits long.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The base every request to the socket is addressed to. The host is
+/// never resolved: the socket is where it goes.
+const LOCAL_BASE: &str = "http://nit";
+
 pub struct Client {
+    /// What the daemon is called in messages: an address, or the socket.
     server: String,
+    base: String,
     api_key: Option<String>,
     http: Http,
 }
@@ -47,9 +55,12 @@ pub enum ClientError {
 }
 
 impl Client {
-    pub fn new(server: &str, api_key: Option<String>) -> Self {
+    /// A client for the daemon at an address, which will want a key.
+    pub fn remote(server: &str, api_key: Option<String>) -> Self {
+        let server = server.trim_end_matches('/').to_string();
         Self {
-            server: server.trim_end_matches('/').to_string(),
+            base: server.clone(),
+            server,
             api_key,
             http: Http::builder()
                 .timeout(TIMEOUT)
@@ -58,12 +69,24 @@ impl Client {
         }
     }
 
-    pub fn server(&self) -> &str {
-        &self.server
+    /// A client for this account's own daemon, on its socket. A key is
+    /// only sent when the caller is something other than the account: a
+    /// worker's session.
+    pub fn local(socket: &Path, api_key: Option<String>) -> Self {
+        Self {
+            server: format!("the nit daemon ({})", socket.display()),
+            base: LOCAL_BASE.to_string(),
+            api_key,
+            http: Http::builder()
+                .timeout(TIMEOUT)
+                .unix_socket(socket.to_path_buf())
+                .build()
+                .expect("http client builds"),
+        }
     }
 
-    pub fn api_key(&self) -> Option<&str> {
-        self.api_key.as_deref()
+    pub fn server(&self) -> &str {
+        &self.server
     }
 
     /// Call a procedure: `client.call(&WhoAmI {})`.
@@ -101,7 +124,7 @@ impl Client {
     }
 
     fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.server)
+        format!("{}{path}", self.base)
     }
 
     fn send(&self, request: RequestBuilder) -> Result<Response, ClientError> {

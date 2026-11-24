@@ -1,6 +1,6 @@
 //! The saved login: `<config dir>/config.toml`.
 //!
-//! The config dir is `nit_core::agents::config_dir`'s. The file holds an API key, so it is written readable
+//! The config dir is `nit_core::paths::config_dir`'s. The file holds an API key, so it is written readable
 //! by its owner only.
 
 use std::fs;
@@ -9,7 +9,7 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use nit_core::agents::config_dir;
+use nit_core::paths::config_dir;
 use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "config.toml";

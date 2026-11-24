@@ -22,6 +22,7 @@
 //! procedure registered in [`registry`] — never a bespoke endpoint.
 
 pub mod auth;
+pub mod keys;
 pub mod repos;
 pub mod server;
 pub mod workers;
@@ -45,6 +46,19 @@ use crate::state::AppState;
 pub struct Ctx<'a> {
     pub caller: &'a Caller,
     pub state: &'a AppState,
+}
+
+impl Ctx<'_> {
+    /// Refuse anyone but the account nit runs as. `what` finishes "only
+    /// the account nit runs as can …".
+    pub fn owner_only(&self, what: &str) -> Result<(), ProcedureError> {
+        match self.caller {
+            Caller::Owner => Ok(()),
+            Caller::Key(_) => Err(ProcedureError::Failed(format!(
+                "only the account nit runs as can {what}"
+            ))),
+        }
+    }
 }
 
 /// Error from a procedure. `code()` maps to JSON-RPC error codes at the
@@ -216,6 +230,10 @@ pub fn registry() -> ProcedureRegistry {
     ProcedureRegistry::builder()
         .with::<auth::whoami::WhoAmI>()
         .with::<server::info::ServerInfo>()
+        .with::<server::stop::ServerStop>()
+        .with::<keys::create::KeyCreate>()
+        .with::<keys::ls::KeyLs>()
+        .with::<keys::revoke::KeyRevoke>()
         .with::<repos::add::RepoAdd>()
         .with::<repos::ls::RepoLs>()
         .with::<repos::rm::RepoRm>()

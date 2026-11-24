@@ -47,7 +47,7 @@ impl Op for Login {
         };
 
         // Nothing is saved until the server has accepted the key.
-        let client = Client::new(server, Some(key.clone()));
+        let client = Client::remote(server, Some(key.clone()));
         let me = client.call(&WhoAmI {}).map_err(|e| match e {
             ClientError::Unauthorized(server) => LoginError::Rejected(server),
             other => LoginError::Client(other),

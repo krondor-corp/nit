@@ -1,44 +1,52 @@
 # nit — project guide
 
-A server for coordinating coding agents, and a local tool for git
-worktrees. Read [ROADMAP.md](ROADMAP.md) first: it says what nit is for,
-what is decided, and what is next.
+Picks up issues, spawns coding agents on them in git worktrees, and
+tracks them: one binary with a daemon behind it, for one OS account.
+Read [ROADMAP.md](ROADMAP.md) first: it says what nit is for, what is
+decided, and what is next.
 
 ## Quick reference
 
 ```bash
 make check      # fmt, clippy, tests
 make test
-make dev        # the server on 127.0.0.1:7410, restarted on change
+make dev        # the daemon in the foreground, restarted on change
 cargo run -p nit -- <args>
 ```
 
 ## Where things are
 
-- `crates/nit` — the CLI. One struct per command, implementing `Op`.
-- `crates/nit-core` — local worktrees. Synchronous; no server, no network.
+- `crates/nit` — the binary. One struct per command, implementing `Op`.
+- `crates/nit-core` — worktrees, harnesses and agents, paths.
+  Synchronous; no network.
 - `crates/nit-api` — the wire contract: one file per procedure.
-- `crates/nit-server` — the server. Subject modules (`auth`,
-  `workspaces`, `docs`, `repos`, `workers`) own models and queries; `server/` delivers them
-  over HTTP and never the other way round.
+- `crates/nit-server` — the daemon, as a library. Subject modules
+  (`auth`, `repos`, `workers`) own models and queries; `server/`
+  delivers them over HTTP and never the other way round.
 
 ## Rules
 
 Conventions are in [docs/PATTERNS.md](docs/PATTERNS.md). The ones that
 matter most:
 
+- **Every command is a call to the daemon.** A command never reads or
+  writes nit's state itself, so it does not matter which machine it runs
+  on. (`nit serve` is the daemon; `nit worktree` and `nit agent` are the
+  remaining exceptions and are moving.)
 - **A new capability is a new procedure**, not a new endpoint. Its
   contract goes in `nit-api`, its execution in `nit-server`, and it is
   registered once.
-- **Everything belongs to a workspace.** A new table carries
-  `workspace_id`; a procedure acts in `ctx.workspace`.
-- **There are no users.** A caller is an API key in a workspace
-  (`ctx.api_key`). Keys are made on the server's machine
-  (`nit-server key …`, `src/admin.rs`), never over HTTP.
-- **`nit-core` stays local and synchronous.**
+- **One nit, one OS account.** There are no users and no workspaces. A
+  caller is the account itself (`Caller::Owner`, over the socket) or an
+  API key.
+- **`nit-core` stays synchronous.**
 - **Imports go at the top of the file.** No fully-qualified paths inline.
 - **Tests read as behaviour**: named for what a person or program
   observes, not for the function under test.
+- **Tests and experiments never touch the account's own daemon, agent
+  settings or multiplexer.** Set `NIT_DATA_DIR`, `NIT_CONFIG_DIR`,
+  `NIT_SOCKET` and `CLAUDE_CONFIG_DIR` to scratch paths, and use a
+  multiplexer server of your own.
 
 Some conventions are recorded as `NOTE(canonical)` doc comments on the
 code they govern. Search for that before adding a new way to do something

@@ -15,6 +15,7 @@ pub mod client;
 pub mod commands;
 pub mod config;
 pub mod ctx;
+pub mod daemon;
 pub mod editor;
 pub mod op;
 pub mod ui;
@@ -22,7 +23,8 @@ pub mod ui;
 use clap::Parser;
 
 use commands::{
-    agent, hook, info, login, logout, mcp, repo, spawn, version, whoami, worker, worktree,
+    agent, daemon as daemon_cmd, hook, info, key, login, logout, mcp, repo, serve, spawn, version,
+    whoami, worker, worktree,
 };
 use op::command_enum;
 
@@ -33,11 +35,11 @@ use op::command_enum;
     disable_help_subcommand = true
 )]
 pub struct Cli {
-    /// The nit server's URL (over NIT_SERVER and the saved login)
+    /// Another nit daemon's address, to talk to it and not this account's
     #[arg(long, global = true, env = "NIT_SERVER")]
     pub server: Option<String>,
 
-    /// API key (over NIT_API_KEY and the saved login)
+    /// API key for it (over NIT_API_KEY and the saved login)
     #[arg(long, global = true, env = "NIT_API_KEY", hide_env_values = true)]
     pub api_key: Option<String>,
 
@@ -59,7 +61,15 @@ command_enum! {
         /// Worktrees in this repository, under .nit/ (no server needed)
         #[command(subcommand, visible_alias = "wt")]
         Worktree(worktree::WorktreeCommand),
-        /// Save a server and an API key for it (keys are made on the server)
+        /// Run this account's daemon in the foreground
+        Serve(serve::Serve),
+        /// This account's daemon: status, start, stop, restart
+        #[command(subcommand)]
+        Daemon(daemon_cmd::DaemonCommand),
+        /// The API keys other callers use to reach this daemon
+        #[command(subcommand)]
+        Key(key::KeyCommand),
+        /// Save another daemon's address and an API key for it
         Login(login::Login),
         /// Forget the saved login
         Logout(logout::Logout),

@@ -36,6 +36,42 @@ async fn a_minted_key_says_what_it_is() {
 }
 
 #[tokio::test]
+async fn the_account_needs_no_key_on_its_own_socket_and_a_key_still_says_who() {
+    let server = server().await;
+    let me = server.local("whoami", json!({})).await;
+    assert_eq!(me["result"], json!({ "caller": "owner" }));
+
+    // The same call with no key anywhere else is a stranger's.
+    let stranger = server
+        .post(
+            "/rpc",
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "whoami" }),
+            &[],
+        )
+        .await;
+    assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn only_the_account_can_manage_keys_or_stop_the_daemon() {
+    let server = server().await;
+    let key = server.key("laptop").await;
+    let refused = server.refused(&key, "server_stop", json!({})).await;
+    assert!(refused.contains("only the account"), "{refused}");
+
+    let listed = server.refused(&key, "key_ls", json!({})).await;
+    assert!(listed.contains("only the account"), "{listed}");
+    let minted = server.local("key_create", json!({ "name": "phone" })).await;
+    assert!(minted["result"]["token"]
+        .as_str()
+        .unwrap()
+        .starts_with("nit_"));
+
+    let stopped = server.local("server_stop", json!({})).await;
+    assert!(stopped["result"]["pid"].is_number(), "{stopped}");
+}
+
+#[tokio::test]
 async fn a_revoked_key_stops_working_at_once() {
     let server = server().await;
     let key = server.key("laptop").await;
@@ -93,10 +129,14 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
     assert_eq!(
         info["result"]["procedures"],
         json!([
+            "key_create",
+            "key_ls",
+            "key_revoke",
             "repo_add",
             "repo_ls",
             "repo_rm",
             "server_info",
+            "server_stop",
             "whoami",
             "worker_ls",
             "worker_report",

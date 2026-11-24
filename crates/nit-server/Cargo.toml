@@ -3,11 +3,7 @@ name = "nit-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The nit server: workspaces, API keys, and the procedure surface (/rpc + /mcp)"
-
-[[bin]]
-name = "nit-server"
-path = "src/main.rs"
+description = "The nit daemon: repos, workers, and the procedure surface (/rpc + /mcp)"
 
 [dependencies]
 nit-api = { workspace = true }
@@ -23,10 +19,8 @@ serde_json = { workspace = true }
 schemars = { workspace = true }
 
 sqlx = { workspace = true }
-clap = { workspace = true }
 
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 
 thiserror = { workspace = true }
 uuid = { workspace = true }

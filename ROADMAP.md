@@ -56,10 +56,12 @@ Deferred, not dropped: several machines each picking up work, and one
 view across them. Keeping every command a procedure over HTTP is what
 leaves that open.
 
-Not built yet from this list: the unix socket and the single binary
-with auto-start; worktrees as the tracked record; agent config behind
-the daemon (it is a file the CLI edits today); the service install;
-Linear; the GitHub loop.
+Built from this list (2026-11-24): the single binary, the daemon on a
+unix socket with no login, auto-start, `nit daemon` and `nit key`.
+
+Not built yet: worktrees as the tracked record (`nit worktree` is still
+the local command); agent config behind the daemon (it is a file the
+CLI edits today); the service install; Linear; the GitHub loop.
 
 ## What nit is for
 

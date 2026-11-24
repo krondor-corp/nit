@@ -63,15 +63,14 @@ impl Op for Hook {
         let Some(worker) = env::var(WORKER_ENV).ok().filter(|w| !w.is_empty()) else {
             return Ok(NoOutput);
         };
-        if let Ok(client) = ctx.client() {
-            // A hook that failed would only be noise in the agent's
-            // session; the server's own view of the session is the
-            // fallback.
-            let _ = client.call(&WorkerReport {
-                worker,
-                activity: self.activity.into(),
-            });
-        }
+        // A hook that failed would only be noise in the agent's session;
+        // the daemon's own view of the session is the fallback. And a
+        // hook never starts a daemon: with none running there is nobody
+        // to tell.
+        let _ = ctx.client_as_is().call(&WorkerReport {
+            worker,
+            activity: self.activity.into(),
+        });
         Ok(NoOutput)
     }
 }

@@ -1,27 +1,29 @@
-//! Server configuration, from the environment.
+//! The daemon's configuration, from the environment.
 //!
 //! | Variable | Meaning | Default |
 //! |---|---|---|
-//! | `LISTEN_ADDRESS` | Where to listen | `127.0.0.1:7410` |
-//! | `NIT_DATA_DIR` | Where the database lives | `./data` |
+//! | `NIT_DATA_DIR` | Where the database, the log and workers' files live | see `nit_core::paths` |
+//! | `NIT_SOCKET` | The unix socket the account's own commands call | `nit.sock` in the data directory |
+//! | `LISTEN_ADDRESS` | A TCP address to also listen on, for callers with an API key | none: the socket only |
 //! | `NIT_MUX` | The multiplexer workers' sessions go in: `rex` or `tmux` | `rex` |
 //! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the account's own |
 //! | `LOG_LEVEL` | `trace` … `error` | `info` |
 //!
 //! Which agents workers can run is not here: it is `agents.toml` in the
-//! account's nit config directory (`nit agent edit`), read at each spawn.
-//!
-//! There is nothing to configure about sign-in: callers hold keys minted
-//! with `nit-server key create`.
+//! account's nit config directory, read at each spawn.
 
 use std::env;
 use std::net::{AddrParseError, SocketAddr};
 use std::path::PathBuf;
 
+use nit_core::paths;
+
 #[derive(Debug, Clone)]
 pub struct Config {
-    pub listen_address: SocketAddr,
     pub data_dir: PathBuf,
+    pub socket: PathBuf,
+    /// Also listen here, for callers that hold a key.
+    pub listen_address: Option<SocketAddr>,
     pub mux: String,
     pub mux_server: Option<String>,
     pub log_level: tracing::Level,
@@ -31,25 +33,25 @@ pub struct Config {
 pub enum ConfigError {
     #[error("invalid LISTEN_ADDRESS: {0}")]
     InvalidAddress(#[from] AddrParseError),
+    #[error("could not work out where to keep nit's data: set NIT_DATA_DIR or HOME")]
+    NoDataDir,
 }
 
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let listen_address: SocketAddr = env::var("LISTEN_ADDRESS")
-            .unwrap_or_else(|_| "127.0.0.1:7410".to_string())
-            .parse()?;
-        let data_dir = PathBuf::from(env::var("NIT_DATA_DIR").unwrap_or_else(|_| "data".into()));
-        let mux = env::var("NIT_MUX").unwrap_or_else(|_| "rex".to_string());
-        let mux_server = env::var("NIT_MUX_SERVER").ok().filter(|s| !s.is_empty());
-        let log_level = env::var("LOG_LEVEL")
-            .ok()
+        let set = |name: &str| env::var(name).ok().filter(|v| !v.is_empty());
+        let data_dir = paths::data_dir().ok_or(ConfigError::NoDataDir)?;
+        let socket = paths::socket_path().ok_or(ConfigError::NoDataDir)?;
+        let listen_address = set("LISTEN_ADDRESS").map(|a| a.parse()).transpose()?;
+        let log_level = set("LOG_LEVEL")
             .and_then(|l| l.parse().ok())
             .unwrap_or(tracing::Level::INFO);
         Ok(Self {
-            listen_address,
             data_dir,
-            mux,
-            mux_server,
+            socket,
+            listen_address,
+            mux: set("NIT_MUX").unwrap_or_else(|| "rex".to_string()),
+            mux_server: set("NIT_MUX_SERVER"),
             log_level,
         })
     }

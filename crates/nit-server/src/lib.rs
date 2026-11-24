@@ -9,6 +9,7 @@
 //!
 //! * [`admin`]: minting and revoking keys, on nit's own machine.
 //! * [`config`]: the environment.
+//! * [`daemon`]: running it.
 //! * [`db`]: the SQLite pool and its migrations.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
 //! * [`runtime`]: long-running services and graceful shutdown.
@@ -18,6 +19,7 @@
 pub mod admin;
 pub mod auth;
 pub mod config;
+pub mod daemon;
 pub mod db;
 pub mod mux;
 pub mod repos;
