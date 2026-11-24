@@ -3,9 +3,9 @@
 use std::fmt;
 
 use clap::Args;
-use nit_core::worktree;
+use nit_api::worktrees::WorktreeLs;
 
-use super::{repo_here, LocalError};
+use super::{Where, WorktreeError};
 use crate::cli::ctx::Ctx;
 use crate::cli::op::Op;
 
@@ -13,6 +13,9 @@ use crate::cli::op::Op;
 pub struct Path {
     /// The worktree's branch
     pub branch: String,
+
+    #[command(flatten)]
+    pub place: Where,
 }
 
 pub struct PathOutput(String);
@@ -25,11 +28,21 @@ impl fmt::Display for PathOutput {
 
 impl Op for Path {
     type Output = PathOutput;
-    type Error = LocalError;
+    type Error = WorktreeError;
 
-    fn run(&self, _ctx: &Ctx) -> Result<PathOutput, LocalError> {
-        let repo = repo_here()?;
-        let found = worktree::find(&repo, &self.branch)?;
-        Ok(PathOutput(found.path.to_string_lossy().to_string()))
+    fn run(&self, ctx: &Ctx) -> Result<PathOutput, WorktreeError> {
+        let (repo, path) = self.place.named()?;
+        let listed = ctx.client()?.call(&WorktreeLs {
+            repo,
+            path,
+            agents: false,
+        })?;
+        listed
+            .worktrees
+            .into_iter()
+            .find(|w| w.branch == self.branch)
+            .and_then(|w| w.path)
+            .map(PathOutput)
+            .ok_or_else(|| WorktreeError::NotFound(self.branch.clone()))
     }
 }

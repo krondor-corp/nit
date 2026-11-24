@@ -27,35 +27,40 @@ CREATE TABLE repos (
     created_at TEXT NOT NULL
 );
 
--- One line of work: a worktree of a repo and an agent's session in it.
-CREATE TABLE workers (
+-- A worktree nit made, in a registered repo: what nit tracks. An agent's
+-- session is something it may have.
+CREATE TABLE worktrees (
     id           BLOB PRIMARY KEY NOT NULL,
     repo_id      BLOB NOT NULL REFERENCES repos (id),
     branch       TEXT NOT NULL,
-    -- What the branch was asked to fork from: any ref, another worker's
-    -- branch included. NULL is the repo's default.
+    -- What the branch was asked to fork from: any ref, another
+    -- worktree's branch included. NULL is the repo's default.
     base         TEXT,
-    -- The worker this one reports to.
-    parent_id    BLOB REFERENCES workers (id) ON DELETE SET NULL,
-    prompt       TEXT,
-    -- Which of the machine's agents it runs: the one its spawn named,
-    -- else the repo's, else the default, recorded once it is known.
-    agent        TEXT,
-    -- The worktree this worker made, or is making.
+    -- The worktree whose agent this one's reports to.
+    parent_id    BLOB REFERENCES worktrees (id) ON DELETE SET NULL,
+    -- Where it is. Set before it is made, so a half-made one is still
+    -- nit's to remove; unset again if nothing of nit's is there.
     path         TEXT,
-    mux          TEXT NOT NULL,
-    session      TEXT,
-    -- starting | running | failed | exited
+    -- starting | ready | running | failed | exited
     state        TEXT NOT NULL,
     -- worktree | session: the step under way, or the one that failed.
     phase        TEXT,
+    error        TEXT,
+
+    -- The agent in it, if it has or had one.
+    prompt       TEXT,
+    -- Which of the machine's agents: the one the spawn named, else the
+    -- repo's, else the default, recorded once it is known.
+    agent        TEXT,
+    mux          TEXT,
+    session      TEXT,
     -- working | idle | waiting: what the agent's hooks last reported.
     activity     TEXT,
-    error        TEXT,
-    -- The key the worker's session calls back with.
+    -- The key the agent's session calls back with.
     api_key_id   BLOB REFERENCES api_keys (id) ON DELETE SET NULL,
+
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL,
-    -- A branch is worked by one worker: two spawns of it can't both win.
+    -- A branch has one worktree here: two requests for it can't both win.
     UNIQUE (repo_id, branch)
 );

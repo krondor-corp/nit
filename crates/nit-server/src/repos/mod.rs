@@ -28,7 +28,7 @@ pub enum RepoError {
     Taken(String),
     #[error("no repo `{0}`: see `nit repo ls`")]
     NotFound(String),
-    #[error("`{name}` has {workers} worker(s): remove them first (`nit worker ls {name}`)")]
+    #[error("nit tracks {workers} worktree(s) in `{name}`: remove them first (`nit wt ls --repo {name}`)")]
     InUse { name: String, workers: i64 },
     #[error(transparent)]
     Database(#[from] sqlx::Error),
@@ -88,6 +88,14 @@ impl Repo {
             .ok_or_else(|| RepoError::NotFound(name.to_string()))
     }
 
+    /// The repo whose main checkout is at `root`, if one is registered.
+    pub async fn find_by_path(db: &Database, root: &Path) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("SELECT {COLUMNS} FROM repos WHERE path = ?"))
+            .bind(root.to_string_lossy().as_ref())
+            .fetch_optional(&**db)
+            .await
+    }
+
     /// Every repo, by name.
     pub async fn list(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!("SELECT {COLUMNS} FROM repos ORDER BY name"))
@@ -95,11 +103,11 @@ impl Repo {
             .await
     }
 
-    /// Forget the repo. Nothing on disk is touched. Refused while it has
-    /// workers: their worktrees live inside it.
+    /// Forget the repo. Nothing on disk is touched. Refused while nit
+    /// tracks worktrees in it: they live inside it.
     pub async fn remove(db: &Database, name: &str) -> Result<Self, RepoError> {
         let repo = Self::find(db, name).await?;
-        let workers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM workers WHERE repo_id = ?")
+        let workers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM worktrees WHERE repo_id = ?")
             .bind(repo.id)
             .fetch_one(&**db)
             .await?;

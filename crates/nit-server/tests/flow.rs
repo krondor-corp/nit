@@ -142,11 +142,12 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "server_info",
             "server_stop",
             "whoami",
-            "worker_ls",
             "worker_report",
-            "worker_rm",
             "worker_send",
-            "worker_spawn"
+            "worker_spawn",
+            "worktree_create",
+            "worktree_ls",
+            "worktree_rm",
         ])
     );
 
@@ -201,7 +202,13 @@ async fn mcp_offers_the_catalogue_as_tools() {
         .collect();
     assert_eq!(
         names,
-        ["agent_ls", "repo_ls", "server_info", "whoami", "worker_ls"]
+        [
+            "agent_ls",
+            "repo_ls",
+            "server_info",
+            "whoami",
+            "worktree_ls"
+        ]
     );
     // An agent picks a tool from its schema: the params and what each is
     // for come from the input struct and its doc comments.
@@ -261,13 +268,16 @@ async fn an_agent_reads_a_refusal_as_a_tool_result_it_can_act_on() {
     let server = server().await;
     let key = logged_in_key(&server).await;
 
-    let listed = tool(&server, &key, "worker_ls", json!({})).await;
+    let listed = tool(&server, &key, "worktree_ls", json!({})).await;
     assert_eq!(listed["result"]["isError"], false);
-    assert_eq!(listed["result"]["structuredContent"]["workers"], json!([]));
+    assert_eq!(
+        listed["result"]["structuredContent"]["worktrees"],
+        json!([])
+    );
 
     // A repo that isn't there is not a protocol error: the agent gets a
     // result saying so, and what to do about it.
-    let missing = tool(&server, &key, "worker_ls", json!({ "repo": "nope" })).await;
+    let missing = tool(&server, &key, "worktree_ls", json!({ "repo": "nope" })).await;
     assert_eq!(missing["result"]["isError"], true);
     assert_eq!(
         missing["result"]["content"][0]["text"],

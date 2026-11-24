@@ -6,7 +6,7 @@ use serde_json::Value;
 use nit_api::workers::WorkerReportOutput;
 
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::workers::Worker;
+use crate::worktrees::Worktree;
 
 pub use nit_api::workers::WorkerReport;
 
@@ -23,7 +23,7 @@ impl Procedure for WorkerReport {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerReportOutput, ProcedureError> {
         let db = &ctx.state.db;
-        let mut worker = Worker::find_by_id(db, &self.worker).await?;
+        let mut worker = Worktree::find_by_id(db, &self.worker).await?;
         worker.report(db, self.activity).await?;
         Ok(WorkerReportOutput {
             activity: self.activity,

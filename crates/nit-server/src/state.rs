@@ -7,7 +7,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
-use nit_api::{agents, auth, repos, server, workers};
+use nit_api::{agents, auth, repos, server, worktrees};
 
 use crate::db::Database;
 use crate::mux::Multiplexer;
@@ -23,7 +23,7 @@ pub const MCP_CATALOGUE: &[&str] = &[
     agents::ls::NAME,
     server::info::NAME,
     repos::ls::NAME,
-    workers::ls::NAME,
+    worktrees::ls::NAME,
 ];
 
 /// Where the daemon is and what it was started with.

@@ -1,5 +1,6 @@
-//! Repos and workers through the real router: registering a checkout,
-//! spawning work in it, seeing how it is doing, and taking it down.
+//! Repos, worktrees and workers through the real router: registering a
+//! checkout, making worktrees in it, spawning agents in them, seeing how
+//! they are doing, and taking them down.
 //! Sessions go to a multiplexer that only remembers; one test, at the
 //! end, uses a real tmux of its own.
 
@@ -169,8 +170,8 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     assert!(refused.contains("no agent `codex`"), "{refused}");
     assert!(refused.contains("`opus`, `plain`"), "{refused}");
     // Nothing was made for it.
-    let listed = server.ok(&key, "worker_ls", json!({})).await;
-    assert_eq!(listed["workers"].as_array().unwrap().len(), 1);
+    let listed = server.ok(&key, "worktree_ls", json!({})).await;
+    assert_eq!(listed["worktrees"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -231,6 +232,148 @@ async fn a_broken_agents_file_fails_the_spawn_saying_why() {
     let error = worker["error"].as_str().unwrap();
     assert!(error.contains("agents.toml"), "{error}");
     assert!(server.mux.sessions().is_empty());
+}
+
+#[tokio::test]
+async fn a_worktree_is_made_and_tracked_with_no_agent_in_it() {
+    let (server, key) = with_repo().await;
+    let made = server
+        .ok(
+            &key,
+            "worktree_create",
+            json!({ "repo": "app", "branch": "feat/x" }),
+        )
+        .await;
+    assert_eq!(made["state"], "starting");
+
+    let worktree = server.settled(&key, "app", "feat/x").await;
+    assert_eq!(worktree["state"], "ready", "{worktree}");
+    assert!(worktree.get("agent").is_none(), "{worktree}");
+    assert!(worktree.get("session").is_none(), "{worktree}");
+    let path = worktree["path"].as_str().unwrap();
+    assert!(Path::new(path).join("README.md").is_file());
+    assert!(server.mux.sessions().is_empty());
+
+    // It is a worktree, not a worker.
+    let all = server.ok(&key, "worktree_ls", json!({})).await;
+    assert_eq!(all["worktrees"].as_array().unwrap().len(), 1);
+    let workers = server
+        .ok(&key, "worktree_ls", json!({ "agents": true }))
+        .await;
+    assert_eq!(workers["worktrees"], json!([]));
+
+    let twice = server
+        .refused(
+            &key,
+            "worktree_create",
+            json!({ "repo": "app", "branch": "feat/x" }),
+        )
+        .await;
+    assert!(twice.contains("already tracks a worktree"), "{twice}");
+
+    let rm = json!({ "repo": "app", "branch": "feat/x" });
+    server.ok(&key, "worktree_rm", rm).await;
+    assert!(!Path::new(path).exists());
+}
+
+#[tokio::test]
+async fn a_spawn_uses_the_worktree_nit_already_tracks_for_the_branch() {
+    let (server, key) = with_repo().await;
+    let repo = server.dir.path().canonicalize().unwrap().join("app");
+    // Setup that leaves a mark each time it runs.
+    fs::write(
+        repo.join("nit.toml"),
+        "[worktree]\non_create = \"echo ran >> setup.log\"\n",
+    )
+    .unwrap();
+    server
+        .ok(
+            &key,
+            "worktree_create",
+            json!({ "repo": "app", "branch": "a" }),
+        )
+        .await;
+    let made = server.settled(&key, "app", "a").await;
+    let path = Path::new(made["path"].as_str().unwrap()).to_path_buf();
+
+    let mut params = spawn("a");
+    params["prompt"] = json!("carry on");
+    server.ok(&key, "worker_spawn", params).await;
+    let worker = server.settled(&key, "app", "a").await;
+    assert_eq!(worker["state"], "running", "{worker}");
+    assert_eq!(worker["id"], made["id"]);
+    assert_eq!(server.mux.sessions()[0].cwd, path);
+    // The worktree's own setup was not run again.
+    assert_eq!(fs::read_to_string(path.join("setup.log")).unwrap(), "ran\n");
+
+    // With an agent running it is taken.
+    let busy = server.refused(&key, "worker_spawn", spawn("a")).await;
+    assert!(busy.contains("already has a worker on `a`"), "{busy}");
+}
+
+#[tokio::test]
+async fn an_agent_that_exited_can_be_started_again_in_the_same_worktree() {
+    let (server, key) = with_repo().await;
+    server.ok(&key, "worker_spawn", spawn("a")).await;
+    let first = server.settled(&key, "app", "a").await;
+    let env = server
+        .state
+        .place
+        .data_dir
+        .join("workers")
+        .join(format!("{}.env", first["id"].as_str().unwrap()));
+    let old_key = fs::read_to_string(&env).unwrap();
+    server.mux.end(first["session"].as_str().unwrap());
+    assert_eq!(server.settled(&key, "app", "a").await["state"], "exited");
+
+    server.ok(&key, "worker_spawn", spawn("a")).await;
+    let second = server.settled(&key, "app", "a").await;
+    assert_eq!(second["state"], "running", "{second}");
+    assert_ne!(second["session"], first["session"]);
+    assert_eq!(server.mux.sessions().len(), 2);
+    // The first session's key is dead: the file holds a new one.
+    assert_ne!(fs::read_to_string(&env).unwrap(), old_key);
+    let keys = server.local("key_ls", json!({})).await["result"]["keys"].clone();
+    let live = keys
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|k| k["name"] == "worker:app/a" && k.get("revoked_at").is_none())
+        .count();
+    assert_eq!(live, 1, "{keys}");
+}
+
+#[tokio::test]
+async fn a_worktree_can_be_asked_for_by_a_directory_in_the_repo() {
+    let server = Server::new().await;
+    let key = server.key("laptop").await;
+    // Not registered: it is, under its directory's name.
+    let path = server.git_repo("side-project");
+    fs::create_dir_all(Path::new(&path).join("src")).unwrap();
+    let made = server
+        .ok(
+            &key,
+            "worktree_create",
+            json!({ "path": format!("{path}/src"), "branch": "a" }),
+        )
+        .await;
+    assert_eq!(made["repo"], "side-project");
+    server.settled(&key, "side-project", "a").await;
+    let repos = server.ok(&key, "repo_ls", json!({})).await;
+    assert_eq!(repos["repos"][0]["path"], path);
+
+    let here = server
+        .ok(&key, "worktree_ls", json!({ "path": path }))
+        .await;
+    assert_eq!(here["worktrees"].as_array().unwrap().len(), 1);
+    server
+        .ok(&key, "worktree_rm", json!({ "path": path, "branch": "a" }))
+        .await;
+
+    let neither = server
+        .refused(&key, "worktree_create", json!({ "branch": "b" }))
+        .await;
+    assert!(neither.contains("give `repo`"), "{neither}");
 }
 
 #[tokio::test]
@@ -352,7 +495,7 @@ async fn a_failed_on_create_is_recorded_with_its_output_and_the_worktree_is_kept
     let again = server.refused(&key, "worker_spawn", spawn("a")).await;
     assert!(again.contains("already has a worker"), "{again}");
     server
-        .ok(&key, "worker_rm", json!({ "repo": "app", "branch": "a" }))
+        .ok(&key, "worktree_rm", json!({ "repo": "app", "branch": "a" }))
         .await;
     assert!(!repo.join(".nit").join("a").exists());
 }
@@ -443,7 +586,7 @@ async fn a_worker_can_stack_on_another_s_branch_and_report_to_it() {
             json!({ "repo": "app", "branch": "x", "parent": "nobody" }),
         )
         .await;
-    assert!(orphan.contains("no worker on `nobody`"), "{orphan}");
+    assert!(orphan.contains("no worktree for `nobody`"), "{orphan}");
 }
 
 #[tokio::test]
@@ -455,7 +598,7 @@ async fn removing_a_worker_ends_its_session_and_worktree_but_keeps_work_unless_f
     fs::write(path.join("notes.txt"), "not committed\n").unwrap();
     let rm = json!({ "repo": "app", "branch": "a" });
 
-    let kept = server.refused(&key, "worker_rm", rm.clone()).await;
+    let kept = server.refused(&key, "worktree_rm", rm.clone()).await;
     assert!(kept.contains("--force"), "{kept}");
     assert!(path.join("notes.txt").is_file());
 
@@ -463,15 +606,15 @@ async fn removing_a_worker_ends_its_session_and_worktree_but_keeps_work_unless_f
     let in_use = server
         .refused(&key, "repo_rm", json!({ "name": "app" }))
         .await;
-    assert!(in_use.contains("1 worker"), "{in_use}");
+    assert!(in_use.contains("1 worktree"), "{in_use}");
 
     let mut forced = rm;
     forced["force"] = json!(true);
-    server.ok(&key, "worker_rm", forced).await;
+    server.ok(&key, "worktree_rm", forced).await;
     assert!(!path.exists());
     assert!(!server.mux.sessions()[0].alive);
-    let listed = server.ok(&key, "worker_ls", json!({})).await;
-    assert_eq!(listed["workers"], json!([]));
+    let listed = server.ok(&key, "worktree_ls", json!({})).await;
+    assert_eq!(listed["worktrees"], json!([]));
     // The branch outlives its worker.
     let repo = server.dir.path().canonicalize().unwrap().join("app");
     let branches = Command::new("git")
@@ -498,7 +641,7 @@ async fn a_worktree_that_was_already_there_is_not_the_worker_s_to_remove() {
     assert!(error.contains("already exists"), "{error}");
 
     let rm = json!({ "repo": "app", "branch": "mine", "force": true });
-    server.ok(&key, "worker_rm", rm).await;
+    server.ok(&key, "worktree_rm", rm).await;
     assert!(repo.join(".nit/mine/work.txt").is_file());
 }
 
@@ -550,7 +693,7 @@ async fn a_worker_runs_in_a_real_tmux_session_and_can_be_typed_into() {
         server
             .ok(
                 &key,
-                "worker_rm",
+                "worktree_rm",
                 json!({ "repo": "app", "branch": "fix/a.b", "force": true }),
             )
             .await;

@@ -4,9 +4,10 @@ Picks up issues, spawns coding agents on them in git worktrees, and
 tracks them. `nit` is an interim name.
 
 **Where this is going is in [ROADMAP.md](ROADMAP.md).** What exists
-today: one binary with a daemon behind it, repos, spawning a worker (a
-worktree and an agent in a Rex or tmux session), seeing what it is
-doing and typing into it. Picking up issues is not built yet.
+today: one binary with a daemon behind it, repos, the worktrees nit
+makes in them, and starting an agent in one (a worker, in a Rex or tmux
+session) whose state you can see and whose session you can type into.
+Picking up issues is not built yet.
 
 ## How it runs
 
@@ -32,6 +33,25 @@ A daemon started in the background has the environment of the shell
 that first needed it: its `PATH`, its groups, its `CLAUDE_CONFIG_DIR`.
 Installing it as a service, for a machine that must come back after a
 reboot, is not built yet.
+
+## Worktrees
+
+nit tracks the worktrees it makes. In any git repository:
+
+```bash
+nit wt create feat/login          # a new branch, in .nit/feat/login
+nit wt create theirs              # or one that's on the remote: tracked
+nit wt ls                         # every worktree nit tracks, in every repo
+cd "$(nit wt path feat/login)"
+nit wt rm feat/login              # the branch is kept
+```
+
+The repo is the one the current directory is in (`--repo` names another);
+the first worktree made in a repository registers it, under its
+directory's name. A new branch forks from `--base`, else `nit.toml`'s
+base, else the remote's default branch, else `HEAD`. Setup runs in the
+daemon and `create` waits for it. A worktree made by hand with git is
+not nit's: it is not listed and never removed.
 
 ## Spawning work
 
@@ -75,7 +95,7 @@ so. The file and each harness's settings are the daemon's to read and
 write; these commands ask it to.
 
 ```bash
-nit repo add app ~/code/app        # a checkout on this machine
+nit repo add app ~/code/app        # a checkout on this machine, by name
 nit spawn app fix/login "the login form loses its error on resubmit"
 nit spawn app fix/slow "the list page is slow" --agent sonnet
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
@@ -83,8 +103,9 @@ nit worker send app fix/login "also cover the empty-password case"
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
 ```
 
-A spawn makes a worktree under `.nit/` in the repo, then starts the
-agent in it. In Rex each repo is a session, `nit-<repo>`, and each
+A spawn starts the agent in the worktree nit tracks for the branch,
+making one first if there is none. An agent that has exited can be
+spawned again in the same worktree. In Rex each repo is a session, `nit-<repo>`, and each
 worker a window in it named for its branch; with `NIT_MUX=tmux` each
 worker is a session, `nit-<repo>-<branch>`. Attach to one with the
 multiplexer itself. A setup that fails is recorded on the worker with
@@ -101,10 +122,6 @@ on_create = "npm install"  # run in a new worktree, after the copy
 [agent]
 name = "opus"              # which agent works on this repo
 ```
-
-`nit wt create | ls | path | rm` makes worktrees in the current
-repository without the daemon. It is the older, local command; tracking
-worktrees in the daemon will replace it.
 
 ## Another account's nit
 

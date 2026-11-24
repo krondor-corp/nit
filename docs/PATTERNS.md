@@ -81,7 +81,7 @@ only endpoint that isn't one is health.
 
 ## Subjects and delivery
 
-`nit-server` is organized by **subject** — `auth`, `repos`, `workers` —
+`nit-server` is organized by **subject** — `auth`, `repos`, `worktrees` —
 each owning its models and queries. `server/` is the delivery layer:
 HTTP handlers and procedures. Delivery depends on subjects; a subject
 never imports from `server/`.
@@ -108,33 +108,46 @@ There are no user accounts, sessions or sign-in pages.
 - **`nit login`** is given a key for a daemon at an address, checks it is
   accepted, and saves it. It never mints one.
 
-## Workers
+## Worktrees and workers
 
-A worker is one line of work: a worktree of a registered repo, and an
-agent in a multiplexer session there (`src/workers/`). It is named by
-its repo and branch, and a branch has one worker.
+What nit tracks is a worktree it made, in a registered repo
+(`src/worktrees/`). It is named by its repo and branch, and a branch has
+one. An agent's session is something a worktree may have; one that has
+is a **worker**.
 
-- **State is the row.** `workers` is updated as things happen
-  (`Worker::enter`, `fail`, `started`, `report`); there is no event log.
-- **A spawn returns at once**, with the worker `starting`. Setup runs in
-  a task (`workers::spawn::run`) through two phases, `worktree` then
-  `session`. A failure is recorded with the phase and what was said, and
-  what was made is kept.
-- **Only one spawn of a branch wins**: the table's unique constraint
+- **State is the row.** `worktrees` is updated as things happen
+  (`enter`, `fail`, `ready`, `started`, `report`); there is no event
+  log, and nothing is inferred by scanning a repo. A worktree made by
+  hand is not nit's.
+- **Making one returns at once**, `starting`. Setup runs in a task
+  (`worktrees::spawn::run`) through its phases: `worktree`, then, if an
+  agent was asked for, `session`. Without one it ends `ready`. A failure
+  is recorded with the phase and what was said, and what was made is
+  kept.
+- **A spawn uses the worktree that is there.** `worker_spawn` on a
+  branch nit already tracks starts the agent in that worktree without
+  running its setup again, as long as no agent is running in it
+  (`Worktree::want_agent`: `ready`, `exited`, or failed at the
+  session). Otherwise it makes one first.
+- **Only one request for a branch wins**: the table's unique constraint
   decides, not a check before the insert.
-- **The worktree is made by `nit-core`**, the same call `nit wt create`
-  makes. The server does not have its own.
-- **A worker only removes a worktree it made.** One that was already
-  there fails the spawn and is left alone.
-- **Liveness is asked when a worker is read** (`Worker::observe`), not
-  kept by a timer: a session that ended is seen as `exited` on the next
-  `worker_ls`.
-- **A session calls back with its own key**, minted at spawn and revoked
-  at removal. `NIT_SOCKET`, `NIT_API_KEY` and `NIT_WORKER` reach it
+- **The worktree is made by `nit-core`** (`worktree::create`). The
+  daemon does not have its own.
+- **nit only removes a worktree it made.** One that was already there
+  fails the setup and is left alone.
+- **Liveness is asked when a worktree is read** (`Worktree::observe`),
+  not kept by a timer: a session that ended is seen as `exited` on the
+  next `worktree_ls`.
+- **A session calls back with its own key**, minted when the agent is
+  started and revoked when it is started again or the worktree is
+  removed. `NIT_SOCKET`, `NIT_API_KEY` and `NIT_WORKER` reach it
   through a file under the data directory that only the account can
   read, which the session sources; the key is never on a command line.
-- **Nothing is flat**: a worker's base is any ref, and it can have a
-  parent worker.
+- **Nothing is flat**: a worktree's base is any ref, and a worker can
+  report to another.
+- **A repo can be named or found**: procedures take `repo`, or a `path`
+  inside one on the daemon's machine (`procedures::repos::resolve`).
+  Making a worktree by path registers a repo that isn't yet.
 
 ## Multiplexers
 
@@ -212,8 +225,6 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
 - **Commands go through `client::Client::call`** with a
   `nit_api::Method`. `Ctx::client()` gives the client for the daemon the
   invocation is for, starting this account's if it isn't running.
-- **One command still works on files itself** and is moving behind the
-  daemon: `nit worktree`.
 
 ## Code conventions
 

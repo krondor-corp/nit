@@ -1,13 +1,11 @@
 //! `nit worker rm REPO BRANCH`.
 
-use std::fmt;
-
 use clap::Args;
-use nit_api::workers::{WorkerRm, WorkerRmOutput};
+use nit_api::worktrees::{WorktreeRm, WorktreeRmOutput};
 
 use crate::cli::commands::ServerError;
 use crate::cli::ctx::Ctx;
-use crate::cli::op::{Op, Output, Render};
+use crate::cli::op::{Op, Output};
 
 #[derive(Args)]
 pub struct Rm {
@@ -20,23 +18,14 @@ pub struct Rm {
     pub force: bool,
 }
 
-impl Render for WorkerRmOutput {
-    fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "removed the worker on {} (the branch is kept)",
-            self.branch
-        )
-    }
-}
-
 impl Op for Rm {
-    type Output = Output<WorkerRmOutput>;
+    type Output = Output<WorktreeRmOutput>;
     type Error = ServerError;
 
     fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(ctx.client()?.call(&WorkerRm {
-            repo: self.repo.clone(),
+        Ok(Output(ctx.client()?.call(&WorktreeRm {
+            repo: Some(self.repo.clone()),
+            path: None,
             branch: self.branch.clone(),
             force: self.force,
         })?))

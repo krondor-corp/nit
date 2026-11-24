@@ -18,7 +18,7 @@ use crate::mux::{self, MuxError};
 use crate::runtime::{Service, ShutdownHandle};
 use crate::server::{bind_socket, HttpServer, SocketError, SocketServer};
 use crate::state::{AppState, Place};
-use crate::workers::Worker;
+use crate::worktrees::Worktree;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
@@ -50,7 +50,7 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
         path: config.data_dir.clone(),
         source,
     })?;
-    let interrupted = Worker::fail_interrupted(&db).await?;
+    let interrupted = Worktree::fail_interrupted(&db).await?;
     if interrupted > 0 {
         tracing::warn!("{interrupted} worker(s) were mid-setup when the daemon last stopped");
     }

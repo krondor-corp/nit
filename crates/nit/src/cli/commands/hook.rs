@@ -8,7 +8,8 @@ use std::convert::Infallible;
 use std::env;
 
 use clap::{Args, ValueEnum};
-use nit_api::workers::{Activity, WorkerReport};
+use nit_api::workers::WorkerReport;
+use nit_api::worktrees::Activity;
 use nit_core::hooks::WORKER_ENV;
 
 use crate::cli::ctx::Ctx;

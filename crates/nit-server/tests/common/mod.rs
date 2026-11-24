@@ -157,8 +157,8 @@ impl Server {
     /// the other.
     pub async fn settled(&self, key: &str, repo: &str, branch: &str) -> Value {
         for _ in 0..400 {
-            let listed = self.ok(key, "worker_ls", json!({ "repo": repo })).await;
-            let worker = listed["workers"]
+            let listed = self.ok(key, "worktree_ls", json!({ "repo": repo })).await;
+            let worker = listed["worktrees"]
                 .as_array()
                 .unwrap()
                 .iter()

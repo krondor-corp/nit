@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::Activity;
+use crate::worktrees::Activity;
 use crate::Method;
 
 pub const NAME: &str = "worker_report";

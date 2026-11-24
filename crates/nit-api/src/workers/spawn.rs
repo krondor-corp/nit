@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::WorkerInfo;
+use crate::worktrees::WorktreeInfo;
 use crate::Method;
 
 pub const NAME: &str = "worker_spawn";
@@ -12,8 +12,10 @@ pub const NAME: &str = "worker_spawn";
 pub struct WorkerSpawn {
     /// A registered repo's name (see repo_ls).
     pub repo: String,
-    /// The branch to work on. An existing branch (here or on the remote)
-    /// is checked out; otherwise a new one is forked from `base`.
+    /// The branch to work on. A worktree nit already tracks for it, with
+    /// no agent running, is used. Otherwise one is made: an existing
+    /// branch (here or on the remote) is checked out, a new one is
+    /// forked from `base`.
     pub branch: String,
     /// What a new branch forks from: any ref, including another worker's
     /// branch. Omit for the repo's default.
@@ -33,5 +35,5 @@ pub struct WorkerSpawn {
 
 impl Method for WorkerSpawn {
     const NAME: &'static str = NAME;
-    type Output = WorkerInfo;
+    type Output = WorktreeInfo;
 }

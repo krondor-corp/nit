@@ -15,6 +15,7 @@ pub mod keys;
 pub mod repos;
 pub mod server;
 pub mod workers;
+pub mod worktrees;
 
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Serialize};

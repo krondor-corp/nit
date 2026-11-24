@@ -3,9 +3,10 @@
 use std::fmt;
 
 use clap::Args;
-use nit_api::workers::{WorkerInfo, WorkerSpawn};
+use nit_api::workers::WorkerSpawn;
+use nit_api::worktrees::WorktreeInfo;
 
-use crate::cli::commands::worker::describe;
+use crate::cli::commands::worktree::describe;
 use crate::cli::commands::ServerError;
 use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
@@ -15,7 +16,8 @@ pub struct Spawn {
     /// A registered repo (see `nit repo ls`)
     pub repo: String,
 
-    /// The branch to work on: checked out if it exists, else created
+    /// The branch to work on. A worktree nit tracks for it is used;
+    /// otherwise one is made
     pub branch: String,
 
     /// What to tell the agent to do
@@ -40,7 +42,7 @@ pub struct Spawn {
     pub agent: Option<String>,
 }
 
-impl Render for WorkerInfo {
+impl Render for WorktreeInfo {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}  {}", self.repo, self.branch, describe(self))?;
         if let Some(error) = &self.error {
@@ -51,7 +53,7 @@ impl Render for WorkerInfo {
 }
 
 impl Op for Spawn {
-    type Output = Output<WorkerInfo>;
+    type Output = Output<WorktreeInfo>;
     type Error = ServerError;
 
     fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {

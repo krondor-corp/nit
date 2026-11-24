@@ -58,7 +58,7 @@ pub struct Cli {
 command_enum! {
     #[derive(clap::Subcommand)]
     pub enum Command {
-        /// Worktrees in this repository, under .nit/ (no server needed)
+        /// The worktrees nit tracks: make, list, remove
         #[command(subcommand, visible_alias = "wt")]
         Worktree(worktree::WorktreeCommand),
         /// Run this account's daemon in the foreground

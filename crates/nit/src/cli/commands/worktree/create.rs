@@ -1,12 +1,14 @@
 //! `nit worktree create <branch>`.
 
 use std::fmt;
+use std::thread::sleep;
+use std::time::Duration;
 
 use clap::Args;
-use nit_core::{worktree, CreateOptions, Created, Source};
-use serde::Serialize;
+use nit_api::worktrees::{WorktreeCreate, WorktreeInfo, WorktreeLs, WorktreeState};
 
-use super::{repo_here, LocalError};
+use super::{Where, WorktreeError};
+use crate::cli::client::Client;
 use crate::cli::ctx::Ctx;
 use crate::cli::op::{Op, Output, Render};
 use crate::cli::ui;
@@ -21,65 +23,73 @@ pub struct Create {
     #[arg(short, long)]
     pub base: Option<String>,
 
-    /// Skip nit.toml's copy and on_create steps
-    #[arg(long)]
-    pub no_setup: bool,
+    #[command(flatten)]
+    pub place: Where,
 }
 
 /// What `create` prints: the path, so `cd "$(nit wt create x)"` works.
-#[derive(Serialize)]
-pub struct CreateOutput {
-    pub path: String,
-    pub branch: String,
-    /// `local`, `remote`, or `new`.
-    pub source: &'static str,
-    /// What it tracks (`remote`) or forked from (`new`).
-    pub from: Option<String>,
-}
+pub struct Made(pub Box<WorktreeInfo>);
 
-impl Render for CreateOutput {
-    fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.path)
+impl serde::Serialize for Made {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
     }
 }
 
-impl From<Created> for CreateOutput {
-    fn from(created: Created) -> Self {
-        let (source, from) = match created.source {
-            Source::Local => ("local", None),
-            Source::Remote(remote) => ("remote", Some(remote)),
-            Source::New(base) => ("new", Some(base)),
-        };
-        Self {
-            path: created.path.to_string_lossy().to_string(),
-            branch: created.branch,
-            source,
-            from,
+impl Render for Made {
+    fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0.path.as_deref().unwrap_or_default())
+    }
+}
+
+/// Setup runs in the daemon, and can take as long as the repo's
+/// `on_create` does: wait for it.
+fn settled(client: &Client, made: WorktreeInfo) -> Result<WorktreeInfo, WorktreeError> {
+    let mut current = made;
+    let mut told = false;
+    while current.state == WorktreeState::Starting {
+        sleep(Duration::from_millis(150));
+        if !told {
+            ui::progress(&format!("setting up {}…", current.branch));
+            told = true;
+        }
+        let listed = client.call(&WorktreeLs {
+            repo: Some(current.repo.clone()),
+            ..WorktreeLs::default()
+        })?;
+        match listed.worktrees.into_iter().find(|w| w.id == current.id) {
+            Some(now) => current = now,
+            None => return Err(WorktreeError::NotFound(current.branch)),
         }
     }
+    Ok(current)
 }
 
 impl Op for Create {
-    type Output = Output<CreateOutput>;
-    type Error = LocalError;
+    type Output = Output<Made>;
+    type Error = WorktreeError;
 
-    fn run(&self, _ctx: &Ctx) -> Result<Self::Output, LocalError> {
-        let repo = repo_here()?;
-        let created = worktree::create(
-            &repo,
-            &self.branch,
-            &CreateOptions {
-                base: self.base.clone(),
-                no_setup: self.no_setup,
-            },
-        )?;
-        let output = CreateOutput::from(created);
-        let branch = ui::highlight(&output.branch);
-        ui::success(&match (output.source, &output.from) {
-            ("remote", Some(remote)) => format!("worktree for {branch}, tracking {remote}"),
-            ("new", Some(base)) => format!("worktree for the new branch {branch}, from {base}"),
-            _ => format!("worktree for {branch}"),
-        });
-        Ok(Output(output))
+    fn run(&self, ctx: &Ctx) -> Result<Self::Output, WorktreeError> {
+        let (repo, path) = self.place.named()?;
+        let client = ctx.client()?;
+        let made = client.call(&WorktreeCreate {
+            repo,
+            path,
+            branch: self.branch.clone(),
+            base: self.base.clone(),
+        })?;
+        let made = settled(&client, made)?;
+        if made.state == WorktreeState::Failed {
+            return Err(WorktreeError::Failed {
+                branch: made.branch,
+                error: made.error.unwrap_or_default(),
+            });
+        }
+        ui::success(&format!(
+            "worktree for {} in {}",
+            ui::highlight(&made.branch),
+            made.repo
+        ));
+        Ok(Output(Made(Box::new(made))))
     }
 }

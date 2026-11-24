@@ -1,8 +1,9 @@
-//! Setting a worker up, and taking it down.
+//! Setting a worktree up, and taking it down.
 //!
-//! Setup has phases — the worktree, then the session — and each can
-//! fail. A failure is recorded on the worker with what was said, and
-//! whatever had been made is kept so it can be looked at.
+//! Setup has phases — the worktree, then, if an agent was asked for, its
+//! session — and each can fail. A failure is recorded on the worktree
+//! with what was said, and whatever had been made is kept so it can be
+//! looked at.
 
 use std::fs;
 use std::io;
@@ -12,13 +13,13 @@ use std::path::{Path, PathBuf};
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
-use nit_api::workers::{Phase, WorkerState};
+use nit_api::worktrees::{Phase, WorktreeState};
 use nit_core::agents::sh_quote as quoted;
 use nit_core::repo::WORKTREES_DIR;
-use nit_core::worktree::{self, CreateOptions};
-use nit_core::{Agents, AgentsError, Repo as Checkout, WorktreeError};
+use nit_core::worktree::{self as checkout, CreateOptions};
+use nit_core::{Agents, AgentsError, Repo as Checkout, WorktreeError as CheckoutError};
 
-use super::Worker;
+use super::Worktree;
 use crate::auth::ApiKey;
 use crate::mux::Launch;
 use crate::state::AppState;
@@ -32,9 +33,14 @@ struct Chosen {
 /// The agent a worker runs. The nearest name that is set wins: the
 /// spawn's, the repo's `nit.toml`, then the machine's default. Its
 /// harness is run, to see that it is there and new enough.
-fn choose(agents: &Path, spawn: Option<&str>, repo: Option<&str>) -> Result<Chosen, String> {
+fn choose(agents: &Path, repo: &Path, spawn: Option<&str>) -> Result<Chosen, String> {
     let agents = Agents::load_from(agents).map_err(|e| e.to_string())?;
-    let name = spawn.or(repo).unwrap_or(agents.default_name());
+    let config = Checkout::discover(repo)
+        .and_then(|checkout| checkout.config())
+        .map_err(|e| e.to_string())?;
+    let name = spawn
+        .or(config.agent.name.as_deref())
+        .unwrap_or(agents.default_name());
     let agent = agents.get(name).map_err(|e| e.to_string())?;
     agents
         .harness_of(agent)
@@ -60,13 +66,6 @@ pub async fn load_agents(state: &AppState) -> Result<Agents, AgentsError> {
         })
 }
 
-/// The worktree phase's result: where it is, and the agent the repo
-/// names if it names one.
-struct Prepared {
-    path: PathBuf,
-    agent: Option<String>,
-}
-
 /// A failed worktree phase: what to say, and whether a worktree was made
 /// anyway.
 struct Unprepared {
@@ -74,15 +73,37 @@ struct Unprepared {
     kept: bool,
 }
 
-/// Set `worker` up: make its worktree, then start its session. Never
-/// fails as a function: the outcome is the worker's row.
-pub async fn run(state: AppState, mut worker: Worker) {
-    if let Err(e) = set_up(&state, &mut worker).await {
+/// What a worktree is being set up for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Want {
+    /// The worktree, and nothing in it.
+    Worktree,
+    /// An agent's session in it.
+    Agent,
+}
+
+/// Set `worker` up from the phase it is at: make its worktree if that is
+/// still to do, then start its agent if one is wanted. Never fails as a
+/// function: the outcome is the row.
+pub async fn run(state: AppState, mut worker: Worktree, want: Want) {
+    if let Err(e) = set_up(&state, &mut worker, want).await {
         tracing::error!("could not record the state of {}: {e}", worker.label());
     }
 }
 
-async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error> {
+async fn set_up(state: &AppState, worker: &mut Worktree, want: Want) -> Result<(), sqlx::Error> {
+    if worker.phase() == Some(Phase::Worktree) && !make(state, worker).await? {
+        return Ok(());
+    }
+    match want {
+        Want::Worktree => worker.ready(&state.db).await,
+        Want::Agent => start_agent(state, worker).await,
+    }
+}
+
+/// The worktree phase. Whether it was made; if not, the failure is
+/// recorded.
+async fn make(state: &AppState, worker: &mut Worktree) -> Result<bool, sqlx::Error> {
     let db = &state.db;
 
     let root = worker.repo_path().to_path_buf();
@@ -93,32 +114,50 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
     let path = root.join(WORKTREES_DIR).join(&branch);
     worker.claim_worktree(db, Some(&path)).await?;
     let prepared = spawn_blocking(move || prepare(&root, &branch, base)).await;
-    let prepared = match prepared {
-        Ok(Ok(prepared)) => prepared,
+    match prepared {
+        Ok(Ok(made)) => {
+            worker.claim_worktree(db, Some(&made)).await?;
+            Ok(true)
+        }
         Ok(Err(unprepared)) => {
             if !unprepared.kept {
                 // Nothing was made: whatever is at that path is not ours.
                 worker.claim_worktree(db, None).await?;
             }
-            return worker.fail(db, &unprepared.error).await;
+            worker.fail(db, &unprepared.error).await?;
+            Ok(false)
         }
-        Err(e) => return worker.fail(db, &format!("setup stopped: {e}")).await,
-    };
-    worker.claim_worktree(db, Some(&prepared.path)).await?;
+        Err(e) => {
+            worker.fail(db, &format!("setup stopped: {e}")).await?;
+            Ok(false)
+        }
+    }
+}
 
+/// The session phase: choose the agent, give its session a way to call
+/// back, and start it in the worktree.
+async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx::Error> {
+    let db = &state.db;
     worker.enter(db, Phase::Session).await?;
+    let Some(cwd) = worker.path().map(Path::to_path_buf) else {
+        return worker.fail(db, "there is no worktree to start it in").await;
+    };
     let agents = state.place.agents_file.clone();
+    let root = worker.repo_path().to_path_buf();
     let named = worker.agent().map(str::to_string);
-    let chosen =
-        spawn_blocking(move || choose(&agents, named.as_deref(), prepared.agent.as_deref()))
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
+    let chosen = spawn_blocking(move || choose(&agents, &root, named.as_deref()))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
     let chosen = match chosen {
         Ok(chosen) => chosen,
         Err(error) => return worker.fail(db, &error).await,
     };
     worker.choose_agent(db, &chosen.name).await?;
     let command = chosen.line;
+    // A session that ran here before had a key of its own.
+    if let Some(old) = worker.api_key_id() {
+        ApiKey::revoke(db, old).await?;
+    }
     let name = format!("worker:{}/{}", worker.repo(), worker.branch());
     let (key, token) = ApiKey::mint(db, &name).await?;
     let env = env_file(state, worker.id());
@@ -130,7 +169,7 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
                 .start(&Launch {
                     group: &worker.group(),
                     label: worker.branch(),
-                    cwd: &prepared.path,
+                    cwd: &cwd,
                     command: &line,
                 })
                 .await
@@ -139,7 +178,11 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
         Err(e) => Err(format!("{}: {e}", env.display())),
     };
     match started {
-        Ok(session) => worker.started(db, &session, key.id()).await,
+        Ok(session) => {
+            worker
+                .started(db, state.mux.name(), &session, key.id())
+                .await
+        }
         Err(error) => {
             ApiKey::revoke(db, key.id()).await?;
             let _ = fs::remove_file(&env);
@@ -150,24 +193,20 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
 
 /// The worktree phase. Blocking: git, file copies, and the repo's
 /// `on_create`, which can take minutes.
-fn prepare(root: &Path, branch: &str, base: Option<String>) -> Result<Prepared, Unprepared> {
-    let nothing_made = |e: WorktreeError| Unprepared {
+fn prepare(root: &Path, branch: &str, base: Option<String>) -> Result<PathBuf, Unprepared> {
+    let nothing_made = |e: CheckoutError| Unprepared {
         error: e.to_string(),
         kept: false,
     };
     let checkout = Checkout::discover(root).map_err(nothing_made)?;
-    let config = checkout.config().map_err(nothing_made)?;
     let options = CreateOptions {
         base,
         no_setup: false,
     };
-    match worktree::create(&checkout, branch, &options) {
-        Ok(created) => Ok(Prepared {
-            path: created.path,
-            agent: config.agent.name,
-        }),
+    match checkout::create(&checkout, branch, &options) {
+        Ok(created) => Ok(created.path),
         // The checkout exists; only its setup failed.
-        Err(WorktreeError::OnCreate { status, output, .. }) => Err(Unprepared {
+        Err(CheckoutError::OnCreate { status, output, .. }) => Err(Unprepared {
             error: format!("on_create failed ({status})\n{output}"),
             kept: true,
         }),
@@ -223,15 +262,16 @@ pub enum RemoveError {
     Database(#[from] sqlx::Error),
 }
 
-/// Take a worker down: its session, its worktree, its key, its row. The
+/// Take a worktree down: its agent's session and key if it has them, the
+/// worktree, its row. The
 /// branch is kept. A worktree with changes in it is refused unless
 /// `force`, and then nothing has been removed but the session.
-pub async fn remove(state: &AppState, worker: Worker, force: bool) -> Result<(), RemoveError> {
-    if worker.state() == WorkerState::Starting {
+pub async fn remove(state: &AppState, worker: Worktree, force: bool) -> Result<(), RemoveError> {
+    if worker.state() == WorktreeState::Starting {
         return Err(RemoveError::Starting(worker.branch().to_string()));
     }
     if let Some(session) = worker.session() {
-        if worker.mux() == state.mux.name() {
+        if worker.mux() == Some(state.mux.name()) {
             state
                 .mux
                 .kill(session)
@@ -244,9 +284,9 @@ pub async fn remove(state: &AppState, worker: Worker, force: bool) -> Result<(),
         let branch = worker.branch().to_string();
         let removed = spawn_blocking(move || {
             let checkout = Checkout::discover(&root)?;
-            match worktree::remove(&checkout, &branch, force) {
+            match checkout::remove(&checkout, &branch, force) {
                 // Already removed by hand.
-                Ok(_) | Err(WorktreeError::NotFound(_)) => Ok(()),
+                Ok(_) | Err(CheckoutError::NotFound(_)) => Ok(()),
                 Err(e) => Err(e),
             }
         })

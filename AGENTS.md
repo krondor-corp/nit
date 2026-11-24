@@ -21,7 +21,7 @@ cargo run -p nit -- <args>
   Synchronous; no network.
 - `crates/nit-api` — the wire contract: one file per procedure.
 - `crates/nit-server` — the daemon, as a library. Subject modules
-  (`auth`, `repos`, `workers`) own models and queries; `server/`
+  (`auth`, `repos`, `worktrees`) own models and queries; `server/`
   delivers them over HTTP and never the other way round.
 
 ## Rules
@@ -31,8 +31,7 @@ matter most:
 
 - **Every command is a call to the daemon.** A command never reads or
   writes nit's state itself, so it does not matter which machine it runs
-  on. (`nit serve` is the daemon; `nit worktree` is the remaining
-  exception and is moving.)
+  on. (`nit serve` is the daemon itself.)
 - **A new capability is a new procedure**, not a new endpoint. Its
   contract goes in `nit-api`, its execution in `nit-server`, and it is
   registered once.

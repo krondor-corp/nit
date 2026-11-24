@@ -2,7 +2,7 @@
 //! surface. One nit serves the one OS account it runs as.
 //!
 //! One process. Code is organized by **subject** ([`auth`],
-//! [`repos`], [`workers`]): each subject owns
+//! [`repos`], [`worktrees`]): each subject owns
 //! its models and queries. The delivery
 //! layer ([`server`]) depends on subjects; subjects never import
 //! `server`.
@@ -26,4 +26,4 @@ pub mod repos;
 pub mod runtime;
 pub mod server;
 pub mod state;
-pub mod workers;
+pub mod worktrees;

@@ -27,6 +27,7 @@ pub mod keys;
 pub mod repos;
 pub mod server;
 pub mod workers;
+pub mod worktrees;
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -243,8 +244,9 @@ pub fn registry() -> ProcedureRegistry {
         .with::<repos::ls::RepoLs>()
         .with::<repos::rm::RepoRm>()
         .with::<workers::spawn::WorkerSpawn>()
-        .with::<workers::ls::WorkerLs>()
-        .with::<workers::rm::WorkerRm>()
+        .with::<worktrees::create::WorktreeCreate>()
+        .with::<worktrees::ls::WorktreeLs>()
+        .with::<worktrees::rm::WorktreeRm>()
         .with::<workers::send::WorkerSend>()
         .with::<workers::report::WorkerReport>()
         .build()
