@@ -22,7 +22,7 @@ impl Procedure for RepoRm {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<RepoRmOutput, ProcedureError> {
-        let repo = Repo::remove(&ctx.state.db, ctx.workspace.id(), &self.name).await?;
+        let repo = Repo::remove(&ctx.state.db, &self.name).await?;
         Ok(RepoRmOutput {
             name: repo.name().to_string(),
         })

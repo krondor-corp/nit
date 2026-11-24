@@ -10,7 +10,6 @@
 //! output.
 
 pub mod auth;
-pub mod docs;
 pub mod repos;
 pub mod server;
 pub mod workers;

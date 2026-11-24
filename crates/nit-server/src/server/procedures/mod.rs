@@ -22,7 +22,6 @@
 //! procedure registered in [`registry`] — never a bespoke endpoint.
 
 pub mod auth;
-pub mod docs;
 pub mod repos;
 pub mod server;
 pub mod workers;
@@ -38,18 +37,13 @@ use serde_json::{json, Map, Value};
 
 pub use nit_api::Method;
 
-use crate::auth::ApiKey;
+use crate::auth::Caller;
 use crate::state::AppState;
-use crate::workspaces::Workspace;
 
-/// Per-call context: the key that is calling, its workspace, and the
-/// shared state. Procedures depend on this, not on the transport or its
-/// extractors.
+/// Per-call context: who is calling, and the shared state. Procedures
+/// depend on this, not on the transport or its extractors.
 pub struct Ctx<'a> {
-    /// The workspace the call acts in: the key's.
-    pub workspace: &'a Workspace,
-    /// The key the caller used. It is all the identity a caller has.
-    pub api_key: &'a ApiKey,
+    pub caller: &'a Caller,
     pub state: &'a AppState,
 }
 
@@ -222,12 +216,6 @@ pub fn registry() -> ProcedureRegistry {
     ProcedureRegistry::builder()
         .with::<auth::whoami::WhoAmI>()
         .with::<server::info::ServerInfo>()
-        .with::<docs::ls::DocLs>()
-        .with::<docs::cat::DocCat>()
-        .with::<docs::write::DocWrite>()
-        .with::<docs::edit::DocEdit>()
-        .with::<docs::rm::DocRm>()
-        .with::<docs::history::DocHistory>()
         .with::<repos::add::RepoAdd>()
         .with::<repos::ls::RepoLs>()
         .with::<repos::rm::RepoRm>()

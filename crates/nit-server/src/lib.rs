@@ -1,14 +1,13 @@
-//! nit-server — workspaces, the keys that act in them, and the procedure
-//! surface.
+//! nit-server — repos, the workers spawned in them, and the procedure
+//! surface. One nit serves the one OS account it runs as.
 //!
 //! One process. Code is organized by **subject** ([`auth`],
-//! [`workspaces`], [`docs`], [`repos`], [`workers`]): each subject owns
+//! [`repos`], [`workers`]): each subject owns
 //! its models and queries. The delivery
 //! layer ([`server`]) depends on subjects; subjects never import
 //! `server`.
 //!
-//! * [`admin`]: what the operator runs on the server's machine
-//!   (workspaces and keys).
+//! * [`admin`]: minting and revoking keys, on nit's own machine.
 //! * [`config`]: the environment.
 //! * [`db`]: the SQLite pool and its migrations.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
@@ -20,11 +19,9 @@ pub mod admin;
 pub mod auth;
 pub mod config;
 pub mod db;
-pub mod docs;
 pub mod mux;
 pub mod repos;
 pub mod runtime;
 pub mod server;
 pub mod state;
 pub mod workers;
-pub mod workspaces;

@@ -18,10 +18,10 @@ use tokio::time::sleep;
 use common::Server;
 use nit_server::mux::{Multiplexer, Tmux};
 
-/// A server with a key in `ada` and a repo `app` registered.
+/// A server with a key and a repo `app` registered.
 async fn with_repo() -> (Server, String) {
     let server = Server::new().await;
-    let key = server.key("ada", "laptop").await;
+    let key = server.key("laptop").await;
     let path = server.git_repo("app");
     server
         .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
@@ -36,7 +36,7 @@ fn spawn(branch: &str) -> Value {
 #[tokio::test]
 async fn a_repo_is_registered_by_name_at_its_checkout_s_root() {
     let server = Server::new().await;
-    let key = server.key("ada", "laptop").await;
+    let key = server.key("laptop").await;
     let path = server.git_repo("app");
     fs::create_dir_all(Path::new(&path).join("src")).unwrap();
 
@@ -52,17 +52,12 @@ async fn a_repo_is_registered_by_name_at_its_checkout_s_root() {
 
     let listed = server.ok(&key, "repo_ls", json!({})).await;
     assert_eq!(listed["repos"][0]["name"], "app");
-
-    // Another workspace on the same server doesn't see it.
-    let other = server.key("grace", "laptop").await;
-    let theirs = server.ok(&other, "repo_ls", json!({})).await;
-    assert_eq!(theirs["repos"], json!([]));
 }
 
 #[tokio::test]
 async fn a_repo_that_is_not_one_is_refused_with_the_reason() {
     let server = Server::new().await;
-    let key = server.key("ada", "laptop").await;
+    let key = server.key("laptop").await;
     let path = server.git_repo("app");
 
     let relative = server
@@ -490,25 +485,6 @@ async fn removing_a_worker_ends_its_session_and_worktree_but_keeps_work_unless_f
 }
 
 #[tokio::test]
-async fn one_workspace_cannot_see_or_report_for_another_s_workers() {
-    let (server, key) = with_repo().await;
-    server.ok(&key, "worker_spawn", spawn("a")).await;
-    let worker = server.settled(&key, "app", "a").await;
-
-    let other = server.key("grace", "laptop").await;
-    let listed = server.ok(&other, "worker_ls", json!({})).await;
-    assert_eq!(listed["workers"], json!([]));
-    let reported = server
-        .refused(
-            &other,
-            "worker_report",
-            json!({ "worker": worker["id"], "activity": "idle" }),
-        )
-        .await;
-    assert!(reported.contains("no worker"), "{reported}");
-}
-
-#[tokio::test]
 async fn a_worktree_that_was_already_there_is_not_the_worker_s_to_remove() {
     let (server, key) = with_repo().await;
     let repo = server.dir.path().canonicalize().unwrap().join("app");
@@ -538,7 +514,7 @@ async fn a_worker_runs_in_a_real_tmux_session_and_can_be_typed_into() {
     let socket = format!("nit-test-{}", process::id());
     let tmux: Arc<dyn Multiplexer> = Arc::new(Tmux::new(Some(socket.clone())));
     let server = Server::on(tmux).await;
-    let key = server.key("ada", "laptop").await;
+    let key = server.key("laptop").await;
     let path = server.git_repo("app");
     server
         .ok(&key, "repo_add", json!({ "name": "app", "path": path }))

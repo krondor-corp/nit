@@ -1,5 +1,4 @@
-//! `nit whoami` — which key this machine uses, and the workspace it acts
-//! in, as the server sees them.
+//! `nit whoami` — who the server takes this machine to be.
 
 use std::fmt;
 
@@ -23,12 +22,10 @@ pub enum WhoamiError {
 
 impl Render for WhoAmIOutput {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "key: \"{}\" ({}…)", self.api_key, self.key_prefix)?;
-        write!(f, "workspace: {}", self.workspace)?;
-        if self.workspace_name != self.workspace {
-            write!(f, " ({})", self.workspace_name)?;
+        match (&self.api_key, &self.key_prefix) {
+            (Some(name), Some(prefix)) => write!(f, "key: \"{name}\" ({prefix}…)"),
+            _ => write!(f, "{}", self.caller),
         }
-        Ok(())
     }
 }
 

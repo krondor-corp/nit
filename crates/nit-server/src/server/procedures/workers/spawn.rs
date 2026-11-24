@@ -29,10 +29,9 @@ impl Procedure for WorkerSpawn {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerInfo, ProcedureError> {
         let db = &ctx.state.db;
-        let workspace = ctx.workspace.id();
-        let repo = Repo::find(db, workspace, &self.repo).await?;
+        let repo = Repo::find(db, &self.repo).await?;
         let parent = match &self.parent {
-            Some(branch) => Some(Worker::find(db, workspace, repo.name(), branch).await?),
+            Some(branch) => Some(Worker::find(db, repo.name(), branch).await?),
             None => None,
         };
         // Looked up now, so a name that isn't there is refused before

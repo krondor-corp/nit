@@ -23,7 +23,7 @@ use crate::db::Database;
 use crate::mux::Multiplexer;
 use crate::repos::Repo;
 
-const SELECT: &str = "SELECT w.id, w.workspace_id, w.repo_id, r.name AS repo, \
+const SELECT: &str = "SELECT w.id, w.repo_id, r.name AS repo, \
      r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.agent, \
      w.path, w.mux, w.session, w.state, w.phase, w.activity, w.error, w.api_key_id, \
      w.created_at, w.updated_at \
@@ -33,7 +33,6 @@ const SELECT: &str = "SELECT w.id, w.workspace_id, w.repo_id, r.name AS repo, \
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Worker {
     id: Uuid,
-    workspace_id: Uuid,
     repo_id: Uuid,
     repo: String,
     repo_path: String,
@@ -94,10 +93,6 @@ fn parsed<T: DeserializeOwned>(text: &str) -> Option<T> {
 impl Worker {
     pub fn id(&self) -> Uuid {
         self.id
-    }
-
-    pub fn workspace_id(&self) -> Uuid {
-        self.workspace_id
     }
 
     pub fn repo_id(&self) -> Uuid {
@@ -200,12 +195,11 @@ impl Worker {
         let id = Uuid::new_v4();
         let now = Utc::now();
         let inserted = sqlx::query(
-            "INSERT INTO workers (id, workspace_id, repo_id, branch, base, parent_id, prompt, \
+            "INSERT INTO workers (id, repo_id, branch, base, parent_id, prompt, \
              agent, mux, state, phase, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
-        .bind(new.repo.workspace_id())
         .bind(new.repo.id())
         .bind(branch)
         .bind(new.base)
@@ -237,53 +231,35 @@ impl Worker {
     }
 
     /// The worker with this id, as its session knows it (`NIT_WORKER`).
-    pub async fn find_by_id(
-        db: &Database,
-        workspace_id: Uuid,
-        id: &str,
-    ) -> Result<Self, WorkerError> {
+    pub async fn find_by_id(db: &Database, id: &str) -> Result<Self, WorkerError> {
         let unknown = || WorkerError::UnknownId(id.to_string());
         let uuid = Uuid::parse_str(id).map_err(|_| unknown())?;
-        sqlx::query_as(&format!("{SELECT} WHERE w.id = ? AND w.workspace_id = ?"))
+        sqlx::query_as(&format!("{SELECT} WHERE w.id = ?"))
             .bind(uuid)
-            .bind(workspace_id)
             .fetch_optional(&**db)
             .await?
             .ok_or_else(unknown)
     }
 
-    pub async fn find(
-        db: &Database,
-        workspace_id: Uuid,
-        repo: &str,
-        branch: &str,
-    ) -> Result<Self, WorkerError> {
-        sqlx::query_as(&format!(
-            "{SELECT} WHERE w.workspace_id = ? AND r.name = ? AND w.branch = ?"
-        ))
-        .bind(workspace_id)
-        .bind(repo)
-        .bind(branch)
-        .fetch_optional(&**db)
-        .await?
-        .ok_or_else(|| WorkerError::NotFound {
-            repo: repo.to_string(),
-            branch: branch.to_string(),
-        })
+    pub async fn find(db: &Database, repo: &str, branch: &str) -> Result<Self, WorkerError> {
+        sqlx::query_as(&format!("{SELECT} WHERE r.name = ? AND w.branch = ?"))
+            .bind(repo)
+            .bind(branch)
+            .fetch_optional(&**db)
+            .await?
+            .ok_or_else(|| WorkerError::NotFound {
+                repo: repo.to_string(),
+                branch: branch.to_string(),
+            })
     }
 
-    /// The workspace's workers, by repo then oldest first; one repo's
-    /// when `repo` is given.
-    pub async fn list(
-        db: &Database,
-        workspace_id: Uuid,
-        repo: Option<&str>,
-    ) -> Result<Vec<Self>, sqlx::Error> {
+    /// Every worker, by repo then oldest first; one repo's when `repo`
+    /// is given.
+    pub async fn list(db: &Database, repo: Option<&str>) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
-            "{SELECT} WHERE w.workspace_id = ?1 AND (?2 IS NULL OR r.name = ?2) \
+            "{SELECT} WHERE (?1 IS NULL OR r.name = ?1) \
              ORDER BY r.name, w.created_at, w.branch"
         ))
-        .bind(workspace_id)
         .bind(repo)
         .fetch_all(&**db)
         .await

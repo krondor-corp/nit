@@ -23,7 +23,7 @@ impl Procedure for WorkerReport {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerReportOutput, ProcedureError> {
         let db = &ctx.state.db;
-        let mut worker = Worker::find_by_id(db, ctx.workspace.id(), &self.worker).await?;
+        let mut worker = Worker::find_by_id(db, &self.worker).await?;
         worker.report(db, self.activity).await?;
         Ok(WorkerReportOutput {
             activity: self.activity,

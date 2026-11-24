@@ -1,7 +1,6 @@
 //! One module per command.
 
 pub mod agent;
-pub mod docs;
 pub mod hook;
 pub mod info;
 pub mod login;

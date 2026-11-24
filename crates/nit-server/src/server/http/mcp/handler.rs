@@ -8,7 +8,7 @@ use axum::Json;
 use serde_json::{json, Value};
 
 use super::McpServer;
-use crate::server::http::auth::Caller;
+use crate::server::http::auth::Authenticated;
 use crate::server::http::jsonrpc::{
     JsonRpcRequest, JsonRpcResponse, INVALID_PARAMS, METHOD_NOT_FOUND,
 };
@@ -21,7 +21,7 @@ const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub async fn handler(
     State(state): State<AppState>,
-    caller: Caller,
+    caller: Authenticated,
     Json(req): Json<JsonRpcRequest>,
 ) -> Response {
     // A notification (no id — `notifications/initialized`, say) is

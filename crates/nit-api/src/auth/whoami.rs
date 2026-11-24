@@ -7,7 +7,7 @@ use crate::Method;
 
 pub const NAME: &str = "whoami";
 
-/// Which key this is, and where it acts — no input.
+/// Who the server takes this caller to be — no input.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct WhoAmI {}
 
@@ -18,12 +18,13 @@ impl Method for WhoAmI {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WhoAmIOutput {
-    /// The slug of the workspace this key acts in.
-    pub workspace: String,
-    /// What a person calls that workspace.
-    pub workspace_name: String,
+    /// `owner` for the account nit runs as, reaching it on its own
+    /// machine; `key` for a caller holding an API key.
+    pub caller: String,
     /// The key's name: what it was made for.
-    pub api_key: String,
-    /// The start of the key's token, as `nit-server key ls` shows it.
-    pub key_prefix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    /// The start of the key's token, as `nit key ls` shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_prefix: Option<String>,
 }

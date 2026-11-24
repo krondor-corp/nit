@@ -22,7 +22,7 @@ pub mod ui;
 use clap::Parser;
 
 use commands::{
-    agent, docs, hook, info, login, logout, mcp, repo, spawn, version, whoami, worker, worktree,
+    agent, hook, info, login, logout, mcp, repo, spawn, version, whoami, worker, worktree,
 };
 use op::command_enum;
 
@@ -63,7 +63,7 @@ command_enum! {
         Login(login::Login),
         /// Forget the saved login
         Logout(logout::Logout),
-        /// Which key this machine uses, and the workspace it acts in
+        /// Who the server takes this machine to be
         Whoami(whoami::Whoami),
         /// What the server is and what it can be asked
         Info(info::Info),
@@ -81,9 +81,6 @@ command_enum! {
         /// Report what an agent is doing (run by its hooks, not by hand)
         #[command(hide = true)]
         Hook(hook::Hook),
-        /// The workspace's shared context: skills, docs, roadmaps
-        #[command(subcommand, visible_alias = "doc")]
-        Docs(docs::DocsCommand),
         /// Connect an agent to the server over MCP
         #[command(subcommand)]
         Mcp(mcp::McpCommand),

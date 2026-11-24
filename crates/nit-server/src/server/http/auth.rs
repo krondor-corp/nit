@@ -1,8 +1,8 @@
 //! Who is asking: the API key in the `Authorization` header.
 //!
-//! [`Caller`] is the only way in to `/rpc` and `/mcp`. There are no
-//! sessions, cookies or sign-in pages: a key is minted on the server
-//! (`nit-server key create`) and sent as a bearer token.
+//! [`Authenticated`] is the only way in to `/rpc` and `/mcp`. There are
+//! no sessions, cookies or sign-in pages: a key is minted on nit's
+//! machine (`nit key create`) and sent as a bearer token.
 
 use axum::async_trait;
 use axum::extract::FromRequestParts;
@@ -11,31 +11,26 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-use crate::auth::ApiKey;
+use crate::auth::{ApiKey, Caller};
 use crate::server::procedures::Ctx;
 use crate::state::AppState;
-use crate::workspaces::Workspace;
 
-/// The authenticated principal behind an `/rpc` or `/mcp` call: a live
-/// key, and the workspace it acts in.
-pub struct Caller {
-    pub workspace: Workspace,
-    pub api_key: ApiKey,
-}
+/// The caller behind an `/rpc` or `/mcp` call, once the request has
+/// shown who it is.
+pub struct Authenticated(pub Caller);
 
-impl Caller {
+impl Authenticated {
     /// The per-call context procedures run with.
     pub fn ctx<'a>(&'a self, state: &'a AppState) -> Ctx<'a> {
         Ctx {
-            workspace: &self.workspace,
-            api_key: &self.api_key,
+            caller: &self.0,
             state,
         }
     }
 }
 
 #[async_trait]
-impl FromRequestParts<AppState> for Caller {
+impl FromRequestParts<AppState> for Authenticated {
     type Rejection = Response;
 
     async fn from_request_parts(
@@ -47,11 +42,7 @@ impl FromRequestParts<AppState> for Caller {
             .await
             .map_err(internal)?
             .ok_or_else(unauthorized)?;
-        let workspace = Workspace::find_by_id(api_key.workspace_id(), &state.db)
-            .await
-            .map_err(internal)?
-            .ok_or_else(unauthorized)?;
-        Ok(Caller { workspace, api_key })
+        Ok(Authenticated(Caller::Key(api_key)))
     }
 }
 

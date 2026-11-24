@@ -120,7 +120,7 @@ async fn set_up(state: &AppState, worker: &mut Worker) -> Result<(), sqlx::Error
     worker.choose_agent(db, &chosen.name).await?;
     let command = chosen.line;
     let name = format!("worker:{}/{}", worker.repo(), worker.branch());
-    let (key, token) = ApiKey::mint(db, worker.workspace_id(), &name).await?;
+    let (key, token) = ApiKey::mint(db, &name).await?;
     let env = env_file(state, worker.id());
     let started = match write_env(&env, &state.server_url(), &token, worker.id()) {
         Ok(()) => {

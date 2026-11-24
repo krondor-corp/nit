@@ -4,56 +4,62 @@
 what has been decided, what is built, and what comes next, in order.
 Change it when a decision changes.
 
-Last updated: 2026-11-20.
+Last updated: 2026-11-24.
 
-## Direction, as of 2026-11-19
+## Direction, as of 2026-11-24
 
-The scope narrowed. Where this section and the rest of the file disagree,
-this section wins; the phases below have not been rewritten yet.
+The scope narrowed again. Where this section and the rest of the file
+disagree, this section wins; the sections below have not been rewritten
+and still describe a central server with workspaces and shared context.
 
-- **The priority is nit as a basic orchestration engine on one central
-  server.** That is Phase 2 and 3 below: repos, workers, spawning from
-  tickets, the PR loop.
-- **nit replaces jig.** One binary; a worktree-only build may sit behind
-  a cargo feature.
-- **No web client.** It was built and removed. Everything is the CLI,
-  later a terminal UI.
-- **No user accounts and no sign-in.** A caller is an API key in a
-  workspace; keys are made and revoked on the server's machine
-  (`nit-server key …`). Google sign-in, sessions, device login and the
-  user tables were built and removed.
-- **Editing skills in nit is not a goal.** Skills are harness
-  instructions written into a worktree at spawn. The document store is
-  still in the code and has no planned use.
-- **Tuning prompts and skills from conversations (Phase 7) is deferred.**
-- **A workspace** holds the connections: a Linear account, a GitHub
-  account or org, later shared context. **A profile** is a project within
-  a workspace: its repos and how work is spawned for them. Both are
-  edited as TOML in `$EDITOR` from the CLI.
-- **The server may be exposed to the internet** behind its own
-  authentication; it does not assume a tailnet.
-- **GitHub feedback** (2026-11-19): the nit that spawned a worker polls
-  that worker's PR and delivers what is new (review comments, a failing
-  check, a conflict) to its session. Feedback that arrives while the
-  agent is working is **queued until it is idle**, not interrupted.
-- **An agent answers and resolves review threads through nit** (the CLI
-  or MCP, not yet chosen), never by posting to GitHub itself. nit then
-  knows which comments are the agent's own, which matters on your own
-  PRs, where you and your agent are the same GitHub user.
+- **nit picks up issues, spawns workers on them, and tracks them.**
+  That is the product.
+- **One nit per OS account.** It is installed and run inside an account
+  and is not shared across accounts. A bot is another account with its
+  own nit, its own credentials and its own checkouts. Isolation is the
+  operating system's, not a concept in nit's data.
+- **No workspaces** (removed 2026-11-24). They were to separate a
+  person's work from a bot's; separate accounts do that.
+- **One binary, backed by a daemon.** The daemon is always what does
+  the work and the CLI is only ever a client of it; the CLI starts it
+  when nothing answers. It can also be installed as a service, for a
+  box that must come back after a reboot.
+- **The local CLI reaches the daemon over a unix socket**, trusted by
+  file permission, with no key and no login. The daemon is the same
+  HTTP server on that socket. A TCP port with API keys stays in the
+  code for looking at another account's nit, off unless configured.
+- **Every command is a procedure.** The CLI never reads or writes state
+  itself, so nothing depends on which machine a command runs on and
+  networking can be turned on later without rewriting commands.
+- **nit tracks the worktrees it made**, in the database, not by
+  scanning repos. An agent's session is something a worktree may have.
+  Worktrees made by hand are not nit's.
+- **Agents**: a provider (what nit knows about one agent command line),
+  a harness (a provider installed here, with a pointer to its config),
+  an agent (a harness and a model). A spawn names an agent; it cannot
+  carry a raw command.
+- **Linear, specifically.** No generic issue-provider layer. nit reads
+  issues and the Linear documents they link to, and gives them to
+  agents. It is not a place to write documents.
+- **No document store, no skills store** (removed 2026-11-24). Project
+  context and skills live in the repo; planning documents live in
+  Linear.
+- **No web client, no user accounts, no sign-in.** Unchanged.
+- **GitHub feedback**: the nit that spawned a worker polls that
+  worker's PR and delivers what is new (review comments, a failing
+  check, a conflict) to its session, queued until the agent is idle.
+  An agent answers and resolves review threads through nit, never by
+  posting to GitHub itself.
+- **Hooks are installed once per harness**, into its own settings.
 
-- **Agent hooks are installed once per account** (2026-11-20), into the
-  agent's own settings by `nit agent setup`, the way `rex skill setup`
-  does it. They are not written into each worktree. Outside a worker's
-  session they do nothing.
+Deferred, not dropped: several machines each picking up work, and one
+view across them. Keeping every command a procedure over HTTP is what
+leaves that open.
 
-Current thinking, not yet settled: **nit runs once per OS account** on a
-shared machine. Each person's nit manages their own sessions, in their
-own environment and multiplexer, with their own credentials; a shared
-bot is one more account whose nit has auto-spawn on. Who work is done as
-is then which nit you are talking to, not a concept in the data model.
-The shared project stays in Linear (tickets, assignment) and the repo
-(`nit.toml`). The client would need to hold more than one login (yours
-and the bot's).
+Not built yet from this list: the unix socket and the single binary
+with auto-start; worktrees as the tracked record; agent config behind
+the daemon (it is a file the CLI edits today); the service install;
+Linear; the GitHub loop.
 
 ## What nit is for
 

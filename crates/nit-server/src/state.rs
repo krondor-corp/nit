@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use nit_api::{auth, docs, repos, server, workers};
+use nit_api::{auth, repos, server, workers};
 
 use crate::db::Database;
 use crate::mux::Multiplexer;
@@ -21,12 +21,6 @@ use crate::server::procedures::{self, ProcedureRegistry};
 pub const MCP_CATALOGUE: &[&str] = &[
     auth::whoami::NAME,
     server::info::NAME,
-    docs::ls::NAME,
-    docs::cat::NAME,
-    docs::write::NAME,
-    docs::edit::NAME,
-    docs::rm::NAME,
-    docs::history::NAME,
     repos::ls::NAME,
     workers::ls::NAME,
 ];

@@ -1,7 +1,7 @@
 //! The `nit-server` binary. With no arguments (or `serve`) it reads the
 //! config, opens the database and serves until told to stop. The other
-//! commands are the operator's: workspaces, and the keys that act in
-//! them ([`nit_server::admin`]).
+//! commands are the account's own: the keys other callers use
+//! ([`nit_server::admin`]).
 
 use std::fmt::Display;
 use std::fs;
@@ -14,7 +14,8 @@ use clap::{Args, Parser, Subcommand};
 
 use nit_core::agents::agents_path;
 use nit_core::{Agents, AgentsError};
-use nit_server::admin::{self, AdminError, KeyEntry};
+use nit_server::admin::{self, AdminError};
+use nit_server::auth::ApiKey;
 use nit_server::config::Config;
 use nit_server::db::Database;
 use nit_server::mux::{self, MuxError};
@@ -22,7 +23,6 @@ use nit_server::runtime::{Service, ShutdownHandle};
 use nit_server::server::HttpServer;
 use nit_server::state::AppState;
 use nit_server::workers::Worker;
-use nit_server::workspaces::Workspace;
 
 #[derive(Parser)]
 #[command(
@@ -39,29 +39,9 @@ struct Cli {
 enum Command {
     /// Run the server (the default)
     Serve,
-    /// The workspaces on this server
-    #[command(subcommand)]
-    Workspace(WorkspaceCommand),
     /// The API keys that may call this server
     #[command(subcommand)]
     Key(KeyCommand),
-}
-
-#[derive(Subcommand)]
-enum WorkspaceCommand {
-    /// Make a workspace
-    Create(WorkspaceCreate),
-    /// List the workspaces
-    Ls,
-}
-
-#[derive(Args)]
-struct WorkspaceCreate {
-    /// Its short name: lowercase letters, digits and dashes
-    slug: String,
-    /// What to call it (defaults to the slug)
-    #[arg(long)]
-    name: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -69,24 +49,16 @@ enum KeyCommand {
     /// Mint a key. The token is printed once and can't be read back
     Create(KeyCreate),
     /// List keys, revoked ones included
-    Ls(KeyLs),
+    Ls,
     /// Stop a key working
     Revoke(KeyRevoke),
 }
 
 #[derive(Args)]
 struct KeyCreate {
-    /// The workspace the key acts in
-    workspace: String,
     /// What the key is for: a machine, an agent
     #[arg(long, default_value = "default")]
     name: String,
-}
-
-#[derive(Args)]
-struct KeyLs {
-    /// Only this workspace's keys
-    workspace: Option<String>,
 }
 
 #[derive(Args)]
@@ -115,7 +87,6 @@ async fn main() -> ExitCode {
 
     let done = match cli.command {
         None | Some(Command::Serve) => return serve(&config, db).await,
-        Some(Command::Workspace(command)) => workspace(command, &db).await,
         Some(Command::Key(command)) => key(command, &db).await,
     };
     match done {
@@ -184,38 +155,21 @@ async fn start(config: &Config, db: Database) -> Result<(), ServeError> {
     Ok(())
 }
 
-async fn workspace(command: WorkspaceCommand, db: &Database) -> Result<(), AdminError> {
-    match command {
-        WorkspaceCommand::Create(args) => {
-            let made = Workspace::create(&args.slug, args.name.as_deref(), db).await?;
-            eprintln!("created the workspace {}", made.slug());
-            eprintln!("next: nit-server key create {}", made.slug());
-        }
-        WorkspaceCommand::Ls => {
-            for w in Workspace::list(db).await? {
-                println!("{:<24} {}", w.slug(), w.name());
-            }
-        }
-    }
-    Ok(())
-}
-
 async fn key(command: KeyCommand, db: &Database) -> Result<(), AdminError> {
     match command {
         KeyCommand::Create(args) => {
-            let (entry, token) = admin::create_key(db, &args.workspace, &args.name).await?;
+            let (key, token) = admin::create_key(db, &args.name).await?;
             // The token alone on stdout, so it can be piped or captured.
             println!("{token}");
             eprintln!(
-                "a key \"{}\" for the workspace {}. This is the only time it is shown.",
-                entry.key.name(),
-                entry.workspace.slug()
+                "a key \"{}\". This is the only time it is shown.",
+                key.name()
             );
             eprintln!("on the machine that will use it: nit login --server <this server's url>");
         }
-        KeyCommand::Ls(args) => {
-            for entry in admin::keys(db, args.workspace.as_deref()).await? {
-                println!("{}", key_line(&entry));
+        KeyCommand::Ls => {
+            for key in admin::keys(db).await? {
+                println!("{}", key_line(&key));
             }
         }
         KeyCommand::Revoke(args) => {
@@ -226,20 +180,13 @@ async fn key(command: KeyCommand, db: &Database) -> Result<(), AdminError> {
     Ok(())
 }
 
-fn key_line(entry: &KeyEntry) -> String {
-    let key = &entry.key;
+fn key_line(key: &ApiKey) -> String {
     let state = match (key.revoked_at(), key.last_used_at()) {
         (Some(at), _) => format!("revoked {}", date(at)),
         (None, Some(at)) => format!("last used {}", date(at)),
         (None, None) => "never used".to_string(),
     };
-    format!(
-        "{:<12} {:<20} {:<20} {}",
-        key.prefix(),
-        entry.workspace.slug(),
-        key.name(),
-        state
-    )
+    format!("{:<12} {:<20} {}", key.prefix(), key.name(), state)
 }
 
 fn date(at: &DateTime<Utc>) -> String {

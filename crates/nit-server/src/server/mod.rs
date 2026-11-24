@@ -1,5 +1,5 @@
 //! The delivery layer: HTTP, and the procedures it serves. Subject modules
-//! (`auth`, `workspaces`) never import from here.
+//! (`auth`, `repos`, `workers`) never import from here.
 
 pub mod http;
 pub mod procedures;

@@ -14,7 +14,7 @@ pub use nit_api::repos::RepoLs;
 #[async_trait]
 impl Procedure for RepoLs {
     fn description() -> &'static str {
-        "Lists the workspace's repos: each one's name and where its checkout is on the server's \
+        "Lists the registered repos: each one's name and where its checkout is on the server's \
          machine. A repo's name is what worker_spawn and worker_ls take."
     }
 
@@ -23,11 +23,7 @@ impl Procedure for RepoLs {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<RepoLsOutput, ProcedureError> {
-        let repos = Repo::list(&ctx.state.db, ctx.workspace.id())
-            .await?
-            .iter()
-            .map(info)
-            .collect();
+        let repos = Repo::list(&ctx.state.db).await?.iter().map(info).collect();
         Ok(RepoLsOutput { repos })
     }
 }

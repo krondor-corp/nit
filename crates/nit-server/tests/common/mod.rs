@@ -26,7 +26,6 @@ use nit_server::db::Database;
 use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
 use nit_server::state::AppState;
-use nit_server::workspaces::Workspace;
 
 pub struct Server {
     pub state: AppState,
@@ -155,18 +154,9 @@ impl Server {
         panic!("the worker on {branch} never finished starting");
     }
 
-    /// What the operator does: a key called `name` in `workspace`, which
-    /// is made if it isn't there yet. The token.
-    pub async fn key(&self, workspace: &str, name: &str) -> String {
-        let db = &self.state.db;
-        if Workspace::find_by_slug(workspace, db)
-            .await
-            .unwrap()
-            .is_none()
-        {
-            Workspace::create(workspace, None, db).await.unwrap();
-        }
-        let (_, token) = admin::create_key(db, workspace, name).await.unwrap();
+    /// A key called `name`, minted as the account would. The token.
+    pub async fn key(&self, name: &str) -> String {
+        let (_, token) = admin::create_key(&self.state.db, name).await.unwrap();
         token
     }
 

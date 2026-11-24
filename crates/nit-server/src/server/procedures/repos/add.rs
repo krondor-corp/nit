@@ -47,13 +47,7 @@ impl Procedure for RepoAdd {
             .await
             .map_err(|e| ProcedureError::Internal(e.to_string()))?
             .map_err(|e| ProcedureError::Failed(e.to_string()))?;
-        let repo = Repo::add(
-            &ctx.state.db,
-            ctx.workspace.id(),
-            &self.name,
-            checkout.root(),
-        )
-        .await?;
+        let repo = Repo::add(&ctx.state.db, &self.name, checkout.root()).await?;
         Ok(info(&repo))
     }
 }

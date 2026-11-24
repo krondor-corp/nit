@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 
-use super::auth::Caller;
+use super::auth::Authenticated;
 use super::jsonrpc::{JsonRpcRequest, JsonRpcResponse, METHOD_NOT_FOUND};
 use crate::state::AppState;
 
@@ -19,7 +19,7 @@ pub fn router() -> Router<AppState> {
 
 async fn handler(
     State(state): State<AppState>,
-    caller: Caller,
+    caller: Authenticated,
     Json(req): Json<JsonRpcRequest>,
 ) -> Json<JsonRpcResponse> {
     let id = req.id.clone();

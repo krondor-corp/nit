@@ -1,8 +1,7 @@
 //! API keys: bearer tokens for the CLI and agents.
 //!
-//! A key acts in one workspace, and is all the identity a caller has.
-//! Keys are minted and revoked on the server (`nit-server key …`, see
-//! [`crate::admin`]). The token is shown once, when it is minted; only its
+//! A key is all the identity its holder has. Keys are minted and revoked
+//! on nit's own machine (`nit key …`, see [`crate::admin`]). The token is shown once, when it is minted; only its
 //! SHA-256 is stored.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -18,12 +17,11 @@ const TOKEN_RANDOM_BYTES: usize = 32;
 /// How much of a token is kept to tell keys apart: `nit_` and seven more.
 const DISPLAY_PREFIX_LEN: usize = 11;
 
-const COLUMNS: &str = "id, workspace_id, name, prefix, created_at, last_used_at, revoked_at";
+const COLUMNS: &str = "id, name, prefix, created_at, last_used_at, revoked_at";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ApiKey {
     id: Uuid,
-    workspace_id: Uuid,
     name: String,
     prefix: String,
     created_at: DateTime<Utc>,
@@ -36,18 +34,13 @@ impl ApiKey {
         self.id
     }
 
-    /// The workspace this key acts in.
-    pub fn workspace_id(&self) -> Uuid {
-        self.workspace_id
-    }
-
     /// What the key is for: a machine, an agent.
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// The start of the token: enough to tell keys apart, and what
-    /// `nit-server key revoke` takes.
+    /// `nit key revoke` takes.
     pub fn prefix(&self) -> &str {
         &self.prefix
     }
@@ -64,24 +57,19 @@ impl ApiKey {
         self.revoked_at.as_ref()
     }
 
-    /// Mint a key in `workspace_id`. Returns the row and the raw token,
-    /// which is never recoverable afterwards.
-    pub async fn mint(
-        db: &Database,
-        workspace_id: Uuid,
-        name: &str,
-    ) -> Result<(Self, String), sqlx::Error> {
+    /// Mint a key. Returns the row and the raw token, which is never
+    /// recoverable afterwards.
+    pub async fn mint(db: &Database, name: &str) -> Result<(Self, String), sqlx::Error> {
         let mut bytes = [0u8; TOKEN_RANDOM_BYTES];
         rand::rng().fill_bytes(&mut bytes);
         let token = format!("{TOKEN_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes));
         let prefix: String = token.chars().take(DISPLAY_PREFIX_LEN).collect();
 
         let key = sqlx::query_as(&format!(
-            "INSERT INTO api_keys (id, workspace_id, name, token_hash, prefix, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}"
+            "INSERT INTO api_keys (id, name, token_hash, prefix, created_at) \
+             VALUES (?, ?, ?, ?, ?) RETURNING {COLUMNS}"
         ))
         .bind(Uuid::new_v4())
-        .bind(workspace_id)
         .bind(name)
         .bind(hash(&token))
         .bind(&prefix)
@@ -117,14 +105,11 @@ impl ApiKey {
         Ok(Some(key))
     }
 
-    /// Every key, revoked ones included, oldest first; in one workspace
-    /// when `workspace_id` is given.
-    pub async fn list(db: &Database, workspace_id: Option<Uuid>) -> Result<Vec<Self>, sqlx::Error> {
+    /// Every key, revoked ones included, oldest first.
+    pub async fn list(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM api_keys WHERE (?1 IS NULL OR workspace_id = ?1) \
-             ORDER BY created_at, prefix"
+            "SELECT {COLUMNS} FROM api_keys ORDER BY created_at, prefix"
         ))
-        .bind(workspace_id)
         .fetch_all(&**db)
         .await
     }

@@ -24,8 +24,7 @@ impl Procedure for WorkerRm {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerRmOutput, ProcedureError> {
-        let worker =
-            Worker::find(&ctx.state.db, ctx.workspace.id(), &self.repo, &self.branch).await?;
+        let worker = Worker::find(&ctx.state.db, &self.repo, &self.branch).await?;
         remove(ctx.state, worker, self.force).await?;
         Ok(WorkerRmOutput {
             repo: self.repo,

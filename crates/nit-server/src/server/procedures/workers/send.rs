@@ -25,7 +25,7 @@ impl Procedure for WorkerSend {
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerSendOutput, ProcedureError> {
         let db = &ctx.state.db;
         let mux = ctx.state.mux.as_ref();
-        let mut worker = Worker::find(db, ctx.workspace.id(), &self.repo, &self.branch).await?;
+        let mut worker = Worker::find(db, &self.repo, &self.branch).await?;
         worker.observe(db, mux).await;
         let session = match (worker.state(), worker.session()) {
             (WorkerState::Running, Some(session)) if worker.mux() == mux.name() => session,

@@ -1,6 +1,6 @@
 //! `nit login` — save a server and an API key for it.
 //!
-//! Keys are made on the server (`nit-server key create <workspace>`), not
+//! Keys are made on the server (`nit key create`), not
 //! here. This takes one — from `--api-key` / `NIT_API_KEY`, piped on
 //! stdin, or typed at a prompt that doesn't echo — checks the server
 //! accepts it, and saves it.
@@ -29,9 +29,9 @@ pub enum LoginError {
     Config(#[from] ConfigError),
     #[error("could not read the key: {0}")]
     Read(#[source] io::Error),
-    #[error("no key given: make one on the server with `nit-server key create <workspace>`")]
+    #[error("no key given: make one on the server with `nit key create`")]
     NoKey,
-    #[error("{0} did not accept that key: check it, or make one with `nit-server key create <workspace>`")]
+    #[error("{0} did not accept that key: check it, or make one with `nit key create`")]
     Rejected(String),
 }
 
@@ -57,10 +57,9 @@ impl Op for Login {
             api_key: Some(key),
         })?;
         ui::success(&format!(
-            "logged in to {} with the key \"{}\", in the workspace {}",
+            "logged in to {} with the key \"{}\"",
             client.server(),
-            me.api_key,
-            ui::highlight(&me.workspace),
+            me.api_key.as_deref().unwrap_or(&me.caller),
         ));
         ui::progress(&format!("saved to {}", path.display()));
         Ok(NoOutput)
