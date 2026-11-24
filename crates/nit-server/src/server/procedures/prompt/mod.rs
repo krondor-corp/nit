@@ -1,4 +1,4 @@
-//! Briefing procedures: reading and changing what nit tells every
+//! System prompt procedures: reading and changing what nit tells every
 //! worker's agent before its task.
 
 pub mod get;
@@ -9,10 +9,10 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use nit_api::briefing::BriefingInfo;
+use nit_api::prompt::PromptInfo;
 
 use super::ProcedureError;
-use crate::briefing::{self, BriefingError, DEFAULT};
+use crate::system_prompt::{self, PromptError, DEFAULT};
 
 /// What names a text, to tell whether it changed.
 fn revision(text: &str) -> String {
@@ -22,12 +22,12 @@ fn revision(text: &str) -> String {
         .collect()
 }
 
-/// The briefing in force, as the procedures give it.
-fn current(path: &Path) -> Result<BriefingInfo, ProcedureError> {
-    let own = briefing::read(path)?;
+/// The system prompt in force, as the procedures give it.
+fn current(path: &Path) -> Result<PromptInfo, ProcedureError> {
+    let own = system_prompt::read(path)?;
     let shipped = own.is_none();
     let text = own.unwrap_or_else(|| DEFAULT.to_string());
-    Ok(BriefingInfo {
+    Ok(PromptInfo {
         revision: revision(&text),
         text,
         shipped,
@@ -35,8 +35,8 @@ fn current(path: &Path) -> Result<BriefingInfo, ProcedureError> {
     })
 }
 
-impl From<BriefingError> for ProcedureError {
-    fn from(e: BriefingError) -> Self {
+impl From<PromptError> for ProcedureError {
+    fn from(e: PromptError) -> Self {
         ProcedureError::Failed(e.to_string())
     }
 }

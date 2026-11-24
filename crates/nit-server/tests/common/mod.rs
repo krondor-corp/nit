@@ -82,7 +82,7 @@ impl Server {
             socket: data.join("nit.sock"),
             data_dir: data,
             config_file: dir.path().join("agents.toml"),
-            briefing_file: dir.path().join("briefing.md"),
+            system_prompt_file: dir.path().join("prompt.md"),
             started_at: Utc::now(),
             linear_url: linear_url.to_string(),
             pickup_interval_secs: 3600,

@@ -1,22 +1,36 @@
-//! `nit issue show KRO-12`.
+//! `nit issue show [KRO-12]` — with no issue named, the one the current
+//! branch is for.
 
+use std::env;
 use std::fmt;
+use std::io;
 
 use clap::Args;
 use nit_api::linear::{IssueGet, IssueInfo};
 
-use crate::cli::commands::ServerError;
-use crate::cli::ctx::Ctx;
+use crate::cli::client::ClientError;
+use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::op::{Op, Output, Render};
 
 #[derive(Args)]
 pub struct Show {
-    /// The issue: KRO-12, or a branch name with one in it
-    pub issue: String,
+    /// The issue: KRO-12, or a branch name with one in it. Left out, it
+    /// is the issue this directory's branch is for
+    pub issue: Option<String>,
 
     /// Which Linear connection (default: whichever has the issue)
     #[arg(long)]
     pub connection: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ShowError {
+    #[error(transparent)]
+    Ctx(#[from] CtxError),
+    #[error(transparent)]
+    Client(#[from] ClientError),
+    #[error("could not read the current directory: {0}")]
+    Cwd(#[source] io::Error),
 }
 
 impl Render for IssueInfo {
@@ -55,11 +69,21 @@ impl Render for IssueInfo {
 
 impl Op for Show {
     type Output = Output<IssueInfo>;
-    type Error = ServerError;
+    type Error = ShowError;
 
-    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
+    fn run(&self, ctx: &Ctx) -> Result<Self::Output, ShowError> {
+        // With no issue named, the daemon works it out from where this
+        // was run.
+        let path = match &self.issue {
+            Some(_) => None,
+            None => {
+                let cwd = env::current_dir().map_err(ShowError::Cwd)?;
+                Some(cwd.to_string_lossy().to_string())
+            }
+        };
         Ok(Output(ctx.client()?.call(&IssueGet {
             issue: self.issue.clone(),
+            path,
             connection: self.connection.clone(),
         })?))
     }

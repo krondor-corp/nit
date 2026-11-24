@@ -252,6 +252,14 @@ impl Worktree {
             .await
     }
 
+    /// The worktree at `path`, if it is one nit tracks.
+    pub async fn find_by_path(db: &Database, path: &Path) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} WHERE w.path = ?"))
+            .bind(path.to_string_lossy().as_ref())
+            .fetch_optional(&**db)
+            .await
+    }
+
     /// The worktree that is for this Linear issue, if nit tracks one.
     pub async fn find_by_issue(db: &Database, issue: &str) -> Result<Option<Self>, sqlx::Error> {
         sqlx::query_as(&format!("{SELECT} WHERE w.issue = ?"))

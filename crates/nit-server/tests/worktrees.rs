@@ -33,7 +33,7 @@ async fn with_repo() -> (Server, String) {
 
 /// Whether a session's command starts the agent as `started` (its
 /// variables, program and arguments) and ends by giving it `prompt`.
-/// Between the two is the briefing, which has its own tests.
+/// Between the two is the system prompt, which has its own tests.
 fn runs(command: &str, started: &str, prompt: &str) -> bool {
     let Some(at) = command.find(started) else {
         return false;

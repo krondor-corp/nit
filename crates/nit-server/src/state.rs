@@ -36,8 +36,8 @@ pub struct Place {
     pub socket: PathBuf,
     /// The machine's `config.toml`: what workers can run.
     pub config_file: PathBuf,
-    /// The account's own briefing for workers, if it has written one.
-    pub briefing_file: PathBuf,
+    /// The account's own system prompt for workers, if it has written one.
+    pub system_prompt_file: PathBuf,
     pub started_at: DateTime<Utc>,
     /// Where Linear's API is.
     pub linear_url: String,

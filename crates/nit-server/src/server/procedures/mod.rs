@@ -23,9 +23,9 @@
 
 pub mod agents;
 pub mod auth;
-pub mod briefing;
 pub mod linear;
 pub mod pickup;
+pub mod prompt;
 pub mod repos;
 pub mod server;
 pub mod workers;
@@ -239,9 +239,9 @@ pub fn registry() -> ProcedureRegistry {
         .with::<agents::config_get::ConfigGet>()
         .with::<agents::config_set::ConfigSet>()
         .with::<agents::hooks::AgentHooks>()
-        .with::<briefing::get::BriefingGet>()
-        .with::<briefing::set::BriefingSet>()
-        .with::<briefing::reset::BriefingReset>()
+        .with::<prompt::get::PromptGet>()
+        .with::<prompt::set::PromptSet>()
+        .with::<prompt::reset::PromptReset>()
         .with::<linear::connect::LinearConnect>()
         .with::<linear::connections::LinearLs>()
         .with::<linear::disconnect::LinearDisconnect>()

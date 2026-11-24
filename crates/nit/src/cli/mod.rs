@@ -59,7 +59,7 @@ command_enum! {
         /// The repos on the server that work is spawned in
         #[command(subcommand)]
         Repo(repo::RepoCommand),
-        /// Everything you set: harnesses, agents, pickup rules, the briefing, Linear
+        /// Everything you set: harnesses, agents, pickup rules, the system prompt, Linear
         #[command(subcommand)]
         Config(config_cmd::ConfigCommand),
         /// Linear issues, and the documents they link to

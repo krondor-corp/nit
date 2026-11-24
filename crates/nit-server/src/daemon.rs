@@ -12,7 +12,6 @@ use chrono::Utc;
 use nit_core::agents::config_path;
 use nit_core::{Agents, AgentsError};
 
-use crate::briefing::BRIEFING_FILE;
 use crate::config::Config;
 use crate::db::{Database, DatabaseError};
 use crate::mux::{self, MuxError};
@@ -20,6 +19,7 @@ use crate::pickup::PickupService;
 use crate::runtime::{Service, ShutdownHandle};
 use crate::server::{bind_socket, SocketError, SocketServer};
 use crate::state::{AppState, Place};
+use crate::system_prompt::PROMPT_FILE;
 use crate::worktrees::Worktree;
 
 #[derive(Debug, thiserror::Error)]
@@ -73,7 +73,7 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
     let place = Place {
         data_dir,
         socket: config.socket.clone(),
-        briefing_file: config_file.with_file_name(BRIEFING_FILE),
+        system_prompt_file: config_file.with_file_name(PROMPT_FILE),
         config_file,
         started_at: Utc::now(),
         linear_url: config.linear_url.clone(),

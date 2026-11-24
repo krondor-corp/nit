@@ -1,4 +1,4 @@
-//! `nit config briefing …` — what nit adds to the system prompt of every
+//! `nit config prompt …` — what nit adds to the system prompt of every
 //! worker's agent: where it is working, what it can call, how to
 //! proceed. Yours to read and change.
 
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process;
 
 use clap::Args;
-use nit_api::briefing::{BriefingGet, BriefingInfo, BriefingReset, BriefingSet};
+use nit_api::prompt::{PromptGet, PromptInfo, PromptReset, PromptSet};
 
 use crate::cli::client::ClientError;
 use crate::cli::commands::ServerError;
@@ -21,8 +21,8 @@ use crate::cli::ui;
 
 command_enum! {
     #[derive(clap::Subcommand)]
-    pub enum BriefingCommand {
-        /// Print the briefing every worker's agent is given
+    pub enum PromptCommand {
+        /// Print the system prompt every worker's agent is given
         Show(Show),
         /// Edit it in $EDITOR
         Edit(Edit),
@@ -31,18 +31,20 @@ command_enum! {
     }
 }
 
-impl Render for BriefingInfo {
+impl Render for PromptInfo {
     /// The text alone, so it can be piped or compared.
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.text.trim_end())
     }
 }
 
-fn say_which(info: &BriefingInfo) {
+fn say_which(info: &PromptInfo) {
     if info.shipped {
-        ui::progress("this is the briefing nit ships; `nit config briefing edit` makes it yours");
+        ui::progress(
+            "this is the system prompt nit ships; `nit config prompt edit` makes it yours",
+        );
     } else {
-        ui::progress(&format!("your own briefing ({})", info.path));
+        ui::progress(&format!("your own system prompt ({})", info.path));
     }
 }
 
@@ -50,11 +52,11 @@ fn say_which(info: &BriefingInfo) {
 pub struct Show {}
 
 impl Op for Show {
-    type Output = Output<BriefingInfo>;
+    type Output = Output<PromptInfo>;
     type Error = ServerError;
 
     fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        let info = ctx.client()?.call(&BriefingGet {})?;
+        let info = ctx.client()?.call(&PromptGet {})?;
         say_which(&info);
         Ok(Output(info))
     }
@@ -64,12 +66,12 @@ impl Op for Show {
 pub struct Reset {}
 
 impl Op for Reset {
-    type Output = Output<BriefingInfo>;
+    type Output = Output<PromptInfo>;
     type Error = ServerError;
 
     fn run(&self, ctx: &Ctx) -> Result<Self::Output, ServerError> {
-        let info = ctx.client()?.call(&BriefingReset {})?;
-        ui::success("back to the briefing nit ships");
+        let info = ctx.client()?.call(&PromptReset {})?;
+        ui::success("back to the system prompt nit ships");
         Ok(Output(info))
     }
 }
@@ -88,7 +90,7 @@ pub enum EditError {
     #[error(transparent)]
     Editor(#[from] EditorError),
     /// What was typed is kept, not lost.
-    #[error("the briefing was not changed; what you typed is in {}", saved.display())]
+    #[error("the system prompt was not changed; what you typed is in {}", saved.display())]
     Rejected {
         #[source]
         source: ClientError,
@@ -97,13 +99,13 @@ pub enum EditError {
 }
 
 impl Op for Edit {
-    type Output = Output<BriefingInfo>;
+    type Output = Output<PromptInfo>;
     type Error = EditError;
 
     fn run(&self, ctx: &Ctx) -> Result<Self::Output, EditError> {
         let client = ctx.client()?;
-        let before = client.call(&BriefingGet {})?;
-        let draft = env::temp_dir().join(format!("nit-{}-briefing.md", process::id()));
+        let before = client.call(&PromptGet {})?;
+        let draft = env::temp_dir().join(format!("nit-{}-system prompt.md", process::id()));
         fs::write(&draft, &before.text).map_err(EditError::Temp)?;
         if let Err(e) = editor::open(&draft) {
             let _ = fs::remove_file(&draft);
@@ -115,7 +117,7 @@ impl Op for Edit {
             ui::progress("no change");
             return Ok(Output(before));
         }
-        match client.call(&BriefingSet {
+        match client.call(&PromptSet {
             text: after,
             expect_revision: Some(before.revision),
         }) {

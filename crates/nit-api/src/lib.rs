@@ -11,9 +11,9 @@
 
 pub mod agents;
 pub mod auth;
-pub mod briefing;
 pub mod linear;
 pub mod pickup;
+pub mod prompt;
 pub mod repos;
 pub mod server;
 pub mod workers;

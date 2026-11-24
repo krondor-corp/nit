@@ -61,7 +61,7 @@ Everything configurable is under one command:
 ```bash
 nit config show | edit                    # the config file: harnesses, agents, repos' pickup rules
 nit config agent ls | setup | status      # what the daemon finds installed, and nit's hooks in it
-nit config briefing show | edit | reset   # what every worker's agent is told first
+nit config prompt show | edit | reset   # what every worker's agent is told first
 nit config linear connect | ls | disconnect
 ```
 
@@ -135,19 +135,19 @@ on_create = "npm install"  # run in a new worktree, after the copy
 name = "opus"              # which agent works on this repo
 ```
 
-## The briefing
+## The prompt
 
 Every worker's agent is told the same things first, added to its system
 prompt: where it is working, what it can call, and how to proceed. It
 is a template, and yours to change:
 
 ```bash
-nit config briefing show      # what agents are told; {repo}, {branch}, {worktree}, {issue} are filled in
-nit config briefing edit      # in $EDITOR; one that names something nit can't fill in is refused
-nit config briefing reset     # back to the one nit ships
+nit config prompt show      # what agents are told; {repo}, {branch}, {worktree}, {issue} are filled in
+nit config prompt edit      # in $EDITOR; one that names something nit can't fill in is refused
+nit config prompt reset     # back to the one nit ships
 ```
 
-A worker keeps the briefing it started with. The task itself (your
+A worker keeps the system prompt it started with. The task itself (your
 prompt, or a Linear issue and its documents) is given after it.
 
 ## Linear
@@ -161,14 +161,16 @@ nit config linear connect krondor     # asks for the key (or reads it from stdin
 nit config linear ls
 nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
+nit issue show                 # the same, for the issue this directory's branch is for
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
 ```
 
 A spawn on an issue gives the agent the issue and the text of every
 Linear document attached to it or linked from its description, then
 anything added with `-p`. The worktree records the issue, and an issue
-is worked in one worktree. An agent can read any issue again with `nit
-issue show`.
+is worked in one worktree. `nit issue show` with no id works out the issue from where it is run:
+the one nit recorded for the worktree, else the one the branch's name
+contains (`al/kro-12-fix`). That is how an agent reads its own.
 
 ### Picking issues up
 

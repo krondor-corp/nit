@@ -21,9 +21,9 @@ use nit_core::{Agents, AgentsError, Provider, Repo as Checkout, WorktreeError as
 
 use super::Worktree;
 use crate::auth::ApiKey;
-use crate::briefing::{self, Facts};
 use crate::mux::Launch;
 use crate::state::AppState;
+use crate::system_prompt::{self, Facts};
 
 /// An agent chosen for a worker: its name, and the line that starts it.
 struct Chosen {
@@ -158,10 +158,10 @@ async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx
     worker.choose_agent(db, &chosen.name).await?;
     // What the agent is told first, for this worker, in a file its
     // session reads as it starts.
-    let briefed = briefing_file(state, worker.id());
-    let written = briefing::load(&state.place.briefing_file)
+    let prompt_file = system_prompt_file(state, worker.id());
+    let written = system_prompt::load(&state.place.system_prompt_file)
         .map(|template| {
-            briefing::render(
+            system_prompt::render(
                 &template,
                 &Facts {
                     repo: worker.repo(),
@@ -173,11 +173,11 @@ async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx
         })
         .map_err(|e| e.to_string())
         .and_then(|text| {
-            briefed
+            prompt_file
                 .parent()
                 .map_or(Ok(()), fs::create_dir_all)
-                .and_then(|()| fs::write(&briefed, text))
-                .map_err(|e| format!("{}: {e}", briefed.display()))
+                .and_then(|()| fs::write(&prompt_file, text))
+                .map_err(|e| format!("{}: {e}", prompt_file.display()))
         });
     if let Err(error) = written {
         return worker.fail(db, &error).await;
@@ -185,7 +185,7 @@ async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx
     let command = format!(
         "{} {}",
         chosen.line,
-        chosen.provider.briefing_words(&briefed)
+        chosen.provider.system_prompt_words(&prompt_file)
     );
     // A session that ran here before had a key of its own.
     if let Some(old) = worker.api_key_id() {
@@ -247,13 +247,13 @@ fn prepare(root: &Path, branch: &str, base: Option<String>) -> Result<PathBuf, U
     }
 }
 
-/// Where a worker's briefing is written for its session to read.
-fn briefing_file(state: &AppState, id: Uuid) -> PathBuf {
+/// Where a worker's system prompt is written for its session to read.
+fn system_prompt_file(state: &AppState, id: Uuid) -> PathBuf {
     state
         .place
         .data_dir
         .join("workers")
-        .join(format!("{id}.briefing.md"))
+        .join(format!("{id}.prompt.md"))
 }
 
 /// Where a worker's session reads its environment from.
@@ -343,7 +343,7 @@ pub async fn remove(state: &AppState, worker: Worktree, force: bool) -> Result<(
         ApiKey::revoke(&state.db, key).await?;
     }
     let _ = fs::remove_file(env_file(state, worker.id()));
-    let _ = fs::remove_file(briefing_file(state, worker.id()));
+    let _ = fs::remove_file(system_prompt_file(state, worker.id()));
     worker.delete(&state.db).await?;
     Ok(())
 }

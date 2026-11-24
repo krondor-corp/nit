@@ -1,7 +1,7 @@
-//! The briefing: what nit tells every worker's agent before its task.
+//! The system prompt: what nit tells every worker's agent before its task.
 //! Where it is working, what it can call, and how work proceeds.
 //!
-//! It is a template the account can read and change (`nit config briefing`),
+//! It is a template the account can read and change (`nit config prompt`),
 //! kept as a file beside `config.toml`; with no file, the one shipped
 //! here is used. It is handed to the harness as an addition to its
 //! system prompt, so it holds for the whole session, not just the first
@@ -11,7 +11,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-pub const BRIEFING_FILE: &str = "briefing.md";
+pub const PROMPT_FILE: &str = "prompt.md";
 
 /// What a worker's agent is told when the account has said nothing else.
 pub const DEFAULT: &str = "\
@@ -24,8 +24,8 @@ Where you are
 - Linear issue: {issue}
 
 What you can call
-- `nit issue show <ID>` prints a Linear issue and the full text of the
-  documents it links to. Use it to read your issue again, or another.
+- `nit issue show` prints your Linear issue and the full text of the
+  documents it links to. `nit issue show <ID>` prints another.
 - `gh` is the GitHub command line, already signed in.
 - The repository's own guide (AGENTS.md or CLAUDE.md) says how to build,
   test and check this project. Read it first.
@@ -46,14 +46,14 @@ How to proceed
 pub const PLACEHOLDERS: [&str; 4] = ["repo", "branch", "worktree", "issue"];
 
 #[derive(Debug, thiserror::Error)]
-pub enum BriefingError {
+pub enum PromptError {
     #[error("{path}: {source}")]
     Io {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("`{{{0}}}` is not something a briefing can say: there is {known}", known = known())]
+    #[error("`{{{0}}}` is not something a system prompt can say: there is {known}", known = known())]
     UnknownPlaceholder(String),
 }
 
@@ -65,7 +65,7 @@ fn known() -> String {
         .join(", ")
 }
 
-/// What a briefing is filled in with, for one worker.
+/// What a system prompt is filled in with, for one worker.
 pub struct Facts<'a> {
     pub repo: &'a str,
     pub branch: &'a str,
@@ -94,12 +94,12 @@ fn placeholders(template: &str) -> Vec<&str> {
 }
 
 /// Refuse a template that names something nit can't fill in.
-pub fn check(template: &str) -> Result<(), BriefingError> {
+pub fn check(template: &str) -> Result<(), PromptError> {
     match placeholders(template)
         .into_iter()
         .find(|name| !PLACEHOLDERS.contains(name))
     {
-        Some(unknown) => Err(BriefingError::UnknownPlaceholder(unknown.to_string())),
+        Some(unknown) => Err(PromptError::UnknownPlaceholder(unknown.to_string())),
         None => Ok(()),
     }
 }
@@ -113,27 +113,27 @@ pub fn render(template: &str, facts: &Facts<'_>) -> String {
         .replace("{issue}", facts.issue.unwrap_or("none"))
 }
 
-/// The account's own briefing, if it has written one.
-pub fn read(path: &Path) -> Result<Option<String>, BriefingError> {
+/// The account's own system prompt, if it has written one.
+pub fn read(path: &Path) -> Result<Option<String>, PromptError> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(BriefingError::Io {
+        Err(source) => Err(PromptError::Io {
             path: path.to_path_buf(),
             source,
         }),
     }
 }
 
-/// The briefing in force: the account's, else the shipped one.
-pub fn load(path: &Path) -> Result<String, BriefingError> {
+/// The system prompt in force: the account's, else the shipped one.
+pub fn load(path: &Path) -> Result<String, PromptError> {
     Ok(read(path)?.unwrap_or_else(|| DEFAULT.to_string()))
 }
 
-/// Make `text` the account's briefing, if it reads.
-pub fn save(path: &Path, text: &str) -> Result<(), BriefingError> {
+/// Make `text` the account's system prompt, if it reads.
+pub fn save(path: &Path, text: &str) -> Result<(), PromptError> {
     check(text)?;
-    let io = |source| BriefingError::Io {
+    let io = |source| PromptError::Io {
         path: path.to_path_buf(),
         source,
     };
@@ -145,13 +145,13 @@ pub fn save(path: &Path, text: &str) -> Result<(), BriefingError> {
     fs::rename(&partial, path).map_err(io)
 }
 
-/// Go back to the shipped briefing. Whether there was one of the
+/// Go back to the shipped system prompt. Whether there was one of the
 /// account's to remove.
-pub fn reset(path: &Path) -> Result<bool, BriefingError> {
+pub fn reset(path: &Path) -> Result<bool, PromptError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-        Err(source) => Err(BriefingError::Io {
+        Err(source) => Err(PromptError::Io {
             path: path.to_path_buf(),
             source,
         }),
@@ -163,7 +163,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shipped_briefing_reads_and_fills_in() {
+    fn the_shipped_prompt_reads_and_fills_in() {
         check(DEFAULT).unwrap();
         let text = render(
             DEFAULT,
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn a_briefing_that_names_something_nit_can_t_fill_in_is_refused() {
+    fn a_prompt_that_names_something_nit_can_t_fill_in_is_refused() {
         let error = check("You are in {repo}, on {planet}.")
             .unwrap_err()
             .to_string();

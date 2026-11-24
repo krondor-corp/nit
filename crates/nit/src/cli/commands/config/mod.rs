@@ -1,6 +1,6 @@
 //! `nit config …` — everything the account sets, in one place: the
 //! config file (harnesses, agents, each repo's pickup rules), the
-//! briefing workers are given, the Linear connections, and nit's hooks
+//! system prompt workers are given, the Linear connections, and nit's hooks
 //! in each harness. All of it is the daemon's to read and write; these
 //! commands ask it to.
 
@@ -16,8 +16,8 @@ use nit_api::agents::{AgentLs, AgentLsOutput, ConfigGet, ConfigGetOutput, Config
 
 use crate::cli::client::ClientError;
 use crate::cli::commands::agent::AgentCommand;
-use crate::cli::commands::briefing::BriefingCommand;
 use crate::cli::commands::linear::LinearCommand;
+use crate::cli::commands::prompt::PromptCommand;
 use crate::cli::commands::ServerError;
 use crate::cli::ctx::{Ctx, CtxError};
 use crate::cli::editor::{self, EditorError};
@@ -36,7 +36,7 @@ command_enum! {
         Agent(AgentCommand),
         /// What every worker's agent is told first: show, edit, reset
         #[command(subcommand)]
-        Briefing(BriefingCommand),
+        Prompt(PromptCommand),
         /// The Linear API keys nit reads issues through
         #[command(subcommand)]
         Linear(LinearCommand),

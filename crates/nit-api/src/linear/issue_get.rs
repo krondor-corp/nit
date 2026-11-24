@@ -8,10 +8,17 @@ use crate::Method;
 
 pub const NAME: &str = "issue_get";
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct IssueGet {
-    /// The issue: `KRO-12`, or a branch name with one in it.
-    pub issue: String,
+    /// The issue: `KRO-12`, or a branch name with one in it. Leave out,
+    /// with `path`, for the issue the branch checked out there is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
+    /// A directory in a checkout on the daemon's machine. The issue is
+    /// the one nit recorded for that worktree, else the one its branch's
+    /// name contains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     /// Which Linear connection to ask. Omit to ask each until one has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,

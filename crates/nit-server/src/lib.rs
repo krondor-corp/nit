@@ -7,7 +7,7 @@
 //! layer ([`server`]) depends on subjects; subjects never import
 //! `server`.
 //!
-//! * [`briefing`]: what every worker's agent is told first.
+//! * [`system_prompt`]: what every worker's agent is told first.
 //! * [`config`]: the environment.
 //! * [`daemon`]: running it.
 //! * [`db`]: the SQLite pool and its migrations.
@@ -19,7 +19,6 @@
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
 
 pub mod auth;
-pub mod briefing;
 pub mod config;
 pub mod daemon;
 pub mod db;
@@ -30,4 +29,5 @@ pub mod repos;
 pub mod runtime;
 pub mod server;
 pub mod state;
+pub mod system_prompt;
 pub mod worktrees;

@@ -1,4 +1,4 @@
-//! The briefing through the real router: what every worker's agent is
+//! The system prompt through the real router: what every worker's agent is
 //! told first, read, changed, and given to a worker.
 
 mod common;
@@ -9,19 +9,19 @@ use serde_json::json;
 
 use common::Server;
 
-/// The briefing file a worker's session was given, as it was written.
+/// The system prompt file a worker's session was given, as it was written.
 fn given(server: &Server, id: &str) -> String {
     let file = server
         .state
         .place
         .data_dir
         .join("workers")
-        .join(format!("{id}.briefing.md"));
+        .join(format!("{id}.prompt.md"));
     fs::read_to_string(file).unwrap()
 }
 
 #[tokio::test]
-async fn a_worker_is_told_where_it_is_by_the_briefing_nit_ships() {
+async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
     let server = Server::new().await;
     let key = server.key("laptop").await;
     let path = server.git_repo("app");
@@ -29,7 +29,7 @@ async fn a_worker_is_told_where_it_is_by_the_briefing_nit_ships() {
         .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
         .await;
 
-    let shipped = server.ok(&key, "briefing_get", json!({})).await;
+    let shipped = server.ok(&key, "prompt_get", json!({})).await;
     assert_eq!(shipped["shipped"], true);
     assert!(shipped["text"].as_str().unwrap().contains("{worktree}"));
 
@@ -48,7 +48,7 @@ async fn a_worker_is_told_where_it_is_by_the_briefing_nit_ships() {
     assert!(told.contains("- Linear issue: none"), "{told}");
     // The session reads that file into its system prompt.
     let command = &server.mux.sessions()[0].command;
-    assert!(command.contains(".briefing.md')\""), "{command}");
+    assert!(command.contains(".prompt.md')\""), "{command}");
 
     // It goes with the worktree.
     let rm = json!({ "repo": "app", "branch": "fix/a" });
@@ -58,7 +58,7 @@ async fn a_worker_is_told_where_it_is_by_the_briefing_nit_ships() {
 }
 
 #[tokio::test]
-async fn the_account_s_own_briefing_is_what_the_next_worker_gets() {
+async fn the_account_s_own_prompt_is_what_the_next_worker_gets() {
     let server = Server::new().await;
     let key = server.key("laptop").await;
     let path = server.git_repo("app");
@@ -66,11 +66,11 @@ async fn the_account_s_own_briefing_is_what_the_next_worker_gets() {
         .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
         .await;
 
-    let before = server.local("briefing_get", json!({})).await["result"].clone();
+    let before = server.local("prompt_get", json!({})).await["result"].clone();
     let mine = "You are in {repo} on {branch}. Ask before deleting anything.";
     let saved = server
         .local(
-            "briefing_set",
+            "prompt_set",
             json!({ "text": mine, "expect_revision": before["revision"] }),
         )
         .await["result"]
@@ -94,34 +94,34 @@ async fn the_account_s_own_briefing_is_what_the_next_worker_gets() {
     // An edit made against text that is no longer there is refused.
     let stale = server
         .local(
-            "briefing_set",
+            "prompt_set",
             json!({ "text": "x", "expect_revision": before["revision"] }),
         )
         .await;
     let message = stale["error"]["message"].as_str().unwrap();
     assert!(message.contains("changed since it was read"), "{message}");
 
-    let reset = server.local("briefing_reset", json!({})).await["result"].clone();
+    let reset = server.local("prompt_reset", json!({})).await["result"].clone();
     assert_eq!(reset["shipped"], true);
     assert_eq!(reset["text"], before["text"]);
 }
 
 #[tokio::test]
-async fn a_briefing_nit_cannot_fill_in_is_refused_and_only_the_account_changes_it() {
+async fn a_prompt_nit_cannot_fill_in_is_refused_and_only_the_account_changes_it() {
     let server = Server::new().await;
     let key = server.key("laptop").await;
 
     let unknown = server
-        .local("briefing_set", json!({ "text": "You are on {planet}." }))
+        .local("prompt_set", json!({ "text": "You are on {planet}." }))
         .await;
     let message = unknown["error"]["message"].as_str().unwrap();
     assert!(message.contains("`{planet}`"), "{message}");
-    assert!(!server.state.place.briefing_file.exists());
+    assert!(!server.state.place.system_prompt_file.exists());
 
     let refused = server
-        .refused(&key, "briefing_set", json!({ "text": "x" }))
+        .refused(&key, "prompt_set", json!({ "text": "x" }))
         .await;
     assert!(refused.contains("only the account"), "{refused}");
-    let refused = server.refused(&key, "briefing_reset", json!({})).await;
+    let refused = server.refused(&key, "prompt_reset", json!({})).await;
     assert!(refused.contains("only the account"), "{refused}");
 }

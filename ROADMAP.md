@@ -54,7 +54,7 @@ and still describe a central server with workspaces and shared context.
 - **Hooks are installed once per harness**, into its own settings.
 
 - **Everything the account sets is under `nit config`**: the config
-  file, agents and hooks, the briefing, Linear connections.
+  file, agents and hooks, the system prompt, Linear connections.
 - **The daemon picks issues up; a person does not trigger it.** `nit
   issue pickup` shows what the rules would do.
 
@@ -75,8 +75,8 @@ Pickup (2026-11-24): rules in the one config (`nit config edit`),
 `nit issue pickup`, a timer in the daemon, the cap, and moving a
 picked-up issue to started.
 
-The briefing (2026-11-24): what every worker's agent is told first is
-a template the account can read, edit and reset (`nit config briefing`),
+The system prompt (2026-11-24): what every worker's agent is told
+first is a template the account can read, edit and reset (`nit config system prompt`),
 added to the agent's system prompt.
 
 Not built yet: the service install; moving an issue past started;
@@ -102,7 +102,7 @@ in the one config file; a rule as an agent, conditions that must all
 hold and `any` alternatives; eligibility fixed at unstarted and
 unblocked; first matching rule wins; `max_workers` per nit counting
 only what pickup starts, in Linear's board order; the editable
-briefing.
+system prompt.
 
 Still to do here:
 

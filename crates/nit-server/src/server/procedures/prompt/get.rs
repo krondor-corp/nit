@@ -1,19 +1,19 @@
-//! `briefing_get` — what every worker's agent is told first.
+//! `prompt_get` — what every worker's agent is told first.
 
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::briefing::BriefingInfo;
+use nit_api::prompt::PromptInfo;
 
 use super::current;
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
 
-pub use nit_api::briefing::BriefingGet;
+pub use nit_api::prompt::PromptGet;
 
 #[async_trait]
-impl Procedure for BriefingGet {
+impl Procedure for PromptGet {
     fn description() -> &'static str {
-        "Returns the briefing nit adds to the system prompt of every worker's agent: where it \
+        "Returns the system prompt nit adds to the system prompt of every worker's agent: where it \
          is working, what it can call and how to proceed. It is a template; {repo}, {branch}, \
          {worktree} and {issue} are filled in for each worker."
     }
@@ -22,7 +22,7 @@ impl Procedure for BriefingGet {
         no_input()
     }
 
-    async fn run(self, ctx: &Ctx<'_>) -> Result<BriefingInfo, ProcedureError> {
-        current(&ctx.state.place.briefing_file)
+    async fn run(self, ctx: &Ctx<'_>) -> Result<PromptInfo, ProcedureError> {
+        current(&ctx.state.place.system_prompt_file)
     }
 }

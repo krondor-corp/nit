@@ -104,7 +104,7 @@ manage.
 - **Only its SHA-256 is stored.**
 - **A procedure that only the account may run** says so first, with
   `ctx.owner_only(...)`: a worker cannot stop the daemon, change the
-  config or the briefing, or give nit a Linear key.
+  config or the system prompt, or give nit a Linear key.
 
 ## Worktrees and workers
 
@@ -147,19 +147,19 @@ is a **worker**.
   inside one on the daemon's machine (`procedures::repos::resolve`).
   Making a worktree by path registers a repo that isn't yet.
 
-## The briefing
+## The system prompt
 
-What nit tells every worker's agent before its task (`src/briefing.rs`).
+What nit tells every worker's agent before its task (`src/system prompt.rs`).
 
 - **It is a template the account owns**, a file beside `config.toml`;
-  with none, the shipped `DEFAULT` is used. `briefing_get`,
-  `briefing_set` and `briefing_reset` are how it is read and changed.
+  with none, the shipped `DEFAULT` is used. `prompt_get`,
+  `prompt_set` and `prompt_reset` are how it is read and changed.
 - **It names only what nit can fill in** (`PLACEHOLDERS`). A template
   with any other `{word}` is refused when it is saved, not when a
   worker starts.
 - **It is rendered per worker into a file** under the data directory
   and handed to the harness as an addition to its system prompt
-  (`Provider::briefing_words`), so it holds for the whole session. How
+  (`Provider::system_prompt_words`), so it holds for the whole session. How
   that is said is the provider's business.
 - **It is not the task.** The prompt (a spawn's own, or an issue and
   its documents) is still the agent's first message.
@@ -181,6 +181,9 @@ nit and its API.
   is kept only after Linear has accepted it, and never sent back.
 - **Rules go by a state's kind, not its name**: `state_type` is Linear's
   own (`unstarted`, `started`, …); a team can call its states anything.
+- **An issue can be found from where a command is run**: `issue_get`
+  with a `path` and no id takes the issue nit recorded for the worktree
+  there, else the one the branch's name contains.
 - **An issue's documents** are the ones attached to it and the ones its
   description links to (`linked_documents`), fetched with their text.
 - **Tests use a stand-in Linear** (`tests/common::linear`), reached
@@ -291,7 +294,7 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
   `nit_api::Method`. `Ctx::client()` gives the client for the daemon,
   starting it if it isn't running.
 - **Everything the account sets is under `nit config`**: the config
-  file, agents and hooks, the briefing, Linear connections. A new thing
+  file, agents and hooks, the system prompt, Linear connections. A new thing
   to configure goes there, not at the top level.
 
 ## Code conventions

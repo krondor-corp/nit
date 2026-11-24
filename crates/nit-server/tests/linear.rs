@@ -99,6 +99,21 @@ async fn an_issue_comes_with_the_documents_it_links_to() {
     let same = server.ok(&key, "issue_get", by_branch).await;
     assert_eq!(same["identifier"], "KRO-12");
 
+    // With no issue named, it is the one the branch checked out at a
+    // path is for: here a branch a person made by hand.
+    let repo = server.dir.path().canonicalize().unwrap().join("app");
+    common::git(&repo, &["checkout", "-q", "-b", "al/kro-13-rename-dialog"]);
+    let here = server.ok(&key, "issue_get", json!({ "path": repo })).await;
+    assert_eq!(here["identifier"], "KRO-13");
+    common::git(&repo, &["checkout", "-q", "-b", "tidy-up"]);
+    let nowhere = server
+        .refused(&key, "issue_get", json!({ "path": repo }))
+        .await;
+    assert!(
+        nowhere.contains("does not name a Linear issue"),
+        "{nowhere}"
+    );
+
     let missing = server
         .refused(&key, "issue_get", json!({ "issue": "KRO-99" }))
         .await;
@@ -138,6 +153,11 @@ async fn a_spawn_on_an_issue_takes_its_branch_and_tells_the_agent_what_it_says()
     ] {
         assert!(told.contains(part), "{part}: {told}");
     }
+
+    // From inside its worktree, the issue needs no naming.
+    let here = json!({ "path": worker["path"] });
+    let shown = server.ok(&key, "issue_get", here).await;
+    assert_eq!(shown["identifier"], "KRO-12");
 
     // The issue is worked in one place.
     let elsewhere = json!({ "repo": "app", "issue": "KRO-12", "branch": "another" });
