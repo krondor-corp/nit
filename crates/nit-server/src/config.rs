@@ -7,6 +7,7 @@
 //! | `LISTEN_ADDRESS` | A TCP address to also listen on, for callers with an API key | none: the socket only |
 //! | `NIT_MUX` | The multiplexer workers' sessions go in: `rex` or `tmux` | `rex` |
 //! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the account's own |
+//! | `NIT_LINEAR_URL` | Linear's GraphQL endpoint, for a stand-in | Linear's own |
 //! | `LOG_LEVEL` | `trace` … `error` | `info` |
 //!
 //! Which agents workers can run is not here: it is `agents.toml` in the
@@ -18,6 +19,8 @@ use std::path::PathBuf;
 
 use nit_core::paths;
 
+use crate::linear::client::LINEAR_API_URL;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -26,6 +29,7 @@ pub struct Config {
     pub listen_address: Option<SocketAddr>,
     pub mux: String,
     pub mux_server: Option<String>,
+    pub linear_url: String,
     pub log_level: tracing::Level,
 }
 
@@ -52,6 +56,7 @@ impl Config {
             listen_address,
             mux: set("NIT_MUX").unwrap_or_else(|| "rex".to_string()),
             mux_server: set("NIT_MUX_SERVER"),
+            linear_url: set("NIT_LINEAR_URL").unwrap_or_else(|| LINEAR_API_URL.to_string()),
             log_level,
         })
     }

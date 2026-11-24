@@ -11,6 +11,7 @@
 //! * [`config`]: the environment.
 //! * [`daemon`]: running it.
 //! * [`db`]: the SQLite pool and its migrations.
+//! * [`linear`]: issues, and the documents they link to.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
 //! * [`runtime`]: long-running services and graceful shutdown.
 //! * [`state`]: the handle every handler shares.
@@ -21,6 +22,7 @@ pub mod auth;
 pub mod config;
 pub mod daemon;
 pub mod db;
+pub mod linear;
 pub mod mux;
 pub mod repos;
 pub mod runtime;

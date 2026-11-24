@@ -123,6 +123,29 @@ on_create = "npm install"  # run in a new worktree, after the copy
 name = "opus"              # which agent works on this repo
 ```
 
+## Linear
+
+nit reads issues from Linear, and the documents they link to, through
+API keys you give it. A key reaches one Linear workspace, so there can
+be several, each under a name:
+
+```bash
+nit linear connect krondor     # asks for the key (or reads it from stdin); Linear must accept it
+nit linear ls
+nit issue ls --team KRO --project zim --state unstarted --label bot
+nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
+nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
+```
+
+A spawn on an issue gives the agent the issue and the text of every
+Linear document attached to it or linked from its description, then
+anything added with `-p`. The worktree records the issue, and an issue
+is worked in one worktree. An agent can read any issue again with `nit
+issue show`.
+
+Picking issues up by rule, and moving them as work progresses, are not
+built yet.
+
 ## Another account's nit
 
 A daemon listens only on its socket unless it is given an address:

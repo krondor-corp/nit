@@ -74,6 +74,7 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
         listen_address: config.listen_address,
         agents_file,
         started_at: Utc::now(),
+        linear_url: config.linear_url.clone(),
     };
     let state = AppState::new(db, place, mux);
     let stop = Arc::clone(&state.stop);

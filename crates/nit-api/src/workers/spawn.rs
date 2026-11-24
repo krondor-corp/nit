@@ -15,8 +15,15 @@ pub struct WorkerSpawn {
     /// The branch to work on. A worktree nit already tracks for it, with
     /// no agent running, is used. Otherwise one is made: an existing
     /// branch (here or on the remote) is checked out, a new one is
-    /// forked from `base`.
-    pub branch: String,
+    /// forked from `base`. May be left out when `issue` is given: the
+    /// branch is then the one Linear names for the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// A Linear issue to work on: `KRO-12`. The agent is given the issue
+    /// and the documents it links to, before `prompt`. An issue is
+    /// worked in one worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
     /// What a new branch forks from: any ref, including another worker's
     /// branch. Omit for the repo's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -149,6 +149,29 @@ is a **worker**.
   inside one on the daemon's machine (`procedures::repos::resolve`).
   Making a worktree by path registers a repo that isn't yet.
 
+## Linear
+
+Linear specifically (`src/linear/`): there is no provider layer between
+nit and its API.
+
+- **The client is jig's, ported** (`linear/client/`): one file per
+  operation, each a `LinearRequest` (query text, variables, the answer's
+  shape, what is taken from it), run by `Client::execute`. Add an
+  operation by adding a file.
+- **One query reads issues** (`ListIssues`, marked canonical). Getting
+  one issue is that query with a filter and `first: 1`, so the fields an
+  issue has are chosen in one place.
+- **A connection is a key by name** (`linear_connections`). A key
+  reaches one Linear workspace, so an account can have several. A key
+  is kept only after Linear has accepted it, and never sent back.
+- **Rules go by a state's kind, not its name**: `state_type` is Linear's
+  own (`unstarted`, `started`, …); a team can call its states anything.
+- **An issue's documents** are the ones attached to it and the ones its
+  description links to (`linked_documents`), fetched with their text.
+- **Tests use a stand-in Linear** (`tests/common::linear`), reached
+  through `NIT_LINEAR_URL` / `Place::linear_url`. A server made without
+  one points at a port nothing listens on.
+
 ## Multiplexers
 
 nit does not carry terminals. What it needs from a multiplexer is the

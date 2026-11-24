@@ -7,7 +7,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
-use nit_api::{agents, auth, repos, server, worktrees};
+use nit_api::{agents, auth, linear, repos, server, worktrees};
 
 use crate::db::Database;
 use crate::mux::Multiplexer;
@@ -21,6 +21,8 @@ use crate::server::procedures::{self, ProcedureRegistry};
 pub const MCP_CATALOGUE: &[&str] = &[
     auth::whoami::NAME,
     agents::ls::NAME,
+    linear::issue_get::NAME,
+    linear::issue_ls::NAME,
     server::info::NAME,
     repos::ls::NAME,
     worktrees::ls::NAME,
@@ -38,6 +40,8 @@ pub struct Place {
     /// The machine's `agents.toml`: what workers can run.
     pub agents_file: PathBuf,
     pub started_at: DateTime<Utc>,
+    /// Where Linear's API is.
+    pub linear_url: String,
 }
 
 #[derive(Clone)]

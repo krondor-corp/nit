@@ -1,4 +1,4 @@
-//! `nit spawn REPO BRANCH [PROMPT]` — start a worker on the server.
+//! `nit spawn REPO [BRANCH] [PROMPT] [--issue ID]` — start a worker.
 
 use std::fmt;
 
@@ -17,8 +17,15 @@ pub struct Spawn {
     pub repo: String,
 
     /// The branch to work on. A worktree nit tracks for it is used;
-    /// otherwise one is made
-    pub branch: String,
+    /// otherwise one is made. Leave out with --issue to use Linear's
+    /// branch name for the issue
+    #[arg(required_unless_present = "issue")]
+    pub branch: Option<String>,
+
+    /// A Linear issue to work on (KRO-12): the agent is given it and the
+    /// documents it links to
+    #[arg(short, long)]
+    pub issue: Option<String>,
 
     /// What to tell the agent to do
     #[arg(conflicts_with = "prompt_flag")]
@@ -45,6 +52,9 @@ pub struct Spawn {
 impl Render for WorktreeInfo {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}  {}", self.repo, self.branch, describe(self))?;
+        if let Some(issue) = &self.issue {
+            write!(f, "  {issue}")?;
+        }
         if let Some(error) = &self.error {
             write!(f, "\n{error}")?;
         }
@@ -60,6 +70,7 @@ impl Op for Spawn {
         Ok(Output(ctx.client()?.call(&WorkerSpawn {
             repo: self.repo.clone(),
             branch: self.branch.clone(),
+            issue: self.issue.clone(),
             base: self.base.clone(),
             parent: self.parent.clone(),
             prompt: self.prompt.clone().or_else(|| self.prompt_flag.clone()),

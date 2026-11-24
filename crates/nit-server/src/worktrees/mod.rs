@@ -22,7 +22,7 @@ use crate::mux::Multiplexer;
 use crate::repos::Repo;
 
 const SELECT: &str = "SELECT w.id, w.repo_id, r.name AS repo, \
-     r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.agent, \
+     r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.agent, w.issue, \
      w.path, w.mux, w.session, w.state, w.phase, w.activity, w.error, w.api_key_id, \
      w.created_at, w.updated_at \
      FROM worktrees w JOIN repos r ON r.id = w.repo_id \
@@ -39,6 +39,7 @@ pub struct Worktree {
     parent: Option<String>,
     prompt: Option<String>,
     agent: Option<String>,
+    issue: Option<String>,
     path: Option<String>,
     mux: Option<String>,
     session: Option<String>,
@@ -59,6 +60,12 @@ pub enum WorktreeError {
     Taken { repo: String, branch: String },
     #[error("`{repo}` already has a worker on `{branch}`")]
     Busy { repo: String, branch: String },
+    #[error("{issue} is already being worked in `{repo}`, on `{branch}`")]
+    IssueTaken {
+        issue: String,
+        repo: String,
+        branch: String,
+    },
     #[error("nit tracks no worktree for `{branch}` in `{repo}`: see `nit wt ls`")]
     NotFound { repo: String, branch: String },
     #[error("no worker `{0}`")]
@@ -72,6 +79,8 @@ pub struct NewWorktree<'a> {
     pub repo: &'a Repo,
     pub branch: &'a str,
     pub base: Option<&'a str>,
+    /// The Linear issue it is for.
+    pub issue: Option<&'a str>,
 }
 
 /// An agent to start in a worktree.
@@ -143,6 +152,11 @@ impl Worktree {
         self.path.as_deref().map(Path::new)
     }
 
+    /// The Linear issue it is for, as `KRO-12`.
+    pub fn issue(&self) -> Option<&str> {
+        self.issue.as_deref()
+    }
+
     /// The multiplexer its agent's session is in.
     pub fn mux(&self) -> Option<&str> {
         self.mux.as_deref()
@@ -201,13 +215,14 @@ impl Worktree {
         let id = Uuid::new_v4();
         let now = Utc::now();
         let inserted = sqlx::query(
-            "INSERT INTO worktrees (id, repo_id, branch, base, state, phase, created_at, \
-             updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO worktrees (id, repo_id, branch, base, issue, state, phase, created_at, \
+             updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(new.repo.id())
         .bind(branch)
         .bind(new.base)
+        .bind(new.issue)
         .bind(text(WorktreeState::Starting))
         .bind(text(Phase::Worktree))
         .bind(now)
@@ -228,6 +243,14 @@ impl Worktree {
         sqlx::query_as(&format!("{SELECT} WHERE w.id = ?"))
             .bind(id)
             .fetch_one(&**db)
+            .await
+    }
+
+    /// The worktree that is for this Linear issue, if nit tracks one.
+    pub async fn find_by_issue(db: &Database, issue: &str) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} WHERE w.issue = ?"))
+            .bind(issue)
+            .fetch_optional(&**db)
             .await
     }
 
@@ -327,6 +350,17 @@ impl Worktree {
             });
         }
         Ok(self.reload(db).await?)
+    }
+
+    /// The Linear issue it is for.
+    pub async fn set_issue(&mut self, db: &Database, issue: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET issue = ?, updated_at = ? WHERE id = ?")
+            .bind(issue)
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
     }
 
     /// It is made, and has no agent.

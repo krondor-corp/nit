@@ -1169,6 +1169,7 @@ dependencies = [
  "nit-api",
  "nit-core",
  "rand 0.9.5",
+ "reqwest",
  "schemars",
  "serde",
  "serde_json",

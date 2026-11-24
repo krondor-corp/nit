@@ -24,6 +24,7 @@
 pub mod agents;
 pub mod auth;
 pub mod keys;
+pub mod linear;
 pub mod repos;
 pub mod server;
 pub mod workers;
@@ -240,6 +241,11 @@ pub fn registry() -> ProcedureRegistry {
         .with::<keys::create::KeyCreate>()
         .with::<keys::ls::KeyLs>()
         .with::<keys::revoke::KeyRevoke>()
+        .with::<linear::connect::LinearConnect>()
+        .with::<linear::connections::LinearLs>()
+        .with::<linear::disconnect::LinearDisconnect>()
+        .with::<linear::issue_get::IssueGet>()
+        .with::<linear::issue_ls::IssueLs>()
         .with::<repos::add::RepoAdd>()
         .with::<repos::ls::RepoLs>()
         .with::<repos::rm::RepoRm>()

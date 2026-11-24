@@ -15,6 +15,7 @@ By source file:
 | `crates/nit-server/src/server/http/auth.rs`, `src/auth/`, `src/admin.rs` | PATTERNS.md § Keys |
 | `crates/nit-server/src/auth/`, `migrations/` | PATTERNS.md § Subjects |
 | `crates/nit-server/src/{repos,worktrees}/`, `crates/nit-api/src/{repos,worktrees,workers}/` | PATTERNS.md § Worktrees and workers |
+| `crates/nit-server/src/linear/`, `crates/nit-api/src/linear/`, `crates/nit/src/cli/commands/{linear,issue}/` | PATTERNS.md § Linear |
 | `crates/nit-server/src/mux/` | PATTERNS.md § Multiplexers |
 | `crates/nit-core/src/{harness,agents}.rs`, `crates/nit-server/src/server/procedures/agents/` | PATTERNS.md § Harnesses and agents |
 | `crates/nit-core/src/hooks.rs`, `crates/nit/src/cli/commands/{agent,hook.rs}` | PATTERNS.md § Agent hooks |

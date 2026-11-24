@@ -34,6 +34,7 @@ impl Procedure for WorktreeCreate {
                 repo: &repo,
                 branch: &self.branch,
                 base: self.base.as_deref(),
+                issue: None,
             },
         )
         .await?;

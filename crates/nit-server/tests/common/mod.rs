@@ -28,6 +28,10 @@ use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
 use nit_server::state::{AppState, Place};
 
+/// Where nothing is listening: a test that reaches Linear by mistake
+/// fails at once.
+const NO_LINEAR: &str = "http://127.0.0.1:9/graphql";
+
 pub struct Server {
     pub state: AppState,
     /// The multiplexer the server was given, when it is the remembering
@@ -58,16 +62,21 @@ impl Reply {
 
 impl Server {
     pub async fn new() -> Self {
+        Self::with_linear(NO_LINEAR).await
+    }
+
+    /// A server that takes `url` for Linear's API.
+    pub async fn with_linear(url: &str) -> Self {
         let mux = Arc::new(Memory::default());
-        Self::with_mux(mux.clone(), mux).await
+        Self::build(mux.clone(), mux, url).await
     }
 
     /// A server whose sessions go to a real multiplexer.
     pub async fn on(mux: Arc<dyn Multiplexer>) -> Self {
-        Self::with_mux(mux, Arc::new(Memory::default())).await
+        Self::build(mux, Arc::new(Memory::default()), NO_LINEAR).await
     }
 
-    async fn with_mux(mux: Arc<dyn Multiplexer>, memory: Arc<Memory>) -> Self {
+    async fn build(mux: Arc<dyn Multiplexer>, memory: Arc<Memory>, linear_url: &str) -> Self {
         let db = Database::in_memory().await.unwrap();
         let dir = TempDir::new().unwrap();
         let data = dir.path().canonicalize().unwrap().join("data");
@@ -77,6 +86,7 @@ impl Server {
             listen_address: None,
             agents_file: dir.path().join("agents.toml"),
             started_at: Utc::now(),
+            linear_url: linear_url.to_string(),
         };
         let state = AppState::new(db, place, mux);
         let server = Self {
@@ -266,4 +276,83 @@ pub fn git(dir: &Path, args: &[&str]) {
         "git {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// The key the stand-in Linear accepts.
+pub const LINEAR_KEY: &str = "lin_api_good";
+
+/// A stand-in for Linear's API, holding these issues and documents (as
+/// Linear would answer them). Its URL. It answers `viewer`, `issues` (by
+/// number, else all) and `documents` (by slug id), and refuses any key
+/// but [`LINEAR_KEY`].
+pub async fn linear(issues: Value, documents: Value) -> String {
+    let answer = move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+        let issues = issues.clone();
+        let documents = documents.clone();
+        async move {
+            let key = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok());
+            if key != Some(LINEAR_KEY) {
+                return axum::Json(json!({ "errors": [{ "message": "Authentication required" }] }));
+            }
+            let query = body["query"].as_str().unwrap_or_default();
+            let filter = &body["variables"]["filter"];
+            let data = if query.contains("query Viewer") {
+                json!({ "viewer": { "id": "u1", "name": "Ada", "email": "ada@example.com" } })
+            } else if query.contains("query ListIssues") {
+                let number = filter["number"]["eq"].as_i64();
+                let nodes: Vec<Value> = issues
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|issue| {
+                        let id = issue["identifier"].as_str().unwrap();
+                        number.is_none_or(|n| id.ends_with(&format!("-{n}")))
+                    })
+                    .cloned()
+                    .collect();
+                json!({ "issues": { "nodes": nodes } })
+            } else {
+                let wanted = filter["slugId"]["in"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let nodes: Vec<Value> = documents
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|document| wanted.contains(&document["slugId"]))
+                    .cloned()
+                    .collect();
+                json!({ "documents": { "nodes": nodes } })
+            };
+            axum::Json(json!({ "data": data }))
+        }
+    };
+    let app = Router::new().route("/graphql", axum::routing::post(answer));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{address}/graphql")
+}
+
+/// An issue as Linear answers it.
+pub fn linear_issue(identifier: &str, title: &str, description: &str) -> Value {
+    json!({
+        "id": format!("uuid-{identifier}"),
+        "identifier": identifier,
+        "title": title,
+        "description": description,
+        "url": format!("https://linear.app/k/issue/{identifier}"),
+        "priority": 2,
+        "branchName": format!("feature/{}-work", identifier.to_lowercase()),
+        "state": { "name": "Todo", "type": "unstarted" },
+        "project": { "name": "app" },
+        "team": { "key": "KRO" },
+        "parent": null,
+        "labels": { "nodes": [{ "name": "bot" }] },
+        "inverseRelations": { "nodes": [
+            { "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "name": "Done", "type": "completed" } } }
+        ] },
+        "documents": { "nodes": [] },
+    })
 }

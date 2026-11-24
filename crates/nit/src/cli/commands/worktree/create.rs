@@ -28,7 +28,7 @@ pub struct Create {
 }
 
 /// What `create` prints: the path, so `cd "$(nit wt create x)"` works.
-pub struct Made(pub Box<WorktreeInfo>);
+pub struct Made(pub WorktreeInfo);
 
 impl serde::Serialize for Made {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -90,6 +90,6 @@ impl Op for Create {
             ui::highlight(&made.branch),
             made.repo
         ));
-        Ok(Output(Made(Box::new(made))))
+        Ok(Output(Made(made)))
     }
 }

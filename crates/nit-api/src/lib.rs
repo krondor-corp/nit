@@ -12,6 +12,7 @@
 pub mod agents;
 pub mod auth;
 pub mod keys;
+pub mod linear;
 pub mod repos;
 pub mod server;
 pub mod workers;

@@ -68,6 +68,9 @@ pub struct WorktreeInfo {
     /// any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// The Linear issue it is for, as `KRO-12`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
     /// Which of the machine's agents runs in it. Unset when it has none,
     /// or until one is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]

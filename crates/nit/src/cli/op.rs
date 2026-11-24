@@ -66,6 +66,12 @@ macro_rules! command_enum {
             ),*
         }
 
+        // One of these is made per run of the program: the size of its
+        // largest result is not worth a box at every command.
+        #[allow(clippy::large_enum_variant)]
+        // One of these is made per run of the program: the size of its
+        // largest result is not worth a box at every command.
+        #[allow(clippy::large_enum_variant)]
         pub enum OpOutput {
             $($variant(<$type as $crate::cli::op::Op>::Output)),*
         }

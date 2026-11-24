@@ -116,6 +116,9 @@ impl Render for WorktreeLsOutput {
                 writeln!(f)?;
             }
             write!(f, "{:<name_width$}  {:<state_width$}", names[i], states[i])?;
+            if let Some(issue) = &worktree.issue {
+                write!(f, "  {issue}")?;
+            }
             if let Some(agent) = &worktree.agent {
                 write!(f, "  {agent}")?;
             }
@@ -146,6 +149,7 @@ mod tests {
             branch: "a".to_string(),
             base: None,
             parent: None,
+            issue: None,
             agent: None,
             state,
             phase,
