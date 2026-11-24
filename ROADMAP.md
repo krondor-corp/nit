@@ -64,6 +64,67 @@ a spawn uses the worktree that is there).
 
 Not built yet: the service install; Linear; the GitHub loop.
 
+## Next: Linear, then the GitHub loop
+
+Proposed 2026-11-24, not yet agreed. The architecture above is in
+place; these are the next two pieces of work, in order. jig did both
+(`crates/jig-core/src/{issues,github}/` there) and what it learned is
+folded in.
+
+### Linear
+
+Linear specifically: no provider trait between nit and its API.
+
+1. **The connection.** One Linear API key per nit, held by the daemon
+   (set through a procedure only the account may call; never in a repo).
+   One account's nit is one Linear identity.
+2. **Which issues belong to which repo** is a fact about the project,
+   so it lives in the repo's `nit.toml` (`[linear] team`, optionally
+   `project`), shared through git by everyone who works on it.
+3. **Reading.** `nit issue ls` and `nit issue show ENG-123`, including
+   the text of Linear documents the issue links to. The same for an
+   agent in a worker's session, and as an MCP tool.
+4. **Spawning from an issue.** `nit spawn <repo> --issue ENG-123`: the
+   branch is Linear's own branch name for the issue, the prompt is the
+   issue and its linked documents, and the worktree records the issue.
+   An issue has one worktree.
+5. **Picking up.** A service in the daemon polls for issues that match
+   and spawns them. Whether a nit picks up at all, and its rule, is per
+   account (the daemon's own config), not per repo: two accounts on one
+   project must not both take the same issue.
+
+From jig: map by Linear's state *type* (`unstarted`, `started`), not by
+state name; resolve "me" through `viewer`; an issue with open blockers
+is not picked up; triage agents (a read-only pass that enriches a new
+issue) were useful and can come later.
+
+### The GitHub loop
+
+1. **Find the PR** for a worktree's branch and record it. Through the
+   `gh` command line, as jig did: it uses the account's own GitHub
+   login, so nit holds no token.
+2. **Poll it** for what the agent should hear about: a failing check, a
+   conflict, an unresolved review thread. While it is a draft only; once
+   it is ready for review a person has it.
+3. **Deliver**, queued until the agent is idle (its hooks say when),
+   and once: what was delivered is recorded.
+4. **Answer through nit.** `nit pr reply` and `nit pr resolve`, from the
+   worker's session, so nit knows which comments are the agent's own.
+5. **Merged** is the end of a worktree's work; what is cleaned up then
+   is to decide.
+
+### To decide before building
+
+- **The pickup rule.** jig took issues that were `unstarted`, matched
+  the profile's filters (team, project, label, assignee) and had no
+  open blockers. A label of your choosing plus `unstarted` is the
+  proposed default.
+- **Whether nit moves the issue**: to started when it spawns, onward
+  when the PR opens or merges.
+- **How linked documents are found**: only links in the issue's text,
+  or also the documents of its project.
+- **A Linear key to build against.**
+
 ## What nit is for
 
 One person coordinating many coding agents, mostly on a remote machine,
