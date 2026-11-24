@@ -20,7 +20,6 @@ use nit_core::worktree::{self as checkout, CreateOptions};
 use nit_core::{Agents, AgentsError, Provider, Repo as Checkout, WorktreeError as CheckoutError};
 
 use super::Worktree;
-use crate::auth::ApiKey;
 use crate::mux::Launch;
 use crate::state::AppState;
 use crate::system_prompt::{self, Facts};
@@ -187,14 +186,8 @@ async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx
         chosen.line,
         chosen.provider.system_prompt_words(&prompt_file)
     );
-    // A session that ran here before had a key of its own.
-    if let Some(old) = worker.api_key_id() {
-        ApiKey::revoke(db, old).await?;
-    }
-    let name = format!("worker:{}/{}", worker.repo(), worker.branch());
-    let (key, token) = ApiKey::mint(db, &name).await?;
     let env = env_file(state, worker.id());
-    let started = match write_env(&env, &state.place.socket, &token, worker.id()) {
+    let started = match write_env(&env, &state.place.socket, worker.id()) {
         Ok(()) => {
             let line = session_line(&env, &command, worker.prompt());
             state
@@ -211,13 +204,8 @@ async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx
         Err(e) => Err(format!("{}: {e}", env.display())),
     };
     match started {
-        Ok(session) => {
-            worker
-                .started(db, state.mux.name(), &session, key.id())
-                .await
-        }
+        Ok(session) => worker.started(db, state.mux.name(), &session).await,
         Err(error) => {
-            ApiKey::revoke(db, key.id()).await?;
             let _ = fs::remove_file(&env);
             worker.fail(db, &error).await
         }
@@ -266,15 +254,14 @@ fn env_file(state: &AppState, id: Uuid) -> PathBuf {
 }
 
 /// The session's way back to the server. A file the session sources,
-/// readable only by this account, so the key is never on a command line.
-fn write_env(path: &Path, socket: &Path, token: &str, id: Uuid) -> io::Result<()> {
+/// readable only by this account.
+fn write_env(path: &Path, socket: &Path, id: Uuid) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let text = format!(
-        "export NIT_SOCKET={}\nexport NIT_API_KEY={}\nexport NIT_WORKER={}\n",
+        "export NIT_SOCKET={}\nexport NIT_WORKER={}\n",
         quoted(&socket.to_string_lossy()),
-        quoted(token),
         quoted(&id.to_string()),
     );
     fs::write(path, text)?;
@@ -304,7 +291,7 @@ pub enum RemoveError {
     Database(#[from] sqlx::Error),
 }
 
-/// Take a worktree down: its agent's session and key if it has them, the
+/// Take a worktree down: its agent's session if it has one, the
 /// worktree, its row. The
 /// branch is kept. A worktree with changes in it is refused unless
 /// `force`, and then nothing has been removed but the session.
@@ -338,9 +325,6 @@ pub async fn remove(state: &AppState, worker: Worktree, force: bool) -> Result<(
             Ok(Err(e)) => return Err(RemoveError::Worktree(e.to_string())),
             Err(e) => return Err(RemoveError::Worktree(e.to_string())),
         }
-    }
-    if let Some(key) = worker.api_key_id() {
-        ApiKey::revoke(&state.db, key).await?;
     }
     let _ = fs::remove_file(env_file(state, worker.id()));
     let _ = fs::remove_file(system_prompt_file(state, worker.id()));

@@ -22,7 +22,6 @@
 //! procedure registered in [`registry`] — never a bespoke endpoint.
 
 pub mod agents;
-pub mod auth;
 pub mod linear;
 pub mod pickup;
 pub mod prompt;
@@ -42,27 +41,14 @@ use serde_json::{json, Map, Value};
 
 pub use nit_api::Method;
 
-use crate::auth::Caller;
 use crate::state::AppState;
 
-/// Per-call context: who is calling, and the shared state. Procedures
-/// depend on this, not on the transport or its extractors.
+/// Per-call context: the shared state. Procedures depend on this, not
+/// on the transport. There is no caller in it: the daemon is reached
+/// only over a socket its account can open, so every call is the
+/// account's.
 pub struct Ctx<'a> {
-    pub caller: &'a Caller,
     pub state: &'a AppState,
-}
-
-impl Ctx<'_> {
-    /// Refuse a worker's session: only the account itself may. `what`
-    /// finishes "only the account nit runs as can …".
-    pub fn owner_only(&self, what: &str) -> Result<(), ProcedureError> {
-        match self.caller {
-            Caller::Owner => Ok(()),
-            Caller::Key(_) => Err(ProcedureError::Failed(format!(
-                "only the account nit runs as can {what}"
-            ))),
-        }
-    }
 }
 
 /// Error from a procedure. `code()` maps to JSON-RPC error codes at the
@@ -232,7 +218,6 @@ impl ProcedureRegistry {
 /// subset.
 pub fn registry() -> ProcedureRegistry {
     ProcedureRegistry::builder()
-        .with::<auth::whoami::WhoAmI>()
         .with::<server::info::ServerInfo>()
         .with::<server::stop::ServerStop>()
         .with::<agents::ls::AgentLs>()
@@ -284,7 +269,7 @@ impl ProcedureRegistryBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::procedures::auth::whoami::WhoAmI;
+    use crate::server::procedures::server::info::ServerInfo;
     use crate::state::MCP_CATALOGUE;
 
     #[test]
@@ -296,13 +281,13 @@ mod tests {
 
     #[test]
     fn the_registry_lists_each_procedure_s_metadata() {
-        let registry = ProcedureRegistry::builder().with::<WhoAmI>().build();
+        let registry = ProcedureRegistry::builder().with::<ServerInfo>().build();
         let list = registry.list();
         assert_eq!(list.len(), 1);
-        assert_eq!(list[0]["name"], "whoami");
+        assert_eq!(list[0]["name"], "server_info");
         assert_eq!(list[0]["inputSchema"]["type"], "object");
         assert!(list[0]["outputSchema"].is_object());
-        assert!(registry.get("whoami").is_some());
+        assert!(registry.get("server_info").is_some());
         assert!(registry.get("nope").is_none());
     }
 

@@ -23,24 +23,19 @@ fn given(server: &Server, id: &str) -> String {
 #[tokio::test]
 async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
     let server = Server::new().await;
-    let key = server.key("laptop").await;
     let path = server.git_repo("app");
     server
-        .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
+        .ok("repo_add", json!({ "name": "app", "path": path }))
         .await;
 
-    let shipped = server.ok(&key, "prompt_get", json!({})).await;
+    let shipped = server.ok("prompt_get", json!({})).await;
     assert_eq!(shipped["shipped"], true);
     assert!(shipped["text"].as_str().unwrap().contains("{worktree}"));
 
     server
-        .ok(
-            &key,
-            "worker_spawn",
-            json!({ "repo": "app", "branch": "fix/a" }),
-        )
+        .ok("worker_spawn", json!({ "repo": "app", "branch": "fix/a" }))
         .await;
-    let worker = server.settled(&key, "app", "fix/a").await;
+    let worker = server.settled("app", "fix/a").await;
     let told = given(&server, worker["id"].as_str().unwrap());
     assert!(told.contains("- Repository: app"), "{told}");
     assert!(told.contains("- Branch: fix/a"), "{told}");
@@ -52,7 +47,7 @@ async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
 
     // It goes with the worktree.
     let rm = json!({ "repo": "app", "branch": "fix/a" });
-    server.ok(&key, "worktree_rm", rm).await;
+    server.ok("worktree_rm", rm).await;
     let left = server.state.place.data_dir.join("workers");
     assert_eq!(fs::read_dir(left).unwrap().count(), 0);
 }
@@ -60,16 +55,15 @@ async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
 #[tokio::test]
 async fn the_account_s_own_prompt_is_what_the_next_worker_gets() {
     let server = Server::new().await;
-    let key = server.key("laptop").await;
     let path = server.git_repo("app");
     server
-        .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
+        .ok("repo_add", json!({ "name": "app", "path": path }))
         .await;
 
-    let before = server.local("prompt_get", json!({})).await["result"].clone();
+    let before = server.call("prompt_get", json!({})).await["result"].clone();
     let mine = "You are in {repo} on {branch}. Ask before deleting anything.";
     let saved = server
-        .local(
+        .call(
             "prompt_set",
             json!({ "text": mine, "expect_revision": before["revision"] }),
         )
@@ -79,13 +73,9 @@ async fn the_account_s_own_prompt_is_what_the_next_worker_gets() {
     assert_eq!(saved["text"], mine);
 
     server
-        .ok(
-            &key,
-            "worker_spawn",
-            json!({ "repo": "app", "branch": "a" }),
-        )
+        .ok("worker_spawn", json!({ "repo": "app", "branch": "a" }))
         .await;
-    let worker = server.settled(&key, "app", "a").await;
+    let worker = server.settled("app", "a").await;
     assert_eq!(
         given(&server, worker["id"].as_str().unwrap()),
         "You are in app on a. Ask before deleting anything."
@@ -93,7 +83,7 @@ async fn the_account_s_own_prompt_is_what_the_next_worker_gets() {
 
     // An edit made against text that is no longer there is refused.
     let stale = server
-        .local(
+        .call(
             "prompt_set",
             json!({ "text": "x", "expect_revision": before["revision"] }),
         )
@@ -101,27 +91,19 @@ async fn the_account_s_own_prompt_is_what_the_next_worker_gets() {
     let message = stale["error"]["message"].as_str().unwrap();
     assert!(message.contains("changed since it was read"), "{message}");
 
-    let reset = server.local("prompt_reset", json!({})).await["result"].clone();
+    let reset = server.call("prompt_reset", json!({})).await["result"].clone();
     assert_eq!(reset["shipped"], true);
     assert_eq!(reset["text"], before["text"]);
 }
 
 #[tokio::test]
-async fn a_prompt_nit_cannot_fill_in_is_refused_and_only_the_account_changes_it() {
+async fn a_prompt_nit_cannot_fill_in_is_refused() {
     let server = Server::new().await;
-    let key = server.key("laptop").await;
 
     let unknown = server
-        .local("prompt_set", json!({ "text": "You are on {planet}." }))
+        .call("prompt_set", json!({ "text": "You are on {planet}." }))
         .await;
     let message = unknown["error"]["message"].as_str().unwrap();
     assert!(message.contains("`{planet}`"), "{message}");
     assert!(!server.state.place.system_prompt_file.exists());
-
-    let refused = server
-        .refused(&key, "prompt_set", json!({ "text": "x" }))
-        .await;
-    assert!(refused.contains("only the account"), "{refused}");
-    let refused = server.refused(&key, "prompt_reset", json!({})).await;
-    assert!(refused.contains("only the account"), "{refused}");
 }

@@ -24,7 +24,6 @@ impl Procedure for PromptSet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<PromptInfo, ProcedureError> {
-        ctx.owner_only("change the system prompt")?;
         let path = &ctx.state.place.system_prompt_file;
         if let Some(expected) = &self.expect_revision {
             if &current(path)?.revision != expected {

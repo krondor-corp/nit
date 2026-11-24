@@ -10,7 +10,6 @@
 //! output.
 
 pub mod agents;
-pub mod auth;
 pub mod linear;
 pub mod pickup;
 pub mod prompt;

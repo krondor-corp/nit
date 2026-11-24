@@ -91,13 +91,13 @@ mod tests {
         let procedures = registry();
 
         // Only the opted-in names are advertised as tools.
-        let server = McpServer::new(procedures.clone(), &["whoami"]);
+        let server = McpServer::new(procedures.clone(), &["server_info"]);
         let names: Vec<String> = server
             .list()
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(names, vec!["whoami"]);
+        assert_eq!(names, vec!["server_info"]);
 
         // An empty catalogue exposes nothing, though the procedures exist.
         let empty = McpServer::new(procedures, &[]);

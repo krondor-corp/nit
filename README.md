@@ -26,7 +26,8 @@ nit serve              # or run it yourself, in the foreground
 ```
 
 Commands reach the daemon over a unix socket only this account can
-open. That is the only way in: there is no port, no key and no login.
+open. That is the only way in: there is no port, no key, no token and
+no login.
 Every command is a call to the daemon; nothing reads or writes nit's
 state itself.
 

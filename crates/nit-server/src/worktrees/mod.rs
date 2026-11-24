@@ -23,7 +23,7 @@ use crate::repos::Repo;
 
 const SELECT: &str = "SELECT w.id, w.repo_id, r.name AS repo, \
      r.path AS repo_path, w.branch, w.base, p.branch AS parent, w.prompt, w.agent, w.issue, w.picked_up, \
-     w.path, w.mux, w.session, w.state, w.phase, w.activity, w.error, w.api_key_id, \
+     w.path, w.mux, w.session, w.state, w.phase, w.activity, w.error, \
      w.created_at, w.updated_at \
      FROM worktrees w JOIN repos r ON r.id = w.repo_id \
      LEFT JOIN worktrees p ON p.id = w.parent_id";
@@ -48,7 +48,6 @@ pub struct Worktree {
     phase: Option<String>,
     activity: Option<String>,
     error: Option<String>,
-    api_key_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -186,10 +185,6 @@ impl Worktree {
 
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
-    }
-
-    pub fn api_key_id(&self) -> Option<Uuid> {
-        self.api_key_id
     }
 
     pub fn created_at(&self) -> &DateTime<Utc> {
@@ -457,16 +452,14 @@ impl Worktree {
         db: &Database,
         mux: &str,
         session: &str,
-        api_key_id: Uuid,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE worktrees SET state = ?, phase = NULL, mux = ?, session = ?, \
-             api_key_id = ?, updated_at = ? WHERE id = ?",
+             updated_at = ? WHERE id = ?",
         )
         .bind(text(WorktreeState::Running))
         .bind(mux)
         .bind(session)
-        .bind(api_key_id)
         .bind(Utc::now())
         .bind(self.id)
         .execute(&**db)

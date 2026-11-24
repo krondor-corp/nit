@@ -25,7 +25,6 @@ impl Procedure for LinearConnect {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<ConnectionInfo, ProcedureError> {
-        ctx.owner_only("connect Linear")?;
         let key = self.api_key.trim();
         // Nothing is kept until Linear has accepted the key.
         let linear = Linear::from(Client::new(&ctx.state.place.linear_url, key));

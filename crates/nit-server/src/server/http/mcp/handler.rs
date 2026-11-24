@@ -8,7 +8,6 @@ use axum::Json;
 use serde_json::{json, Value};
 
 use super::McpServer;
-use crate::server::http::auth::Authenticated;
 use crate::server::http::jsonrpc::{
     JsonRpcRequest, JsonRpcResponse, INVALID_PARAMS, METHOD_NOT_FOUND,
 };
@@ -19,11 +18,7 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 const SERVER_NAME: &str = "nit";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub async fn handler(
-    State(state): State<AppState>,
-    caller: Authenticated,
-    Json(req): Json<JsonRpcRequest>,
-) -> Response {
+pub async fn handler(State(state): State<AppState>, Json(req): Json<JsonRpcRequest>) -> Response {
     // A notification (no id — `notifications/initialized`, say) is
     // acknowledged and never answered with a body.
     let Some(id) = req.id.clone() else {
@@ -35,7 +30,7 @@ pub async fn handler(
         "ping" => JsonRpcResponse::ok(id, json!({})),
         "tools/list" => JsonRpcResponse::ok(id, json!({ "tools": state.mcp.list() })),
         "tools/call" => {
-            let ctx = caller.ctx(&state);
+            let ctx = Ctx { state: &state };
             match tools_call(&req.params, &ctx, &state.mcp).await {
                 Ok(result) => JsonRpcResponse::ok(id, result),
                 Err((code, message)) => JsonRpcResponse::err(id, code, message),

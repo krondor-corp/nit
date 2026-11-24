@@ -26,7 +26,6 @@ impl Procedure for ConfigSet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentLsOutput, ProcedureError> {
-        ctx.owner_only("change the config")?;
         let path = ctx.state.place.config_file.clone();
         blocking(move || {
             if let Some(expected) = &self.expect_revision {

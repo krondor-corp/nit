@@ -28,12 +28,9 @@ binary as the commands, and it is always what does the work.
   what keeps "which machine am I on" out of every command.
 - **The daemon is reached over a unix socket and nothing else**
   (`server::bind_socket`, mode 0600). Reaching it is being the account,
-  so a call with no token is `Caller::Owner`. There is no port, and no
-  key for a person to hold or manage.
-- **A worker's session is the one other caller.** The daemon gives it
-  a token; a call that brings one is that worker's (`Caller::Key`), and
-  a token that is revoked or made up is refused, never taken for the
-  account.
+  so every call is the account's. There is no port, no key and no
+  notion of a caller in the code: a worker's session calls the same
+  way.
 - **A command starts the daemon when nothing answers**
   (`cli/daemon.rs`), in the background, in its own process group, with
   its output in the data directory. `nit hook` never does: with no
@@ -72,9 +69,7 @@ A procedure's error is one of three: `InvalidParams` (the caller's
 mistake), `Failed` (a domain failure — over MCP this is an `isError`
 result the agent can read, not a protocol error), `Internal`.
 
-A procedure gets a `Ctx`: who is calling (`Caller::Owner` or
-`Caller::Key`) and the app state. It never sees HTTP. One that only the
-account may run says so first, with `ctx.owner_only(...)`.
+A procedure gets a `Ctx`: the app state. It never sees HTTP.
 
 Don't add a bespoke endpoint for something a procedure can do. The
 only endpoint that isn't one is health.
@@ -91,20 +86,6 @@ model (`Repo::find`), taking `&Database`.
 
 There are no workspaces and no users: what is in the database belongs to
 the account the daemon runs as.
-
-## Worker tokens
-
-There are no user accounts, sessions, sign-in pages or API keys to
-manage.
-
-- **A token is for a worker's session**, so that what it reports is
-  known to be its own. It is minted when an agent is started, reaches
-  the session in a file only the account can read, and is revoked when
-  the agent is started again or its worktree removed (`auth::ApiKey`).
-- **Only its SHA-256 is stored.**
-- **A procedure that only the account may run** says so first, with
-  `ctx.owner_only(...)`: a worker cannot stop the daemon, change the
-  config or the system prompt, or give nit a Linear key.
 
 ## Worktrees and workers
 
@@ -136,11 +117,9 @@ is a **worker**.
 - **Liveness is asked when a worktree is read** (`Worktree::observe`),
   not kept by a timer: a session that ended is seen as `exited` on the
   next `worktree_ls`.
-- **A session calls back with its own key**, minted when the agent is
-  started and revoked when it is started again or the worktree is
-  removed. `NIT_SOCKET`, `NIT_API_KEY` and `NIT_WORKER` reach it
-  through a file under the data directory that only the account can
-  read, which the session sources; the key is never on a command line.
+- **A session is told where to report and which worker it is**:
+  `NIT_SOCKET` and `NIT_WORKER`, in a file under the data directory
+  that the session sources.
 - **Nothing is flat**: a worktree's base is any ref, and a worker can
   report to another.
 - **A repo can be named or found**: procedures take `repo`, or a `path`
@@ -313,7 +292,6 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
 - `nit-core`: real git, in temp repos.
 - `nit-server`: the real router over an in-memory database
   (`tests/common`), with real git repos in a temp directory, a stand-in
-  harness and the remembering multiplexer. `Server::local` calls as the
-  account does, `Server::rpc` with a worker's token. One test starts a real tmux session, on a
+  harness and the remembering multiplexer. One test starts a real tmux session, on a
   tmux server of its own that it ends.
 - A test for a bug is run against the unfixed code first, to see it fail.

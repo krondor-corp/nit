@@ -6,7 +6,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
-use nit_api::{agents, auth, linear, repos, server, worktrees};
+use nit_api::{agents, linear, repos, server, worktrees};
 
 use crate::db::Database;
 use crate::mux::Multiplexer;
@@ -18,7 +18,6 @@ use crate::server::procedures::{self, ProcedureRegistry};
 /// to agents if it is named here. A procedure that changes or destroys
 /// something goes in deliberately, never by default.
 pub const MCP_CATALOGUE: &[&str] = &[
-    auth::whoami::NAME,
     agents::ls::NAME,
     linear::issue_get::NAME,
     linear::issue_ls::NAME,

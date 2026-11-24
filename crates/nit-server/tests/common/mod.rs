@@ -22,7 +22,6 @@ use tempfile::TempDir;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
-use nit_server::auth::ApiKey;
 use nit_server::db::Database;
 use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
@@ -146,15 +145,15 @@ impl Server {
     }
 
     /// The result of a call that must succeed.
-    pub async fn ok(&self, key: &str, method: &str, params: Value) -> Value {
-        let reply = self.rpc("/rpc", key, method, params).await.json();
+    pub async fn ok(&self, method: &str, params: Value) -> Value {
+        let reply = self.call(method, params).await;
         assert!(reply["error"].is_null(), "{method} failed: {reply}");
         reply["result"].clone()
     }
 
     /// The error message of a call that must fail.
-    pub async fn refused(&self, key: &str, method: &str, params: Value) -> String {
-        let reply = self.rpc("/rpc", key, method, params).await.json();
+    pub async fn refused(&self, method: &str, params: Value) -> String {
+        let reply = self.call(method, params).await;
         reply["error"]["message"]
             .as_str()
             .unwrap_or_else(|| panic!("{method} did not fail: {reply}"))
@@ -163,9 +162,9 @@ impl Server {
 
     /// The worker on `branch`, once its setup has finished one way or
     /// the other.
-    pub async fn settled(&self, key: &str, repo: &str, branch: &str) -> Value {
+    pub async fn settled(&self, repo: &str, branch: &str) -> Value {
         for _ in 0..400 {
-            let listed = self.ok(key, "worktree_ls", json!({ "repo": repo })).await;
+            let listed = self.ok("worktree_ls", json!({ "repo": repo })).await;
             let worker = listed["worktrees"]
                 .as_array()
                 .unwrap()
@@ -181,19 +180,12 @@ impl Server {
         panic!("the worker on {branch} never finished starting");
     }
 
-    /// A token as a worker's session would hold, called `name`. Calls
-    /// made with it are a worker's, not the account's.
-    pub async fn key(&self, name: &str) -> String {
-        let (_, token) = ApiKey::mint(&self.state.db, name).await.unwrap();
-        token
-    }
-
     pub async fn send(&self, request: Request<Body>) -> Reply {
         Self::answer(self.router.clone(), request).await
     }
 
-    /// One JSON-RPC call as the account makes it: with no token.
-    pub async fn local(&self, method: &str, params: Value) -> Value {
+    /// One procedure call over `/rpc`: the whole reply, result or error.
+    pub async fn call(&self, method: &str, params: Value) -> Value {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
         let request = Request::post("/rpc")
             .header(CONTENT_TYPE, "application/json")
@@ -243,12 +235,12 @@ impl Server {
             .await
     }
 
-    /// One JSON-RPC call to `path` with a worker's token.
-    pub async fn rpc(&self, path: &str, key: &str, method: &str, params: Value) -> Reply {
+    /// One JSON-RPC call to `path`.
+    pub async fn rpc(&self, path: &str, method: &str, params: Value) -> Reply {
         self.post(
             path,
             json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }),
-            &[(AUTHORIZATION.as_str(), &format!("Bearer {key}"))],
+            &[],
         )
         .await
     }

@@ -1,7 +1,7 @@
 //! nit-server — repos, the workers spawned in them, and the procedure
 //! surface. One nit serves the one OS account it runs as.
 //!
-//! One process. Code is organized by **subject** ([`auth`],
+//! One process. Code is organized by **subject** ([`linear`],
 //! [`repos`], [`worktrees`]): each subject owns
 //! its models and queries. The delivery
 //! layer ([`server`]) depends on subjects; subjects never import
@@ -18,7 +18,6 @@
 //! * [`state`]: the handle every handler shares.
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
 
-pub mod auth;
 pub mod config;
 pub mod daemon;
 pub mod db;

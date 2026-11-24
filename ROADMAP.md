@@ -25,8 +25,9 @@ and still describe a central server with workspaces and shared context.
   when nothing answers. It can also be installed as a service, for a
   box that must come back after a reboot.
 - **The daemon is reached over a unix socket and nothing else**,
-  trusted by file permission. No port, no API keys, no login (the TCP
-  listener and key commands were removed 2026-11-24). It is still HTTP
+  trusted by file permission. No port, no keys, no tokens, no login
+  (the TCP listener, key commands and worker tokens were removed
+  2026-11-24): every call is the account's. It is still HTTP
   on that socket, so a port can be added back if another account's nit
   ever needs to be looked at.
 - **Every command is a procedure.** The CLI never reads or writes state

@@ -20,7 +20,6 @@ use nit_api::workers::WorkerSpawn;
 use nit_core::pickup::{Candidate, Pickup, Priority};
 use nit_core::Agents;
 
-use crate::auth::Caller;
 use crate::linear::{Connection, Issue, IssueFilter};
 use crate::repos::Repo;
 use crate::runtime::Service;
@@ -195,11 +194,7 @@ pub async fn run(state: &AppState) -> Result<Ran, String> {
         waiting: Vec::new(),
         failed: Vec::new(),
     };
-    let owner = Caller::Owner;
-    let ctx = Ctx {
-        caller: &owner,
-        state,
-    };
+    let ctx = Ctx { state };
     for repo in &survey.repos {
         for considered in &repo.issues {
             let Decision::Take { agent, .. } = &considered.decision else {

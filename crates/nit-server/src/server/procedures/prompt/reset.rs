@@ -22,7 +22,6 @@ impl Procedure for PromptReset {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<PromptInfo, ProcedureError> {
-        ctx.owner_only("reset the system prompt")?;
         system_prompt::reset(&ctx.state.place.system_prompt_file)?;
         current(&ctx.state.place.system_prompt_file)
     }

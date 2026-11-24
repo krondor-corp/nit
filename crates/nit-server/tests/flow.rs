@@ -1,5 +1,4 @@
-//! What a caller sees through the real router: `/rpc` and `/mcp`, as
-//! the account and as a worker's session.
+//! The two transports through the real router: `/rpc` and `/mcp`.
 
 mod common;
 
@@ -7,71 +6,16 @@ use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::Server;
-use nit_server::auth::ApiKey;
 
 async fn server() -> Server {
     Server::new().await
 }
 
-/// A laptop's key.
-async fn logged_in_key(server: &Server) -> String {
-    server.key("laptop").await
-}
-
-#[tokio::test]
-async fn a_call_with_no_token_is_the_account_s_and_one_with_a_worker_s_is_that_worker() {
-    let server = server().await;
-    let me = server.local("whoami", json!({})).await;
-    assert_eq!(me["result"], json!({ "caller": "owner" }));
-
-    let token = server.key("worker:app/a").await;
-    let worker = server.rpc("/rpc", &token, "whoami", json!({})).await.json();
-    assert_eq!(worker["result"]["caller"], "worker");
-    assert_eq!(worker["result"]["api_key"], "worker:app/a");
-}
-
-#[tokio::test]
-async fn a_worker_cannot_stop_the_daemon() {
-    let server = server().await;
-    let token = server.key("worker:app/a").await;
-    let refused = server.refused(&token, "server_stop", json!({})).await;
-    assert!(refused.contains("only the account"), "{refused}");
-
-    let stopped = server.local("server_stop", json!({})).await;
-    assert!(stopped["result"]["pid"].is_number(), "{stopped}");
-}
-
-#[tokio::test]
-async fn a_token_that_is_revoked_or_made_up_is_refused_not_taken_for_the_account() {
-    let server = server().await;
-    let token = server.key("worker:app/a").await;
-    let other = server.key("worker:app/b").await;
-
-    let keys = ApiKey::list(&server.state.db).await.unwrap();
-    let mine = keys.iter().find(|k| token.starts_with(k.prefix())).unwrap();
-    ApiKey::revoke(&server.state.db, mine.id()).await.unwrap();
-    let refused = server.rpc("/rpc", &token, "whoami", json!({})).await;
-    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
-    // The other worker's is untouched.
-    let fine = server.rpc("/mcp", &other, "ping", json!({})).await;
-    assert_eq!(fine.status, StatusCode::OK);
-
-    let forged = server
-        .rpc("/rpc", "nit_not-a-real-token", "whoami", json!({}))
-        .await;
-    assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(forged.location, None);
-}
-
 #[tokio::test]
 async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
     let server = server().await;
-    let key = logged_in_key(&server).await;
 
-    let info = server
-        .rpc("/rpc", &key, "server_info", json!({}))
-        .await
-        .json();
+    let info = server.rpc("/rpc", "server_info", json!({})).await.json();
     assert_eq!(info["result"]["name"], "nit");
     assert_eq!(
         info["result"]["procedures"],
@@ -94,7 +38,6 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "repo_rm",
             "server_info",
             "server_stop",
-            "whoami",
             "worker_report",
             "worker_send",
             "worker_spawn",
@@ -106,29 +49,21 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
 
     // Absent params are fine for a procedure that takes none.
     let bare = server
-        .post(
-            "/rpc",
-            json!({ "id": 7, "method": "whoami" }),
-            &[("authorization", &format!("Bearer {key}"))],
-        )
+        .post("/rpc", json!({ "id": 7, "method": "server_info" }), &[])
         .await
         .json();
     assert_eq!(bare["id"], 7);
-    assert_eq!(bare["result"]["api_key"], "laptop");
+    assert_eq!(bare["result"]["name"], "nit");
 
-    let missing = server.rpc("/rpc", &key, "nope", json!({})).await.json();
+    let missing = server.rpc("/rpc", "nope", json!({})).await.json();
     assert_eq!(missing["error"]["code"], -32601);
 }
 
 #[tokio::test]
 async fn mcp_offers_the_catalogue_as_tools() {
     let server = server().await;
-    let key = logged_in_key(&server).await;
 
-    let init = server
-        .rpc("/mcp", &key, "initialize", json!({}))
-        .await
-        .json();
+    let init = server.rpc("/mcp", "initialize", json!({})).await.json();
     assert_eq!(init["result"]["serverInfo"]["name"], "nit");
     assert!(init["result"]["capabilities"]["tools"].is_object());
 
@@ -137,16 +72,13 @@ async fn mcp_offers_the_catalogue_as_tools() {
         .post(
             "/mcp",
             json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
-            &[("authorization", &format!("Bearer {key}"))],
+            &[],
         )
         .await;
     assert_eq!(note.status, StatusCode::ACCEPTED);
     assert_eq!(note.body, "");
 
-    let list = server
-        .rpc("/mcp", &key, "tools/list", json!({}))
-        .await
-        .json();
+    let list = server.rpc("/mcp", "tools/list", json!({})).await.json();
     let names: Vec<&str> = list["result"]["tools"]
         .as_array()
         .unwrap()
@@ -161,13 +93,12 @@ async fn mcp_offers_the_catalogue_as_tools() {
             "issue_ls",
             "repo_ls",
             "server_info",
-            "whoami",
             "worktree_ls"
         ]
     );
     // An agent picks a tool from its schema: the params and what each is
     // for come from the input struct and its doc comments.
-    let workers = &list["result"]["tools"][6];
+    let workers = &list["result"]["tools"][5];
     let repo = &workers["inputSchema"]["properties"]["repo"];
     assert!(repo["description"].is_string(), "{workers}");
     assert!(workers["outputSchema"].is_object());
@@ -175,21 +106,20 @@ async fn mcp_offers_the_catalogue_as_tools() {
     let call = server
         .rpc(
             "/mcp",
-            &key,
             "tools/call",
-            json!({ "name": "whoami", "arguments": {} }),
+            json!({ "name": "server_info", "arguments": {} }),
         )
         .await
         .json();
     let result = &call["result"];
     assert_eq!(result["isError"], false);
-    assert_eq!(result["structuredContent"]["api_key"], "laptop");
+    assert_eq!(result["structuredContent"]["name"], "nit");
     // The text block is the same result, for agents that only read text.
     let text: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(text["caller"], "worker");
+    assert_eq!(text["name"], "nit");
 
     let unknown = server
-        .rpc("/mcp", &key, "tools/call", json!({ "name": "nope" }))
+        .rpc("/mcp", "tools/call", json!({ "name": "nope" }))
         .await
         .json();
     assert_eq!(unknown["error"]["code"], -32602);
@@ -205,12 +135,11 @@ async fn the_server_reports_its_health() {
     );
 }
 
-/// One tool call over `/mcp` with `key`.
-async fn tool(server: &Server, key: &str, name: &str, arguments: Value) -> Value {
+/// One tool call over `/mcp`.
+async fn tool(server: &Server, name: &str, arguments: Value) -> Value {
     server
         .rpc(
             "/mcp",
-            key,
             "tools/call",
             json!({ "name": name, "arguments": arguments }),
         )
@@ -221,9 +150,8 @@ async fn tool(server: &Server, key: &str, name: &str, arguments: Value) -> Value
 #[tokio::test]
 async fn an_agent_reads_a_refusal_as_a_tool_result_it_can_act_on() {
     let server = server().await;
-    let key = logged_in_key(&server).await;
 
-    let listed = tool(&server, &key, "worktree_ls", json!({})).await;
+    let listed = tool(&server, "worktree_ls", json!({})).await;
     assert_eq!(listed["result"]["isError"], false);
     assert_eq!(
         listed["result"]["structuredContent"]["worktrees"],
@@ -232,7 +160,7 @@ async fn an_agent_reads_a_refusal_as_a_tool_result_it_can_act_on() {
 
     // A repo that isn't there is not a protocol error: the agent gets a
     // result saying so, and what to do about it.
-    let missing = tool(&server, &key, "worktree_ls", json!({ "repo": "nope" })).await;
+    let missing = tool(&server, "worktree_ls", json!({ "repo": "nope" })).await;
     assert_eq!(missing["result"]["isError"], true);
     assert_eq!(
         missing["result"]["content"][0]["text"],

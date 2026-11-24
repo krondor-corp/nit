@@ -24,7 +24,6 @@ impl Procedure for ServerStop {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<ServerStopOutput, ProcedureError> {
-        ctx.owner_only("stop the daemon")?;
         ctx.state.stop.notify_one();
         Ok(ServerStopOutput { pid: process::id() })
     }

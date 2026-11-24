@@ -35,10 +35,9 @@ matter most:
 - **A new capability is a new procedure**, not a new endpoint. Its
   contract goes in `nit-api`, its execution in `nit-server`, and it is
   registered once.
-- **One nit, one OS account.** There are no users, workspaces or API
-  keys. The socket is the only way in, and a caller is the account
-  itself (`Caller::Owner`) or a worker's session with the token the
-  daemon gave it.
+- **One nit, one OS account.** There are no users, workspaces, keys or
+  tokens. The socket is the only way in, and every call is the
+  account's.
 - **Everything the account sets is under `nit config`.**
 - **`nit-core` stays synchronous.**
 - **Imports go at the top of the file.** No fully-qualified paths inline.

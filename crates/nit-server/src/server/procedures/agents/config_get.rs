@@ -27,7 +27,6 @@ impl Procedure for ConfigGet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<ConfigGetOutput, ProcedureError> {
-        ctx.owner_only("read the config")?;
         let path = ctx.state.place.config_file.clone();
         blocking(move || {
             let on_disk = match fs::read_to_string(&path) {

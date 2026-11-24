@@ -13,7 +13,6 @@ pub mod repo;
 pub mod serve;
 pub mod spawn;
 pub mod version;
-pub mod whoami;
 pub mod worker;
 pub mod worktree;
 

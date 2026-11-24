@@ -18,7 +18,7 @@ use clap::Parser;
 
 use commands::{
     config as config_cmd, daemon as daemon_cmd, hook, info, issue, mcp, repo, serve, spawn,
-    version, whoami, worker, worktree,
+    version, worker, worktree,
 };
 use op::command_enum;
 
@@ -52,8 +52,6 @@ command_enum! {
         /// This account's daemon: status, start, stop, restart
         #[command(subcommand)]
         Daemon(daemon_cmd::DaemonCommand),
-        /// Who the server takes this machine to be
-        Whoami(whoami::Whoami),
         /// What the server is and what it can be asked
         Info(info::Info),
         /// The repos on the server that work is spawned in

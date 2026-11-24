@@ -22,7 +22,6 @@ impl Procedure for LinearDisconnect {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<LinearDisconnectOutput, ProcedureError> {
-        ctx.owner_only("disconnect Linear")?;
         if !Connection::remove(&ctx.state.db, &self.name).await? {
             return Err(ConnectionError::NotFound(self.name).into());
         }

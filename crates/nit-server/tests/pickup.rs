@@ -21,18 +21,17 @@ fn issue(identifier: &str, labels: &[&str], order: f64) -> Value {
 /// A server connected to a Linear holding `issues`, with a repo `app`,
 /// two agents (`opus` and `sonnet`, both the stand-in harness), and
 /// these pickup rules for `app`.
-async fn with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> (Server, String) {
+async fn with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> Server {
     let server = Server::with_linear(&linear(json!(issues), json!([])).await).await;
-    let key = server.key("laptop").await;
     server
-        .local(
+        .call(
             "linear_connect",
             json!({ "name": "krondor", "api_key": LINEAR_KEY }),
         )
         .await;
     let path = server.git_repo("app");
     server
-        .ok(&key, "repo_add", json!({ "name": "app", "path": path }))
+        .ok("repo_add", json!({ "name": "app", "path": path }))
         .await;
     let bin = server.harness("agent", "9.9.9");
     let settings = server.claude_dir();
@@ -43,7 +42,7 @@ async fn with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> (Serve
          [agents.sonnet]\nharness = \"h\"\nmodel = \"sonnet\"\n\
          [repos.app]\nteam = \"KRO\"\nproject = \"app\"\n{rules}"
     ));
-    (server, key)
+    server
 }
 
 const TWO_RULES: &str = "\
@@ -91,9 +90,9 @@ async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
         issue("KRO-4", &[], 4.0),
         blocked,
     ];
-    let (server, key) = with_rules(issues, 5, TWO_RULES).await;
+    let server = with_rules(issues, 5, TWO_RULES).await;
 
-    let listed = server.ok(&key, "pickup_ls", json!({})).await;
+    let listed = server.ok("pickup_ls", json!({})).await;
     assert_eq!(listed["max_workers"], 5);
     assert_eq!(listed["active"], 0);
     let said: Vec<(String, String)> = decisions(&listed);
@@ -114,7 +113,7 @@ async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
     );
 
     // Looking changed nothing.
-    let none = server.ok(&key, "worktree_ls", json!({})).await;
+    let none = server.ok("worktree_ls", json!({})).await;
     assert_eq!(none["worktrees"], json!([]));
 }
 
@@ -125,7 +124,7 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
         issue("KRO-2", &["hard"], 1.0),
         issue("KRO-3", &[], 3.0),
     ];
-    let (server, key) = with_rules(issues, 5, TWO_RULES).await;
+    let server = with_rules(issues, 5, TWO_RULES).await;
 
     let ran = pick_up(&server).await;
     let started: Vec<(&str, &str)> = ran["started"]
@@ -137,21 +136,17 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
     assert_eq!(started, [("KRO-2", "opus"), ("KRO-1", "sonnet")]);
     assert!(ran["started"][0]["not_moved"].is_null(), "{ran}");
 
-    let worker = server.settled(&key, "app", "feature/kro-2-work").await;
+    let worker = server.settled("app", "feature/kro-2-work").await;
     assert_eq!(worker["state"], "running", "{worker}");
     assert_eq!(worker["agent"], "opus");
     assert_eq!(worker["issue"], "KRO-2");
     assert_eq!(worker["picked_up"], true);
-    server.settled(&key, "app", "feature/kro-1-work").await;
+    server.settled("app", "feature/kro-1-work").await;
 
     // Each is now started in Linear, in the team's first such state.
-    let moved = server
-        .ok(&key, "issue_get", json!({ "issue": "KRO-2" }))
-        .await;
+    let moved = server.ok("issue_get", json!({ "issue": "KRO-2" })).await;
     assert_eq!(moved["state"], "In Progress");
-    let untouched = server
-        .ok(&key, "issue_get", json!({ "issue": "KRO-3" }))
-        .await;
+    let untouched = server.ok("issue_get", json!({ "issue": "KRO-3" })).await;
     assert_eq!(untouched["state_type"], "unstarted");
 
     // So a second run finds nothing more to do.
@@ -167,32 +162,28 @@ async fn no_more_picked_up_workers_run_at_once_than_the_cap_and_a_person_s_do_no
         issue("KRO-2", &["bot"], 2.0),
         issue("KRO-3", &["bot"], 3.0),
     ];
-    let (server, key) = with_rules(issues, 1, TWO_RULES).await;
+    let server = with_rules(issues, 1, TWO_RULES).await;
 
     // A worker a person started is not pickup's to count.
     server
-        .ok(
-            &key,
-            "worker_spawn",
-            json!({ "repo": "app", "branch": "mine" }),
-        )
+        .ok("worker_spawn", json!({ "repo": "app", "branch": "mine" }))
         .await;
-    server.settled(&key, "app", "mine").await;
+    server.settled("app", "mine").await;
 
     let first = pick_up(&server).await;
     assert_eq!(first["started"][0]["issue"], "KRO-1");
     assert_eq!(first["started"].as_array().unwrap().len(), 1);
     assert_eq!(first["waiting"], json!(["KRO-2", "KRO-3"]));
-    let worker = server.settled(&key, "app", "feature/kro-1-work").await;
+    let worker = server.settled("app", "feature/kro-1-work").await;
 
     // Full: the next run starts nothing.
     let full = pick_up(&server).await;
     assert_eq!(full["started"], json!([]));
-    assert_eq!(server.ok(&key, "pickup_ls", json!({})).await["active"], 1);
+    assert_eq!(server.ok("pickup_ls", json!({})).await["active"], 1);
 
     // When that worker's agent is done there is room for the next.
     server.mux.end(worker["session"].as_str().unwrap());
-    server.settled(&key, "app", "feature/kro-1-work").await;
+    server.settled("app", "feature/kro-1-work").await;
     let next = pick_up(&server).await;
     assert_eq!(next["started"][0]["issue"], "KRO-2");
     assert_eq!(next["waiting"], json!(["KRO-3"]));
@@ -200,11 +191,11 @@ async fn no_more_picked_up_workers_run_at_once_than_the_cap_and_a_person_s_do_no
 
 #[tokio::test]
 async fn a_repo_pickup_cannot_look_at_says_why() {
-    let (server, key) = with_rules(vec![issue("KRO-1", &["bot"], 1.0)], 5, TWO_RULES).await;
+    let server = with_rules(vec![issue("KRO-1", &["bot"], 1.0)], 5, TWO_RULES).await;
     server
-        .local("linear_disconnect", json!({ "name": "krondor" }))
+        .call("linear_disconnect", json!({ "name": "krondor" }))
         .await;
-    let listed = server.ok(&key, "pickup_ls", json!({})).await;
+    let listed = server.ok("pickup_ls", json!({})).await;
     let error = listed["repos"][0]["error"].as_str().unwrap();
     assert!(error.contains("nit config linear connect"), "{error}");
     let ran = pick_up(&server).await;

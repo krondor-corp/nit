@@ -8,10 +8,8 @@
 //! | `GET /` | One line saying what this is |
 //!
 //! There are no pages and no sign-in: people use the `nit` CLI, over
-//! the daemon's unix socket. A call with no token is the account's; one
-//! with a worker's token is that worker's ([`auth::Authenticated`]).
+//! the daemon's unix socket, which only its account can open.
 
-pub mod auth;
 pub mod health;
 pub mod jsonrpc;
 pub mod mcp;

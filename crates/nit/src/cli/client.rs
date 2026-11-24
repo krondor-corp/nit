@@ -2,67 +2,55 @@
 //! `/mcp` itself, for checking what an agent would see. It is HTTP over
 //! the account's unix socket.
 //!
-//! NOTE(canonical): server calls go through [`Client::call`] with a
-//! `nit_api::Method`. The method name and the output type both come from
-//! the input type, so a call can't name one method and send another's
-//! params.
+//! NOTE(canonical): calls to the daemon go through [`Client::call`] with
+//! a `nit_api::Method`. The method name and the output type both come
+//! from the input type, so a call can't name one method and send
+//! another's params.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nit_api::Method;
-use reqwest::blocking::{Client as Http, RequestBuilder, Response};
-use reqwest::StatusCode;
+use reqwest::blocking::{Client as Http, Response};
 use serde_json::{json, Value};
 
 /// How long one request may take. Nothing waits long.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The base every request to the socket is addressed to. The host is
-/// never resolved: the socket is where it goes.
-const LOCAL_BASE: &str = "http://nit";
+/// The base every request is addressed to. The host is never resolved:
+/// the socket is where it goes.
+const BASE: &str = "http://nit";
 
 pub struct Client {
-    /// What the daemon is called in messages: an address, or the socket.
-    server: String,
-    base: String,
-    api_key: Option<String>,
+    socket: PathBuf,
     http: Http,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
-    #[error("could not reach {server}: {source}")]
+    #[error("could not reach the nit daemon ({}): {source}", socket.display())]
     Transport {
-        server: String,
+        socket: PathBuf,
         #[source]
         source: reqwest::Error,
     },
-    #[error("{0} did not accept this worker's token: the worker may have been removed")]
-    Unauthorized(String),
-    #[error("{server} refused the request: {message}")]
-    Forbidden { server: String, message: String },
-    #[error("{server} answered HTTP {status}")]
-    Status { server: String, status: u16 },
+    #[error("the nit daemon answered HTTP {0}")]
+    Status(u16),
     #[error("{message} (rpc error {code})")]
     Rpc { code: i64, message: String },
     #[error("could not encode the request: {0}")]
     Encode(#[source] serde_json::Error),
-    #[error("the server's answer was not what this nit expects: {0}")]
+    #[error("the daemon's answer was not what this nit expects: {0}")]
     Decode(#[source] serde_json::Error),
-    #[error("the server's answer was not what this nit expects: {0}")]
+    #[error("the daemon's answer was not what this nit expects: {0}")]
     Shape(&'static str),
 }
 
 impl Client {
-    /// A client for this account's own daemon, on its socket. A key is
-    /// only sent when the caller is something other than the account: a
-    /// worker's session.
-    pub fn local(socket: &Path, api_key: Option<String>) -> Self {
+    /// A client for the daemon listening on `socket`.
+    pub fn new(socket: &Path) -> Self {
         Self {
-            server: format!("the nit daemon ({})", socket.display()),
-            base: LOCAL_BASE.to_string(),
-            api_key,
+            socket: socket.to_path_buf(),
             http: Http::builder()
                 .timeout(TIMEOUT)
                 .unix_socket(socket.to_path_buf())
@@ -71,7 +59,7 @@ impl Client {
         }
     }
 
-    /// Call a procedure: `client.call(&WhoAmI {})`.
+    /// Call a procedure: `client.call(&ServerInfo {})`.
     pub fn call<M: Method>(&self, input: &M) -> Result<M::Output, ClientError> {
         let params = serde_json::to_value(input).map_err(ClientError::Encode)?;
         let result = self.jsonrpc("/rpc", M::NAME, params)?;
@@ -86,12 +74,16 @@ impl Client {
 
     fn jsonrpc(&self, path: &str, method: &str, params: Value) -> Result<Value, ClientError> {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        let mut request = self.http.post(self.url(path)).json(&body);
-        if let Some(key) = &self.api_key {
-            request = request.bearer_auth(key);
-        }
-        let response = self.checked(self.send(request)?)?;
-        let envelope: Value = response.json().map_err(|source| self.transport(source))?;
+        let response = self
+            .http
+            .post(format!("{BASE}{path}"))
+            .json(&body)
+            .send()
+            .map_err(|source| self.transport(source))?;
+        let envelope: Value = self
+            .checked(response)?
+            .json()
+            .map_err(|source| self.transport(source))?;
         if let Some(error) = envelope.get("error").filter(|e| !e.is_null()) {
             return Err(ClientError::Rpc {
                 code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
@@ -105,39 +97,19 @@ impl Client {
         Ok(envelope.get("result").cloned().unwrap_or(Value::Null))
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base)
-    }
-
-    fn send(&self, request: RequestBuilder) -> Result<Response, ClientError> {
-        request.send().map_err(|source| self.transport(source))
-    }
-
     fn transport(&self, source: reqwest::Error) -> ClientError {
         ClientError::Transport {
-            server: self.server.clone(),
+            socket: self.socket.clone(),
             source,
         }
     }
 
-    /// Turn the statuses that mean something into errors that say so.
     fn checked(&self, response: Response) -> Result<Response, ClientError> {
         let status = response.status();
-        if status == StatusCode::UNAUTHORIZED {
-            return Err(ClientError::Unauthorized(self.server.clone()));
+        if status.is_success() {
+            Ok(response)
+        } else {
+            Err(ClientError::Status(status.as_u16()))
         }
-        if status == StatusCode::FORBIDDEN {
-            return Err(ClientError::Forbidden {
-                server: self.server.clone(),
-                message: response.text().unwrap_or_default(),
-            });
-        }
-        if !status.is_success() {
-            return Err(ClientError::Status {
-                server: self.server.clone(),
-                status: status.as_u16(),
-            });
-        }
-        Ok(response)
     }
 }

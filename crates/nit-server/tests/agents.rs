@@ -23,7 +23,7 @@ fn harness<'a>(listed: &'a Value, name: &str) -> &'a Value {
 #[tokio::test]
 async fn the_harnesses_and_agents_on_the_machine_are_listed_with_what_is_wrong() {
     let server = Server::new().await;
-    let listed = server.local("agent_ls", json!({})).await["result"].clone();
+    let listed = server.call("agent_ls", json!({})).await["result"].clone();
     let standin = harness(&listed, "agent");
     assert_eq!(standin["provider"], "claude-code");
     assert_eq!(standin["version"], "9.9.9");
@@ -40,7 +40,7 @@ async fn the_harnesses_and_agents_on_the_machine_are_listed_with_what_is_wrong()
          [harnesses.old]\nprovider = \"claude-code\"\nbin = \"{old}\"\nconfig_dir = \"{dir}\"\n\
          [harnesses.gone]\nprovider = \"claude-code\"\nbin = \"/no/such\"\nconfig_dir = \"{dir}\"\n"
     ));
-    let listed = server.local("agent_ls", json!({})).await["result"].clone();
+    let listed = server.call("agent_ls", json!({})).await["result"].clone();
     let problem = harness(&listed, "old")["problem"].as_str().unwrap();
     assert!(problem.contains("needs 2.0.0 or newer"), "{problem}");
     let problem = harness(&listed, "gone")["problem"].as_str().unwrap();
@@ -50,13 +50,13 @@ async fn the_harnesses_and_agents_on_the_machine_are_listed_with_what_is_wrong()
 #[tokio::test]
 async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
     let server = Server::new().await;
-    let read = server.local("config_get", json!({})).await["result"].clone();
+    let read = server.call("config_get", json!({})).await["result"].clone();
     let text = read["toml"].as_str().unwrap();
     assert!(text.contains("[harnesses.agent]"), "{text}");
 
     let changed = format!("{text}\n[agents.fast]\nharness = \"agent\"\nmodel = \"haiku\"\n");
     let saved = server
-        .local(
+        .call(
             "config_set",
             json!({ "toml": changed, "expect_revision": read["revision"] }),
         )
@@ -71,7 +71,7 @@ async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
 
     // The same edit again was made against text that is no longer there.
     let stale = server
-        .local(
+        .call(
             "config_set",
             json!({ "toml": changed, "expect_revision": read["revision"] }),
         )
@@ -82,7 +82,7 @@ async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
     // A mistake is refused and the file is as it was.
     let before = fs::read_to_string(&server.state.place.config_file).unwrap();
     let broken = server
-        .local("config_set", json!({ "toml": "[agents.x]\nharnes = 1\n" }))
+        .call("config_set", json!({ "toml": "[agents.x]\nharnes = 1\n" }))
         .await;
     let message = broken["error"]["message"].as_str().unwrap();
     assert!(message.contains("unknown field"), "{message}");
@@ -94,7 +94,7 @@ async fn the_config_is_read_changed_and_a_mistake_or_a_stale_edit_is_refused() {
 async fn with_no_file_the_config_is_a_starting_point_that_reads() {
     let server = Server::new().await;
     fs::remove_file(&server.state.place.config_file).unwrap();
-    let read = server.local("config_get", json!({})).await["result"].clone();
+    let read = server.call("config_get", json!({})).await["result"].clone();
     let text = read["toml"].as_str().unwrap();
     assert!(text.contains("# nit's config for this account"), "{text}");
     assert!(!server.state.place.config_file.exists());
@@ -108,7 +108,7 @@ async fn hooks_are_put_in_a_harness_s_settings_and_taken_out_again() {
     fs::write(&settings, r#"{ "model": "opus" }"#).unwrap();
 
     let dry = server
-        .local("agent_hooks", json!({ "action": "setup", "dry_run": true }))
+        .call("agent_hooks", json!({ "action": "setup", "dry_run": true }))
         .await["result"]
         .clone();
     assert_eq!(dry["files"][0]["hooks"], "missing");
@@ -119,7 +119,7 @@ async fn hooks_are_put_in_a_harness_s_settings_and_taken_out_again() {
     );
 
     let set = server
-        .local("agent_hooks", json!({ "action": "setup" }))
+        .call("agent_hooks", json!({ "action": "setup" }))
         .await["result"]
         .clone();
     assert_eq!(set["files"][0]["harnesses"], json!(["agent"]));
@@ -129,32 +129,14 @@ async fn hooks_are_put_in_a_harness_s_settings_and_taken_out_again() {
     assert!(written["hooks"]["Stop"].is_array());
 
     let status = server
-        .local("agent_hooks", json!({ "action": "status" }))
+        .call("agent_hooks", json!({ "action": "status" }))
         .await;
     assert_eq!(status["result"]["files"][0]["hooks"], "current");
     assert_eq!(status["result"]["files"][0]["changed"], false);
 
     server
-        .local("agent_hooks", json!({ "action": "remove" }))
+        .call("agent_hooks", json!({ "action": "remove" }))
         .await;
     let written: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(written, json!({ "model": "opus" }));
-}
-
-#[tokio::test]
-async fn a_key_holder_can_look_but_not_change_the_machine_s_agents() {
-    let server = Server::new().await;
-    let key = server.key("laptop").await;
-    server.ok(&key, "agent_ls", json!({})).await;
-    server
-        .ok(&key, "agent_hooks", json!({ "action": "status" }))
-        .await;
-    for (method, params) in [
-        ("config_get", json!({})),
-        ("config_set", json!({ "toml": "" })),
-        ("agent_hooks", json!({ "action": "setup" })),
-    ] {
-        let refused = server.refused(&key, method, params).await;
-        assert!(refused.contains("only the account"), "{method}: {refused}");
-    }
 }
