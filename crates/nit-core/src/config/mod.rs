@@ -1,18 +1,16 @@
-//! The machine's config: `<config dir>/config.toml`. The harnesses and
-//! agents on this machine, and (see [`crate::pickup`]) its repos' pickup
-//! rules. One file, read and changed through the daemon (`nit config`).
+//! Everything the account sets, in one place: what `nit config` reads
+//! and changes.
 //!
-//! A **harness** is an agent command line installed here: a provider nit
-//! knows (see [`crate::harness`]) and a pointer to its config. An
-//! **agent** is a harness and a model: what a worker's session runs, by
-//! name. The server reads the file when a worker is spawned; `nit agent`
-//! reads it to know whose settings to put hooks in.
+//! * [`Config`] is the config file, `config.toml`: the harnesses and
+//!   agents on this machine, and each repo's pickup rules. It is checked
+//!   whole when read, so a mistake is refused there, not found at a
+//!   spawn.
+//! * [`SystemPrompt`] is what every worker's agent is told first.
+//! * [`Hooks`] are nit's hooks in a harness's own settings.
 //!
 //! ```toml
 //! default = "opus"                    # the agent a spawn gets if it names none
-//!
-//! [harnesses.claude]
-//! provider = "claude-code"
+//! max_workers = 3                     # the most picked-up workers at once
 //!
 //! [harnesses.work]
 //! provider = "claude-code"
@@ -24,10 +22,21 @@
 //! model = "opus"                      # the harness's own, if left out
 //! args = ["--verbose"]                # added to every start
 //! env = { FOO = "bar" }               # set for the session
+//!
+//! [repos.zim]                         # see `pickup`
+//! team = "KRO"
 //! ```
 //!
 //! With no harnesses listed there is one, `claude`. With no agents listed
 //! there is one for each harness, by the harness's name.
+
+mod agent;
+mod files;
+mod harness;
+mod hooks;
+mod pickup;
+mod system_prompt;
+mod template;
 
 use std::collections::BTreeMap;
 use std::env;
@@ -37,64 +46,19 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::harness::{Harness, Provider};
 use crate::names::{AgentName, HarnessName, RepoName};
-use crate::paths::config_dir;
-use crate::pickup::{Pickup, RepoRules, DEFAULT_MAX_WORKERS};
+use crate::sh;
 
-pub const CONFIG_FILE: &str = "config.toml";
-/// What the file was called when it held only harnesses and agents.
-pub const LEGACY_FILE: &str = "agents.toml";
+pub use agent::Agent;
+pub use files::{config_path, CONFIG_FILE};
+pub use harness::{Harness, HarnessError, Provider, Version};
+pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
+pub use pickup::{
+    Candidate, Conditions, Person, Pickup, Priority, RepoRules, Rule, DEFAULT_MAX_WORKERS,
+};
+pub use system_prompt::{Facts, SystemPrompt, SystemPromptError, PROMPT_FILE};
+pub use template::TEMPLATE;
 
-/// What a new `config.toml` starts as.
-pub const TEMPLATE: &str = r#"# nit's config for this account: the harnesses and agents on this machine,
-# and which Linear issues each repo picks up by itself.
-#
-# A harness is an agent command line installed here: a provider nit knows,
-# and where its config is. An agent is a harness and a model: what a
-# worker's session runs.
-#
-#   nit spawn <repo> <branch> --agent <name>
-#
-# Without --agent a worker gets the repo's own (nit.toml), else `default`.
-# After adding a harness, `nit config agent setup` puts nit's hooks in its
-# settings.
-
-# These two go here, above the first [section].
-# default = "claude"                # the agent a spawn gets if it names none
-# max_workers = 3                   # the most picked-up workers at once (see below)
-
-[harnesses.claude]
-provider = "claude-code"
-# config_dir = "~/.claude"          # the account's own, if left out
-# bin = "claude"                    # the provider's own, if left out
-
-[agents.claude]
-harness = "claude"
-# model = "opus"                    # the harness's own, if left out
-# args = ["--verbose"]              # added to every start, before the prompt
-# env = { FOO = "bar" }             # set for the session
-
-# Picking issues up. A repo names where its issues are in Linear and
-# lists rules; the first rule that matches an issue gives it to that
-# rule's agent. Only unstarted issues with nothing open blocking them are
-# ever picked up, and at most `max_workers` (set at the top) run at once.
-# `nit issue pickup` shows what the rules would do, without doing it.
-#
-# [repos.app]                       # a repo's name, as in `nit repo ls`
-# linear = "work"                   # a connection, as in `nit config linear ls`
-# team = "ENG"
-# project = "App"
-#
-# [[repos.app.pickup]]
-# agent = "claude"
-# labels = ["bot"]                  # these conditions must all hold
-# not_labels = ["needs-design"]
-# any = [                           # and one of these alternatives
-#   { assignee = "none", max_priority = "low" },
-#   { assignee = "me" },
-# ]
-"#;
 /// The harness, and so the agent, there is when none is configured.
 pub const BUILTIN: &str = "claude";
 
@@ -107,7 +71,7 @@ fn builtin_agent() -> AgentName {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum AgentsError {
+pub enum ConfigError {
     #[error("could not work out a config directory: set NIT_CONFIG_DIR or HOME")]
     NoConfigDir,
     #[error("{path}: {source}")]
@@ -127,77 +91,6 @@ pub enum AgentsError {
 }
 
 /// Where a saved login for another daemon is kept. It used to be
-/// `config.toml`, which is now the machine's config.
-pub const LOGIN_FILE: &str = "login.toml";
-
-/// Move files from before they had their present names: a saved login
-/// that is still called `config.toml`, and `agents.toml`.
-///
-/// NOTE(canonical): the one place old file names are known. Called
-/// before either file is read, by whoever reads it.
-pub fn carry_over(dir: &Path) -> Result<(), AgentsError> {
-    let moved = |from: &Path, to: &Path| {
-        fs::rename(from, to).map_err(|source| AgentsError::Io {
-            path: from.to_path_buf(),
-            source,
-        })
-    };
-    let config = dir.join(CONFIG_FILE);
-    let login = dir.join(LOGIN_FILE);
-    if !login.exists() && is_a_login(&config) {
-        moved(&config, &login)?;
-    }
-    let legacy = dir.join(LEGACY_FILE);
-    if !config.exists() && legacy.exists() {
-        moved(&legacy, &config)?;
-    }
-    Ok(())
-}
-
-/// Whether the file at `path` is a saved login: nothing in it but a
-/// server and a key.
-fn is_a_login(path: &Path) -> bool {
-    let Ok(text) = fs::read_to_string(path) else {
-        return false;
-    };
-    let Ok(table) = text.parse::<toml::Table>() else {
-        return false;
-    };
-    !table.is_empty() && table.keys().all(|key| key == "server" || key == "api_key")
-}
-
-/// Where the config is, whether or not it exists.
-pub fn config_path() -> Result<PathBuf, AgentsError> {
-    let dir = config_dir().ok_or(AgentsError::NoConfigDir)?;
-    carry_over(&dir)?;
-    Ok(dir.join(CONFIG_FILE))
-}
-
-/// A harness and a model: what a worker's session runs.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Agent {
-    harness: HarnessName,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    args: Vec<String>,
-    #[serde(default)]
-    env: BTreeMap<String, String>,
-}
-
-impl Agent {
-    /// The name of the harness it runs in.
-    pub fn harness(&self) -> &HarnessName {
-        &self.harness
-    }
-
-    /// Its model; `None` for whatever the harness uses by itself.
-    pub fn model(&self) -> Option<&str> {
-        self.model.as_deref()
-    }
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HarnessEntry {
@@ -221,7 +114,7 @@ struct File {
 /// The harnesses and agents on this machine, and which agent a spawn
 /// gets when it names none.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Agents {
+pub struct Config {
     path: PathBuf,
     default: AgentName,
     harnesses: BTreeMap<HarnessName, Harness>,
@@ -229,18 +122,18 @@ pub struct Agents {
     pickup: Pickup,
 }
 
-impl Agents {
+impl Config {
     /// This account's agents. A file that isn't there is not an error:
     /// there is `claude`.
-    pub fn load() -> Result<Self, AgentsError> {
+    pub fn load() -> Result<Self, ConfigError> {
         Self::load_from(&config_path()?)
     }
 
-    pub fn load_from(path: &Path) -> Result<Self, AgentsError> {
+    pub fn load_from(path: &Path) -> Result<Self, ConfigError> {
         match fs::read_to_string(path) {
             Ok(text) => Self::parse(path, &text),
             Err(e) if e.kind() == ErrorKind::NotFound => Self::parse(path, ""),
-            Err(source) => Err(AgentsError::Io {
+            Err(source) => Err(ConfigError::Io {
                 path: path.to_path_buf(),
                 source,
             }),
@@ -249,8 +142,8 @@ impl Agents {
 
     /// Read `text` as the file at `path`. A mistake in it is refused
     /// here, not found at a spawn.
-    pub fn parse(path: &Path, text: &str) -> Result<Self, AgentsError> {
-        let invalid = |msg: String| AgentsError::Invalid {
+    pub fn parse(path: &Path, text: &str) -> Result<Self, ConfigError> {
+        let invalid = |msg: String| ConfigError::Invalid {
             path: path.to_path_buf(),
             msg,
         };
@@ -366,9 +259,9 @@ impl Agents {
 
     /// Replace the file at `path` with `text`, if `text` reads. The file
     /// workers are spawned from is only ever one that does.
-    pub fn save(path: &Path, text: &str) -> Result<Self, AgentsError> {
+    pub fn save(path: &Path, text: &str) -> Result<Self, ConfigError> {
         let agents = Self::parse(path, text)?;
-        let io = |source| AgentsError::Io {
+        let io = |source| ConfigError::Io {
             path: path.to_path_buf(),
             source,
         };
@@ -396,8 +289,8 @@ impl Agents {
         &self.default
     }
 
-    pub fn get(&self, name: &AgentName) -> Result<&Agent, AgentsError> {
-        self.agents.get(name).ok_or_else(|| AgentsError::Unknown {
+    pub fn get(&self, name: &AgentName) -> Result<&Agent, ConfigError> {
+        self.agents.get(name).ok_or_else(|| ConfigError::Unknown {
             name: name.clone(),
             known: self
                 .agents
@@ -433,24 +326,19 @@ impl Agents {
         let provider = harness.provider();
         let mut words = Vec::new();
         if let Some(dir) = harness.config_dir() {
-            let dir = sh_quote(&dir.to_string_lossy());
+            let dir = sh::quote(&dir.to_string_lossy());
             words.push(format!("{}={dir}", provider.config_env()));
         }
         for (name, value) in &agent.env {
-            words.push(format!("{name}={}", sh_quote(value)));
+            words.push(format!("{name}={}", sh::quote(value)));
         }
-        words.push(sh_quote(harness.bin()));
+        words.push(sh::quote(harness.bin()));
         if let Some(model) = &agent.model {
-            words.extend(provider.model_args(model).iter().map(|arg| sh_quote(arg)));
+            words.extend(provider.model_args(model).iter().map(|arg| sh::quote(arg)));
         }
-        words.extend(agent.args.iter().map(|arg| sh_quote(arg)));
+        words.extend(agent.args.iter().map(|arg| sh::quote(arg)));
         words.join(" ")
     }
-}
-
-/// `text` as one `sh` word.
-pub fn sh_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 fn is_variable(raw: &str) -> bool {
@@ -497,11 +385,11 @@ mod tests {
         env = { FOO = "a b" }
     "#;
 
-    fn parse(text: &str) -> Result<Agents, AgentsError> {
-        Agents::parse(Path::new("/etc/agents.toml"), text)
+    fn parse(text: &str) -> Result<Config, ConfigError> {
+        Config::parse(Path::new("/etc/agents.toml"), text)
     }
 
-    fn line(agents: &Agents, name: &str) -> String {
+    fn line(agents: &Config, name: &str) -> String {
         agents.line(agents.get(&AgentName::parse(name).unwrap()).unwrap())
     }
 
@@ -528,35 +416,6 @@ mod tests {
         assert!(no_agent.contains("no agent `gpt`"), "{no_agent}");
         let typo = "[repos.app]\nteam = \"KRO\"\n[[repos.app.pickup]]\nagent = \"claude\"\nlabel = [\"x\"]\n";
         assert!(parse(typo).is_err());
-    }
-
-    #[test]
-    fn files_from_before_their_present_names_are_carried_over() {
-        let dir = tempfile::tempdir().unwrap();
-        let at = |name: &str| dir.path().join(name);
-        fs::write(
-            at(CONFIG_FILE),
-            "server = \"http://x\"\napi_key = \"nit_k\"\n",
-        )
-        .unwrap();
-        fs::write(
-            at(LEGACY_FILE),
-            "[harnesses.h]\nprovider = \"claude-code\"\n",
-        )
-        .unwrap();
-
-        carry_over(dir.path()).unwrap();
-        assert!(fs::read_to_string(at(LOGIN_FILE))
-            .unwrap()
-            .contains("nit_k"));
-        let config = fs::read_to_string(at(CONFIG_FILE)).unwrap();
-        assert!(config.contains("[harnesses.h]"), "{config}");
-        assert!(!at(LEGACY_FILE).exists());
-
-        // Done once: a config that is there is never replaced.
-        fs::write(at(LEGACY_FILE), "default = \"x\"\n").unwrap();
-        carry_over(dir.path()).unwrap();
-        assert_eq!(fs::read_to_string(at(CONFIG_FILE)).unwrap(), config);
     }
 
     #[test]

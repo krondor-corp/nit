@@ -8,7 +8,7 @@ use nit_api::prompt::PromptInfo;
 use super::info;
 use crate::server::procedures::revision::Revision;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::system_prompt::SystemPrompt;
+use nit_core::config::SystemPrompt;
 
 pub use nit_api::prompt::PromptSet;
 

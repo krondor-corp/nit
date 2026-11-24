@@ -9,14 +9,14 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use nit_core::agents::sh_quote;
-use nit_core::hooks::WORKER_ENV;
+use nit_core::config::Provider;
+use nit_core::config::WORKER_ENV;
 use nit_core::paths::SOCKET_ENV;
-use nit_core::Provider;
+use nit_core::sh;
 
 use super::worktree::Worktree;
 use crate::state::AppState;
-use crate::system_prompt::{Facts, SystemPrompt};
+use nit_core::config::{Facts, SystemPrompt};
 
 /// Where workers' files are kept, under the data directory.
 const DIR: &str = "workers";
@@ -56,8 +56,8 @@ impl SessionFiles {
             });
         let env = format!(
             "export {SOCKET_ENV}={}\nexport {WORKER_ENV}={}\n",
-            sh_quote(&state.place.socket.to_string_lossy()),
-            sh_quote(&worktree.id().to_string()),
+            sh::quote(&state.place.socket.to_string_lossy()),
+            sh::quote(&worktree.id().to_string()),
         );
         Self::put(&self.system_prompt, &prompt)
             .and_then(|()| Self::put(&self.env, &env))
@@ -82,12 +82,12 @@ impl SessionFiles {
     pub(super) fn line(&self, agent: &str, provider: Provider, prompt: Option<&str>) -> String {
         let mut line = format!(
             ". {} && {agent} {}",
-            sh_quote(&self.env.to_string_lossy()),
+            sh::quote(&self.env.to_string_lossy()),
             provider.system_prompt_words(&self.system_prompt),
         );
         if let Some(prompt) = prompt {
             line.push(' ');
-            line.push_str(&sh_quote(prompt));
+            line.push_str(&sh::quote(prompt));
         }
         line
     }

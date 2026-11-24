@@ -17,8 +17,8 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use nit_api::workers::WorkerSpawn;
+use nit_core::config::{Candidate, Priority, RepoRules};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
-use nit_core::pickup::{Candidate, Priority, RepoRules};
 
 use crate::linear::{Connection, Issue, IssueFilter};
 use crate::repos::Repo;

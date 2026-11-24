@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 
-use nit_core::{Agents, AgentsError};
+use nit_core::config::{Config, ConfigError};
 
 use nit_api::{agents, linear, repos, server, worktrees};
 
@@ -78,12 +78,12 @@ impl AppState {
     /// The machine's config, as the file says now: an edit needs no
     /// restart. Reading it runs nothing, but it is file work, so it is
     /// done off the async threads.
-    pub async fn config(&self) -> Result<Agents, AgentsError> {
+    pub async fn config(&self) -> Result<Config, ConfigError> {
         let path = self.place.config_file.clone();
-        spawn_blocking(move || Agents::load_from(&path))
+        spawn_blocking(move || Config::load_from(&path))
             .await
             .unwrap_or_else(|e| {
-                Err(AgentsError::Invalid {
+                Err(ConfigError::Invalid {
                     path: self.place.config_file.clone(),
                     msg: e.to_string(),
                 })

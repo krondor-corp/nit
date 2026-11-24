@@ -6,8 +6,8 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::repos::RepoInfo;
+use nit_core::checkout::Checkout;
 use nit_core::names::RepoName;
-use nit_core::Repo as Checkout;
 
 use crate::repos::Repo;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};

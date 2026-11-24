@@ -6,8 +6,8 @@
 use std::io;
 
 use clap::Args;
-use nit_server::config::{Config, ConfigError};
 use nit_server::daemon::{self, DaemonError};
+use nit_server::environment::{Environment, EnvironmentError};
 use tokio::runtime::Runtime;
 use tokio::signal::unix::{signal, SignalKind};
 
@@ -24,7 +24,7 @@ pub struct Serve {
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
     #[error(transparent)]
-    Config(#[from] ConfigError),
+    Environment(#[from] EnvironmentError),
     #[error("could not start the async runtime: {0}")]
     Runtime(#[source] io::Error),
     #[error(transparent)]
@@ -36,9 +36,9 @@ impl Op for Serve {
     type Error = ServeError;
 
     fn run(&self, _ctx: &Ctx) -> Result<NoOutput, ServeError> {
-        let config = Config::from_env()?;
+        let environment = Environment::from_env()?;
         tracing_subscriber::fmt()
-            .with_max_level(config.log_level)
+            .with_max_level(environment.log_level)
             .with_writer(io::stderr)
             .with_ansi(!self.detached)
             .init();
@@ -48,7 +48,7 @@ impl Op for Serve {
             if detached {
                 tokio::spawn(outlive_the_terminal());
             }
-            daemon::run(config).await
+            daemon::run(environment).await
         })?;
         Ok(NoOutput)
     }

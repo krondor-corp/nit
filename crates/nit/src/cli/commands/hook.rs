@@ -10,7 +10,7 @@ use std::env;
 use clap::{Args, ValueEnum};
 use nit_api::workers::WorkerReport;
 use nit_api::worktrees::Activity;
-use nit_core::hooks::WORKER_ENV;
+use nit_core::config::WORKER_ENV;
 
 use crate::cli::ctx::Ctx;
 use crate::cli::op::{NoOutput, Op};

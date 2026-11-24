@@ -1,4 +1,5 @@
-//! The daemon's configuration, from the environment.
+//! [`Environment`] — what the daemon is started with, from its
+//! environment. What the account sets is `nit_core::config`.
 //!
 //! | Variable | Meaning | Default |
 //! |---|---|---|
@@ -21,7 +22,7 @@ use nit_core::paths;
 use crate::linear::client::LINEAR_API_URL;
 
 #[derive(Debug, Clone)]
-pub struct Config {
+pub struct Environment {
     pub data_dir: PathBuf,
     pub socket: PathBuf,
     pub mux: String,
@@ -32,16 +33,16 @@ pub struct Config {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum ConfigError {
+pub enum EnvironmentError {
     #[error("could not work out where to keep nit's data: set NIT_DATA_DIR or HOME")]
     NoDataDir,
 }
 
-impl Config {
-    pub fn from_env() -> Result<Self, ConfigError> {
+impl Environment {
+    pub fn from_env() -> Result<Self, EnvironmentError> {
         let set = |name: &str| env::var(name).ok().filter(|v| !v.is_empty());
-        let data_dir = paths::data_dir().ok_or(ConfigError::NoDataDir)?;
-        let socket = paths::socket_path().ok_or(ConfigError::NoDataDir)?;
+        let data_dir = paths::data_dir().ok_or(EnvironmentError::NoDataDir)?;
+        let socket = paths::socket_path().ok_or(EnvironmentError::NoDataDir)?;
         let log_level = set("LOG_LEVEL")
             .and_then(|l| l.parse().ok())
             .unwrap_or(tracing::Level::INFO);

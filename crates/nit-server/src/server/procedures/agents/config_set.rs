@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::agents::AgentLsOutput;
-use nit_core::Agents;
+use nit_core::config::Config;
 
 use super::listing;
 use crate::server::procedures::revision::Revision;
@@ -38,7 +38,7 @@ impl Procedure for ConfigSet {
                     )));
                 }
             }
-            let agents = Agents::save(&path, &self.toml).map_err(ProcedureError::failed)?;
+            let agents = Config::save(&path, &self.toml).map_err(ProcedureError::failed)?;
             listing(&agents)
         })
         .await

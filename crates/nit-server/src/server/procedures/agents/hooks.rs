@@ -7,8 +7,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::agents::{AgentHooksOutput, HooksAction, HooksFile};
-use nit_core::hooks as settings;
-use nit_core::hooks::HooksError;
+use nit_core::config::Hooks;
 
 use super::load;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
@@ -33,38 +32,31 @@ impl Procedure for AgentHooks {
         ProcedureError::blocking(move || {
             // Harnesses that share a config directory share a file: it is
             // changed once.
-            let mut files: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+            let mut files: BTreeMap<PathBuf, (Hooks, Vec<String>)> = BTreeMap::new();
             for (name, harness) in load(&path)?.harnesses() {
+                let hooks = Hooks::load(harness).map_err(ProcedureError::failed)?;
                 files
-                    .entry(settings::settings_of(harness).map_err(ProcedureError::failed)?)
-                    .or_default()
+                    .entry(hooks.path().to_path_buf())
+                    .or_insert_with(|| (hooks, Vec::new()))
+                    .1
                     .push(name.to_string());
             }
             let mut reports = Vec::new();
-            for (file, harnesses) in files {
-                let before = settings::read(&file).map_err(ProcedureError::failed)?;
-                let mut after = before.clone();
-                match self.action {
-                    HooksAction::Status => {}
-                    HooksAction::Setup => {
-                        settings::install(&mut after).ok_or_else(|| {
-                            ProcedureError::failed(HooksError::Unreadable {
-                                path: file.clone(),
-                                msg: "its `hooks` is not a table of events".to_string(),
-                            })
-                        })?;
-                    }
-                    HooksAction::Remove => settings::remove(&mut after),
-                }
-                let changed = after != before;
+            for (file, (mut hooks, harnesses)) in files {
+                let was = hooks.installed();
+                let changed = match self.action {
+                    HooksAction::Status => false,
+                    HooksAction::Setup => hooks.install().map_err(ProcedureError::failed)?,
+                    HooksAction::Remove => hooks.remove(),
+                };
                 if changed && !self.dry_run {
-                    settings::write(&file, &after).map_err(ProcedureError::failed)?;
+                    hooks.save().map_err(ProcedureError::failed)?;
                 }
-                let shown = if self.dry_run { &before } else { &after };
+                let now = if self.dry_run { was } else { hooks.installed() };
                 reports.push(HooksFile {
                     harnesses,
                     path: file.display().to_string(),
-                    hooks: settings::installed(shown).word().to_string(),
+                    hooks: now.word().to_string(),
                     changed,
                 });
             }

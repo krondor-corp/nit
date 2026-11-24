@@ -11,7 +11,7 @@ use nit_api::prompt::PromptInfo;
 
 use super::revision::Revision;
 use super::ProcedureError;
-use crate::system_prompt::{SystemPrompt, SystemPromptError};
+use nit_core::config::{SystemPrompt, SystemPromptError};
 
 /// `prompt`, kept at `path`, as the wire gives it.
 fn info(prompt: &SystemPrompt, path: &Path) -> PromptInfo {

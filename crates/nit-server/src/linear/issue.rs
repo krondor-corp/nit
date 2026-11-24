@@ -1,7 +1,7 @@
 //! [`Issue`] — a Linear issue, as nit uses it.
 
+use nit_core::config::Person;
 use nit_core::names::{IssueId, TeamKey};
-use nit_core::pickup::Person;
 
 use super::client::types::RawIssue;
 use super::client::LinearError;

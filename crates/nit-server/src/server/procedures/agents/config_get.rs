@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::agents::ConfigGetOutput;
-use nit_core::agents::TEMPLATE;
+use nit_core::config::TEMPLATE;
 
 use crate::server::procedures::revision::Revision;
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};

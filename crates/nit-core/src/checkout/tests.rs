@@ -4,10 +4,11 @@ use std::path::Path;
 use tempfile::TempDir;
 
 use super::*;
-use crate::git::git;
+use crate::git::{git, git_ok};
+use crate::names::Branch;
 
 /// A repository on `main` with one commit, as a developer would have it.
-fn repo() -> (TempDir, Repo) {
+fn repo() -> (TempDir, Checkout) {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
     git(root, &["init", "-q", "-b", "main"]).unwrap();
@@ -17,12 +18,16 @@ fn repo() -> (TempDir, Repo) {
     fs::write(root.join("README.md"), "hello\n").unwrap();
     git(root, &["add", "."]).unwrap();
     git(root, &["commit", "-q", "-m", "init"]).unwrap();
-    let repo = Repo::discover(root).unwrap();
+    let repo = Checkout::discover(root).unwrap();
     (dir, repo)
 }
 
-fn configure(repo: &Repo, toml: &str) {
+fn configure(repo: &Checkout, toml: &str) {
     fs::write(repo.root().join("nit.toml"), toml).unwrap();
+}
+
+fn branch(name: &str) -> Branch {
+    Branch::parse(name).unwrap()
 }
 
 fn branch_of(path: &Path) -> String {
@@ -32,7 +37,9 @@ fn branch_of(path: &Path) -> String {
 #[test]
 fn a_new_branch_gets_a_worktree_under_dot_nit() {
     let (_dir, repo) = repo();
-    let created = create(&repo, "feat/login", &CreateOptions::default()).unwrap();
+    let created = repo
+        .add_worktree(&branch("feat/login"), &CreateOptions::default())
+        .unwrap();
 
     assert_eq!(created.path, repo.worktrees_dir().join("feat/login"));
     assert_eq!(created.source, Source::New("HEAD".into()));
@@ -43,8 +50,10 @@ fn a_new_branch_gets_a_worktree_under_dot_nit() {
 #[test]
 fn the_worktrees_dir_stays_out_of_git_status() {
     let (_dir, repo) = repo();
-    create(&repo, "feat", &CreateOptions::default()).unwrap();
-    create(&repo, "other", &CreateOptions::default()).unwrap();
+    repo.add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap();
+    repo.add_worktree(&branch("other"), &CreateOptions::default())
+        .unwrap();
 
     assert_eq!(git(repo.root(), &["status", "--porcelain"]).unwrap(), "");
     // …and the exclude line is written once, not once per worktree.
@@ -56,15 +65,15 @@ fn the_worktrees_dir_stays_out_of_git_status() {
 fn an_existing_local_branch_is_checked_out_not_forked() {
     let (_dir, repo) = repo();
     git(repo.root(), &["branch", "old-work"]).unwrap();
-    let created = create(
-        &repo,
-        "old-work",
-        &CreateOptions {
-            base: Some("nonsense".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let created = repo
+        .add_worktree(
+            &branch("old-work"),
+            &CreateOptions {
+                base: Some("nonsense".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     // The base is ignored: the branch already exists.
     assert_eq!(created.source, Source::Local);
 }
@@ -79,7 +88,9 @@ fn a_branch_on_the_remote_is_tracked() {
     git(repo.root(), &["push", "-q", "origin", "main:theirs"]).unwrap();
     git(repo.root(), &["fetch", "-q", "origin"]).unwrap();
 
-    let created = create(&repo, "theirs", &CreateOptions::default()).unwrap();
+    let created = repo
+        .add_worktree(&branch("theirs"), &CreateOptions::default())
+        .unwrap();
     assert_eq!(created.source, Source::Remote("origin/theirs".into()));
     assert_eq!(
         git(&created.path, &["rev-parse", "--abbrev-ref", "@{upstream}"]).unwrap(),
@@ -94,18 +105,20 @@ fn the_base_comes_from_the_flag_then_the_config() {
     git(repo.root(), &["branch", "develop"]).unwrap();
     configure(&repo, "[worktree]\nbase = \"develop\"\n");
 
-    let from_config = create(&repo, "a", &CreateOptions::default()).unwrap();
+    let from_config = repo
+        .add_worktree(&branch("a"), &CreateOptions::default())
+        .unwrap();
     assert_eq!(from_config.source, Source::New("develop".into()));
 
-    let from_flag = create(
-        &repo,
-        "b",
-        &CreateOptions {
-            base: Some("release".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let from_flag = repo
+        .add_worktree(
+            &branch("b"),
+            &CreateOptions {
+                base: Some("release".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     assert_eq!(from_flag.source, Source::New("release".into()));
 }
 
@@ -113,15 +126,15 @@ fn the_base_comes_from_the_flag_then_the_config() {
 fn a_new_branch_does_not_track_its_base() {
     let (_dir, repo) = repo();
     git(repo.root(), &["branch", "develop"]).unwrap();
-    let created = create(
-        &repo,
-        "feat",
-        &CreateOptions {
-            base: Some("develop".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let created = repo
+        .add_worktree(
+            &branch("feat"),
+            &CreateOptions {
+                base: Some("develop".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     // Pushing `feat` must not target `develop`.
     assert!(git(&created.path, &["rev-parse", "--abbrev-ref", "@{upstream}"]).is_err());
 }
@@ -129,41 +142,50 @@ fn a_new_branch_does_not_track_its_base() {
 #[test]
 fn an_unknown_base_says_so_and_makes_nothing() {
     let (_dir, repo) = repo();
-    let err = create(
-        &repo,
-        "feat",
-        &CreateOptions {
-            base: Some("origin/nope".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap_err();
-    assert!(matches!(err, WorktreeError::UnknownBase(b) if b == "origin/nope"));
+    let err = repo
+        .add_worktree(
+            &branch("feat"),
+            &CreateOptions {
+                base: Some("origin/nope".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(err, CheckoutError::UnknownBase(b) if b == "origin/nope"));
     assert!(!repo.worktrees_dir().join("feat").exists());
 }
 
 #[test]
 fn the_same_branch_twice_is_refused() {
     let (_dir, repo) = repo();
-    create(&repo, "feat", &CreateOptions::default()).unwrap();
-    let err = create(&repo, "feat", &CreateOptions::default()).unwrap_err();
-    assert!(matches!(err, WorktreeError::AlreadyExists { .. }));
+    repo.add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap();
+    let err = repo
+        .add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap_err();
+    assert!(matches!(err, CheckoutError::AlreadyExists { .. }));
 }
 
 #[test]
 fn the_branch_the_main_checkout_is_on_is_refused() {
     let (_dir, repo) = repo();
-    let err = create(&repo, "main", &CreateOptions::default()).unwrap_err();
-    assert!(matches!(err, WorktreeError::CheckedOutElsewhere { .. }));
+    let err = repo
+        .add_worktree(&branch("main"), &CreateOptions::default())
+        .unwrap_err();
+    assert!(matches!(err, CheckoutError::CheckedOutElsewhere { .. }));
 }
 
 #[test]
-fn a_bad_branch_name_is_refused_before_git_is_asked_to_make_anything() {
+fn a_branch_name_git_will_not_take_is_refused_before_anything_is_made() {
     let (_dir, repo) = repo();
-    for bad in ["has space", "..", "-flag", "a..b"] {
-        let err = create(&repo, bad, &CreateOptions::default()).unwrap_err();
-        assert!(matches!(err, WorktreeError::InvalidBranch(_)), "{bad}");
+    // Names that pass nit's own check and that git still refuses.
+    for bad in ["..", "a..b", "x.lock"] {
+        let err = repo
+            .add_worktree(&branch(bad), &CreateOptions::default())
+            .unwrap_err();
+        assert!(matches!(err, CheckoutError::InvalidBranch(_)), "{bad}");
     }
+    assert!(!repo.worktrees_dir().exists());
 }
 
 #[test]
@@ -174,7 +196,9 @@ fn setup_copies_files_then_runs_on_create() {
         &repo,
         "[worktree]\ncopy = [\".env\", \"missing.txt\"]\non_create = \"cat .env > seen\"\n",
     );
-    let created = create(&repo, "feat", &CreateOptions::default()).unwrap();
+    let created = repo
+        .add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap();
 
     assert_eq!(
         fs::read_to_string(created.path.join(".env")).unwrap(),
@@ -195,15 +219,15 @@ fn no_setup_skips_the_copy_and_the_hook() {
         &repo,
         "[worktree]\ncopy = [\".env\"]\non_create = \"touch ran\"\n",
     );
-    let created = create(
-        &repo,
-        "feat",
-        &CreateOptions {
-            no_setup: true,
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let created = repo
+        .add_worktree(
+            &branch("feat"),
+            &CreateOptions {
+                no_setup: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
     assert!(!created.path.join(".env").exists());
     assert!(!created.path.join("ran").exists());
 }
@@ -212,15 +236,17 @@ fn no_setup_skips_the_copy_and_the_hook() {
 fn a_failing_on_create_keeps_the_worktree_and_shows_its_output() {
     let (_dir, repo) = repo();
     configure(&repo, "[worktree]\non_create = \"echo boom; exit 3\"\n");
-    let err = create(&repo, "feat", &CreateOptions::default()).unwrap_err();
+    let err = repo
+        .add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap_err();
 
-    let WorktreeError::OnCreate { path, output, .. } = err else {
+    let CheckoutError::OnCreate { path, output, .. } = err else {
         panic!("expected OnCreate, got {err:?}");
     };
     assert_eq!(output, "boom");
     assert!(path.exists(), "the worktree is kept to look at");
     // …and it can be cleared the normal way.
-    remove(&repo, "feat", true).unwrap();
+    repo.remove_worktree(&branch("feat"), true).unwrap();
     assert!(!path.exists());
 }
 
@@ -228,15 +254,18 @@ fn a_failing_on_create_keeps_the_worktree_and_shows_its_output() {
 fn a_broken_nit_toml_is_an_error_naming_the_file() {
     let (_dir, repo) = repo();
     configure(&repo, "[worktree\n");
-    let err = create(&repo, "feat", &CreateOptions::default()).unwrap_err();
-    assert!(matches!(err, WorktreeError::Config { path, .. } if path.ends_with("nit.toml")));
+    let err = repo
+        .add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap_err();
+    assert!(matches!(err, CheckoutError::Config { path, .. } if path.ends_with("nit.toml")));
 }
 
 #[test]
 fn list_shows_the_main_checkout_and_marks_nits_own() {
     let (_dir, repo) = repo();
-    create(&repo, "feat", &CreateOptions::default()).unwrap();
-    let all = list(&repo).unwrap();
+    repo.add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap();
+    let all = repo.worktrees().unwrap();
 
     assert_eq!(all.len(), 2);
     assert_eq!(all[0].branch.as_deref(), Some("main"));
@@ -249,11 +278,16 @@ fn list_shows_the_main_checkout_and_marks_nits_own() {
 #[test]
 fn remove_takes_the_worktree_and_keeps_the_branch() {
     let (_dir, repo) = repo();
-    let created = create(&repo, "feat/deep/x", &CreateOptions::default()).unwrap();
-    remove(&repo, "feat/deep/x", false).unwrap();
+    let created = repo
+        .add_worktree(&branch("feat/deep/x"), &CreateOptions::default())
+        .unwrap();
+    repo.remove_worktree(&branch("feat/deep/x"), false).unwrap();
 
     assert!(!created.path.exists());
-    assert!(ref_exists(&repo, "refs/heads/feat/deep/x"));
+    assert!(git_ok(
+        repo.root(),
+        &["show-ref", "--verify", "--quiet", "refs/heads/feat/deep/x"]
+    ));
     // The empty `.nit/feat/deep` it left is gone too.
     assert!(!repo.worktrees_dir().join("feat").exists());
 }
@@ -261,15 +295,17 @@ fn remove_takes_the_worktree_and_keeps_the_branch() {
 #[test]
 fn remove_refuses_uncommitted_work_unless_forced() {
     let (_dir, repo) = repo();
-    let created = create(&repo, "feat", &CreateOptions::default()).unwrap();
+    let created = repo
+        .add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap();
     fs::write(created.path.join("wip.txt"), "unsaved").unwrap();
 
     assert!(matches!(
-        remove(&repo, "feat", false),
-        Err(WorktreeError::Git(_))
+        repo.remove_worktree(&branch("feat"), false),
+        Err(CheckoutError::Git(_))
     ));
     assert!(created.path.exists());
-    remove(&repo, "feat", true).unwrap();
+    repo.remove_worktree(&branch("feat"), true).unwrap();
     assert!(!created.path.exists());
 }
 
@@ -277,16 +313,18 @@ fn remove_refuses_uncommitted_work_unless_forced() {
 fn remove_never_takes_a_checkout_nit_did_not_make() {
     let (_dir, repo) = repo();
     assert!(matches!(
-        remove(&repo, "main", true),
-        Err(WorktreeError::NotFound(_))
+        repo.remove_worktree(&branch("main"), true),
+        Err(CheckoutError::NotFound(_))
     ));
 }
 
 #[test]
 fn nit_works_the_same_from_inside_a_worktree() {
     let (_dir, repo) = repo();
-    let created = create(&repo, "feat", &CreateOptions::default()).unwrap();
-    let from_inside = Repo::discover(&created.path).unwrap();
+    let created = repo
+        .add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap();
+    let from_inside = Checkout::discover(&created.path).unwrap();
     assert_eq!(
         from_inside.root().canonicalize().unwrap(),
         repo.root().canonicalize().unwrap()
@@ -297,8 +335,8 @@ fn nit_works_the_same_from_inside_a_worktree() {
 fn outside_a_repository_it_says_so() {
     let dir = TempDir::new().unwrap();
     assert!(matches!(
-        Repo::discover(dir.path()),
-        Err(WorktreeError::NotARepo(_))
+        Checkout::discover(dir.path()),
+        Err(CheckoutError::NotARepo(_))
     ));
 }
 
@@ -315,9 +353,11 @@ fn what_setup_leaves_behind_does_not_block_removal_when_it_is_ignored() {
         &repo,
         "[worktree]\ncopy = [\".env\"]\non_create = \"mkdir node_modules && touch node_modules/x\"\n",
     );
-    let created = create(&repo, "feat", &CreateOptions::default()).unwrap();
+    let created = repo
+        .add_worktree(&branch("feat"), &CreateOptions::default())
+        .unwrap();
     assert!(created.path.join("node_modules/x").exists());
 
-    remove(&repo, "feat", false).unwrap();
+    repo.remove_worktree(&branch("feat"), false).unwrap();
     assert!(!created.path.exists());
 }

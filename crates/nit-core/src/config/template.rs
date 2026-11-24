@@ -1,0 +1,52 @@
+//! What a new `config.toml` starts as.
+
+/// The starting point `nit config edit` opens when there is no file
+/// yet: every setting, commented.
+pub const TEMPLATE: &str = r#"# nit's config for this account: the harnesses and agents on this machine,
+# and which Linear issues each repo picks up by itself.
+#
+# A harness is an agent command line installed here: a provider nit knows,
+# and where its config is. An agent is a harness and a model: what a
+# worker's session runs.
+#
+#   nit spawn <repo> <branch> --agent <name>
+#
+# Without --agent a worker gets the repo's own (nit.toml), else `default`.
+# After adding a harness, `nit config agent setup` puts nit's hooks in its
+# settings.
+
+# These two go here, above the first [section].
+# default = "claude"                # the agent a spawn gets if it names none
+# max_workers = 3                   # the most picked-up workers at once (see below)
+
+[harnesses.claude]
+provider = "claude-code"
+# config_dir = "~/.claude"          # the account's own, if left out
+# bin = "claude"                    # the provider's own, if left out
+
+[agents.claude]
+harness = "claude"
+# model = "opus"                    # the harness's own, if left out
+# args = ["--verbose"]              # added to every start, before the prompt
+# env = { FOO = "bar" }             # set for the session
+
+# Picking issues up. A repo names where its issues are in Linear and
+# lists rules; the first rule that matches an issue gives it to that
+# rule's agent. Only unstarted issues with nothing open blocking them are
+# ever picked up, and at most `max_workers` (set at the top) run at once.
+# `nit issue pickup` shows what the rules would do, without doing it.
+#
+# [repos.app]                       # a repo's name, as in `nit repo ls`
+# linear = "work"                   # a connection, as in `nit config linear ls`
+# team = "ENG"
+# project = "App"
+#
+# [[repos.app.pickup]]
+# agent = "claude"
+# labels = ["bot"]                  # these conditions must all hold
+# not_labels = ["needs-design"]
+# any = [                           # and one of these alternatives
+#   { assignee = "none", max_priority = "low" },
+#   { assignee = "me" },
+# ]
+"#;

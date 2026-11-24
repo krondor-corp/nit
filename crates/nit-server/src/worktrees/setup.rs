@@ -10,10 +10,9 @@ use std::path::{Path, PathBuf};
 use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
-use nit_core::names::AgentName;
-use nit_core::repo::WORKTREES_DIR;
-use nit_core::worktree::{self as checkout, CreateOptions};
-use nit_core::{Agents, Provider, Repo as Checkout, WorktreeError as CheckoutError};
+use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, WORKTREES_DIR};
+use nit_core::config::{Config, Provider};
+use nit_core::names::{AgentName, Branch};
 
 use super::session::SessionFiles;
 use super::worktree::Worktree;
@@ -53,7 +52,7 @@ impl Chosen {
     /// spawn's, the repo's `nit.toml`, then the machine's default. Its
     /// harness is run, to see that it is there and new enough.
     fn choose(config: &Path, repo: &Path, spawn: Option<&AgentName>) -> Result<Self, String> {
-        let agents = Agents::load_from(config).map_err(|e| e.to_string())?;
+        let agents = Config::load_from(config).map_err(|e| e.to_string())?;
         let repo_config = Checkout::discover(repo)
             .and_then(|checkout| checkout.config())
             .map_err(|e| e.to_string())?;
@@ -107,11 +106,11 @@ impl Worktree {
     async fn make(&mut self, state: &AppState) -> Result<bool, sqlx::Error> {
         let db = &state.db;
         let root = self.repo_path().to_path_buf();
-        let branch = self.branch().to_string();
+        let branch = self.branch().clone();
         let base = self.base().map(str::to_string);
         // Claimed before it is made: if the daemon stops mid-setup, the
         // half-made worktree is still nit's to remove.
-        let path = root.join(WORKTREES_DIR).join(&branch);
+        let path = root.join(WORKTREES_DIR).join(branch.as_str());
         self.claim(Some(&path), db).await?;
         let made = spawn_blocking(move || Self::check_out(&root, &branch, base)).await;
         match made {
@@ -137,7 +136,7 @@ impl Worktree {
 
     /// Blocking: git, file copies, and the repo's `on_create`, which can
     /// take minutes.
-    fn check_out(root: &Path, branch: &str, base: Option<String>) -> Result<PathBuf, Unmade> {
+    fn check_out(root: &Path, branch: &Branch, base: Option<String>) -> Result<PathBuf, Unmade> {
         let nothing_made = |e: CheckoutError| Unmade {
             error: e.to_string(),
             kept: false,
@@ -147,7 +146,7 @@ impl Worktree {
             base,
             no_setup: false,
         };
-        match checkout::create(&repo, branch, &options) {
+        match repo.add_worktree(branch, &options) {
             Ok(created) => Ok(created.path),
             // The checkout exists; only its setup failed.
             Err(CheckoutError::OnCreate { status, output, .. }) => Err(Unmade {
@@ -217,10 +216,10 @@ impl Worktree {
         }
         if self.path().is_some() {
             let root = self.repo_path().to_path_buf();
-            let branch = self.branch().to_string();
+            let branch = self.branch().clone();
             let removed = spawn_blocking(move || {
                 let repo = Checkout::discover(&root)?;
-                match checkout::remove(&repo, &branch, force) {
+                match repo.remove_worktree(&branch, force) {
                     // Already removed by hand.
                     Ok(_) | Err(CheckoutError::NotFound(_)) => Ok(()),
                     Err(e) => Err(e),

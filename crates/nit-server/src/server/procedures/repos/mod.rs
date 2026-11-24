@@ -8,8 +8,8 @@ pub mod rm;
 use std::path::PathBuf;
 
 use nit_api::repos::RepoInfo;
+use nit_core::checkout::Checkout;
 use nit_core::names::RepoName;
-use nit_core::Repo as Checkout;
 
 use super::{timestamp, Ctx, ProcedureError};
 use crate::repos::{Repo, RepoError};

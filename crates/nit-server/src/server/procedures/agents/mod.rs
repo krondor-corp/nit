@@ -13,48 +13,46 @@ pub mod ls;
 use std::path::Path;
 
 use nit_api::agents::{AgentInfo, AgentLsOutput, HarnessInfo};
-use nit_core::hooks as settings;
-use nit_core::Agents;
+use nit_core::config::{Config, Hooks};
 
 use super::ProcedureError;
 
 /// Everything `agent_ls` says. Runs each harness for its version.
-fn listing(agents: &Agents) -> Result<AgentLsOutput, ProcedureError> {
+fn listing(config: &Config) -> Result<AgentLsOutput, ProcedureError> {
     let mut harnesses = Vec::new();
-    for (name, harness) in agents.harnesses() {
-        let file = settings::settings_of(harness).map_err(ProcedureError::failed)?;
+    for (name, harness) in config.harnesses() {
+        let hooks = Hooks::load(harness).map_err(ProcedureError::failed)?;
         let (version, problem) = match harness.check() {
             Ok(version) => (Some(version.to_string()), None),
             Err(e) => (None, Some(e.to_string())),
         };
-        let hooks = settings::installed(&settings::read(&file).map_err(ProcedureError::failed)?);
         harnesses.push(HarnessInfo {
             name: name.to_string(),
             provider: harness.provider().name().to_string(),
             bin: harness.bin().to_string(),
             version,
             problem,
-            settings: file.display().to_string(),
-            hooks: hooks.word().to_string(),
+            settings: hooks.path().display().to_string(),
+            hooks: hooks.installed().word().to_string(),
         });
     }
-    let listed = agents
+    let agents = config
         .agents()
         .map(|(name, agent)| AgentInfo {
             name: name.to_string(),
-            default: name == agents.default_name(),
+            default: name == config.default_name(),
             harness: agent.harness().to_string(),
             model: agent.model().map(str::to_string),
-            line: agents.line(agent),
+            line: config.line(agent),
         })
         .collect();
     Ok(AgentLsOutput {
-        path: agents.path().display().to_string(),
+        path: config.path().display().to_string(),
         harnesses,
-        agents: listed,
+        agents,
     })
 }
 
-fn load(path: &Path) -> Result<Agents, ProcedureError> {
-    Agents::load_from(path).map_err(ProcedureError::failed)
+fn load(path: &Path) -> Result<Config, ProcedureError> {
+    Config::load_from(path).map_err(ProcedureError::failed)
 }

@@ -7,8 +7,7 @@
 //! layer ([`server`]) depends on subjects; subjects never import
 //! `server`.
 //!
-//! * [`system_prompt`]: what every worker's agent is told first.
-//! * [`config`]: the environment.
+//! * [`environment`]: what the daemon is started with.
 //! * [`daemon`]: running it.
 //! * [`database`]: the connection, and how a model's fields are typed in it.
 //! * [`linear`]: issues, and the documents they link to.
@@ -18,9 +17,9 @@
 //! * [`state`]: the handle every handler shares.
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
 
-pub mod config;
 pub mod daemon;
 pub mod database;
+pub mod environment;
 pub mod linear;
 pub mod mux;
 pub mod pickup;
@@ -28,5 +27,4 @@ pub mod repos;
 pub mod runtime;
 pub mod server;
 pub mod state;
-pub mod system_prompt;
 pub mod worktrees;

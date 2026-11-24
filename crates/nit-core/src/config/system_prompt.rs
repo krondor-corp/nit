@@ -11,7 +11,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use nit_core::names::{Branch, IssueId, RepoName};
+use crate::names::{Branch, IssueId, RepoName};
 
 pub const PROMPT_FILE: &str = "prompt.md";
 
