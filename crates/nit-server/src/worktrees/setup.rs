@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
@@ -18,9 +19,11 @@ use super::session::SessionFiles;
 use super::worktree::Worktree;
 use crate::mux::Launch;
 use crate::state::AppState;
+use crate::tasks::SetUpWorktree;
 
 /// What a worktree is being set up for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Want {
     /// The worktree, and nothing in it.
     Worktree,
@@ -83,15 +86,11 @@ struct Unmade {
 
 impl Worktree {
     /// Set this worktree up from the phase it is at: make it if that is
-    /// still to do, then start its agent if one is wanted. Runs as a
-    /// task, and never fails as a function: the outcome is the row.
-    pub async fn set_up(mut self, want: Want, state: AppState) {
-        if let Err(e) = self.run_phases(want, &state).await {
-            tracing::error!("could not record the state of {}: {e}", self.label());
-        }
-    }
-
-    async fn run_phases(&mut self, want: Want, state: &AppState) -> Result<(), sqlx::Error> {
+    /// still to do, then start its agent if one is wanted. Run by the
+    /// [`SetUpWorktree`](crate::tasks::SetUpWorktree) job. A failed phase
+    /// is the outcome, recorded on the row; only failing to record it is
+    /// an error.
+    pub async fn set_up(mut self, want: Want, state: &AppState) -> Result<(), sqlx::Error> {
         if self.phase() == Some(Phase::Worktree) && !self.make(state).await? {
             return Ok(());
         }
@@ -101,6 +100,19 @@ impl Worktree {
         }
     }
 
+    /// Hand this worktree's setup to a job. A worktree whose setup could
+    /// not be queued has failed: nothing would ever set it up.
+    pub async fn queue_set_up(&mut self, want: Want, state: &AppState) -> Result<(), sqlx::Error> {
+        let job = SetUpWorktree {
+            worktree: self.id(),
+            want,
+        };
+        if let Err(e) = state.tasks.push(job).await {
+            self.fail(&e.to_string(), &state.db).await?;
+        }
+        Ok(())
+    }
+
     /// The worktree phase. Whether it was made; if not, the failure is
     /// recorded.
     async fn make(&mut self, state: &AppState) -> Result<bool, sqlx::Error> {
@@ -108,11 +120,14 @@ impl Worktree {
         let root = self.repo_path().to_path_buf();
         let branch = self.branch().clone();
         let base = self.base().map(str::to_string);
+        // A worktree already claimed is one a setup cut short was making:
+        // it is finished, not made again.
+        let resuming = self.path().is_some();
         // Claimed before it is made: if the daemon stops mid-setup, the
-        // half-made worktree is still nit's to remove.
+        // half-made worktree is still nit's to remove, and to resume.
         let path = root.join(WORKTREES_DIR).join(branch.as_str());
         self.claim(Some(&path), db).await?;
-        let made = spawn_blocking(move || Self::check_out(&root, &branch, base)).await;
+        let made = spawn_blocking(move || Self::check_out(&root, &branch, base, resuming)).await;
         match made {
             Ok(Ok(path)) => {
                 self.claim(Some(&path), db).await?;
@@ -136,7 +151,12 @@ impl Worktree {
 
     /// Blocking: git, file copies, and the repo's `on_create`, which can
     /// take minutes.
-    fn check_out(root: &Path, branch: &Branch, base: Option<String>) -> Result<PathBuf, Unmade> {
+    fn check_out(
+        root: &Path,
+        branch: &Branch,
+        base: Option<String>,
+        resuming: bool,
+    ) -> Result<PathBuf, Unmade> {
         let nothing_made = |e: CheckoutError| Unmade {
             error: e.to_string(),
             kept: false,
@@ -146,7 +166,12 @@ impl Worktree {
             base,
             no_setup: false,
         };
-        match repo.add_worktree(branch, &options) {
+        let made = if resuming {
+            repo.resume_worktree(branch, &options)
+        } else {
+            repo.add_worktree(branch, &options)
+        };
+        match made {
             Ok(created) => Ok(created.path),
             // The checkout exists; only its setup failed.
             Err(CheckoutError::OnCreate { status, output, .. }) => Err(Unmade {

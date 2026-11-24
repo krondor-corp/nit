@@ -1,7 +1,10 @@
 //! Running the daemon: one process, for the one OS account it runs as.
 //!
 //! It binds the account's socket before anything else, so a second
-//! daemon for the same account finds the first and stops.
+//! daemon for the same account finds the first and stops. Then three
+//! services run until it is told to stop: the socket, the job workers,
+//! and the scheduler that enqueues the periodic jobs. A job still running
+//! when it stops is run again by the next daemon.
 
 use std::sync::Arc;
 
@@ -11,11 +14,11 @@ use nit_core::paths::AppPaths;
 use crate::database::{Database, DatabaseSetupError};
 use crate::environment::Environment;
 use crate::mux::{self, MuxError};
-use crate::pickup::PickupService;
 use crate::runtime::{Service, ShutdownHandle};
+use crate::scheduler::Scheduler;
 use crate::server::{bind_socket, SocketError, SocketServer};
 use crate::state::AppState;
-use crate::worktrees::Worktree;
+use crate::tasks::TaskWorker;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
@@ -23,8 +26,6 @@ pub enum DaemonError {
     Socket(#[from] SocketError),
     #[error(transparent)]
     Database(#[from] DatabaseSetupError),
-    #[error(transparent)]
-    Query(#[from] sqlx::Error),
     #[error(transparent)]
     Mux(#[from] MuxError),
 }
@@ -34,10 +35,6 @@ pub async fn run(paths: AppPaths, environment: Environment) -> Result<(), Daemon
     let listener = bind_socket(paths.socket()).await?;
     let db = Database::open(&paths.database()).await?;
     let mux = mux::from_config(&environment.mux, environment.mux_server.clone())?;
-    let interrupted = Worktree::fail_interrupted(&db).await?;
-    if interrupted > 0 {
-        tracing::warn!("{interrupted} worker(s) were mid-setup when the daemon last stopped");
-    }
     let config_file = paths.config_file();
     // Read again at each spawn; said now so a mistake isn't found then.
     match Config::load_from(&config_file) {
@@ -63,7 +60,8 @@ pub async fn run(paths: AppPaths, environment: Environment) -> Result<(), Daemon
             shutdown_rx.clone(),
         )),
     ));
-    handle.push(PickupService::spawn(state, shutdown_rx));
+    handle.push(TaskWorker::spawn(state.clone(), shutdown_rx.clone()));
+    handle.push(Scheduler::spawn(state, shutdown_rx));
     handle.wait(&stop).await;
     Ok(())
 }

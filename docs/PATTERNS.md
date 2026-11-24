@@ -127,7 +127,7 @@ session is something a worktree may have; one that has is a **worker**.
 - **State is the row.** Nothing is inferred by scanning a repo, and a
   worktree made by hand is not nit's.
 - **Making one returns at once**, `starting`. `Worktree::set_up` runs
-  as a task through its phases: `worktree`, then, if an agent was asked
+  in a job (`SetUpWorktree`) through its phases: `worktree`, then, if an agent was asked
   for, `session`. Without one it ends `ready`.
 - **A spawn uses the worktree that is there** if no agent is running in
   it (`Worktree::want_agent`), without running its setup again.
@@ -183,6 +183,33 @@ Taking issues on without being asked (`pickup.rs`; the rules are
 - **Acting spawns through `worker_spawn`**, marks the worktree picked
   up, then moves the issue to started.
 - **The cap counts only picked-up workers**; order is Linear's board.
+
+## Jobs
+
+What is slow, or can fail and be tried again, is a job (`tasks/`), on
+Apalis over the daemon's own SQLite, as in generic.
+
+- **One file per task type**, `tasks/<subject>/<verb>.rs`: a serde
+  struct, `impl Task` (`WORKER_NAME`, `register`), and
+  `handler(task, Data<AppState>)`. Add a line to `TaskWorker::run`.
+- **Enqueue with `state.tasks.push(…)`.** Storage is always built with
+  `tasks::config::<T>()`, so a job and its worker agree on the queue.
+- **The row is the truth; the job moves it.** A job never decides what
+  a worktree is: it reads the row, does the work, writes the row. One
+  run twice finds the row already moved and does nothing.
+- **Return `Err` only for what trying again could fix** (Linear down, a
+  write that failed). A failure that would repeat is recorded on the row
+  and the job succeeds.
+- **When is the scheduler's** (`scheduler.rs`): one interval per
+  periodic job, which only enqueues.
+- **A job running when the daemon stops is run again** by the next one,
+  once its worker has been silent `ORPHANED_AFTER`. Workers are named per
+  run of the daemon for that reason. So a job's work must be safe to
+  repeat: a worktree's setup is resumed (`Checkout::resume_worktree`),
+  and runs `on_create` again.
+- **The Apalis migrations are copied** into `migrations/`, unchanged,
+  and run by the one migrator. Apalis and its crates are pinned to
+  generic's versions in `Cargo.lock`: see the workspace `Cargo.toml`.
 
 ## Multiplexers
 
@@ -264,8 +291,9 @@ impl Op for Create {
   `a_spawn_uses_the_worktree_nit_already_tracks_for_the_branch`.
 - **Unit tests in the file**; a big suite in a sibling `tests.rs`.
 - **`nit-core`**: real git, in temporary repositories.
-- **`nit-server`**: the real router over an in-memory database
-  (`tests/common`), with real git repos, a stand-in harness, a stand-in
-  Linear and the remembering multiplexer.
+- **`nit-server`**: the real router and job workers over a database in a
+  temporary directory (`tests/common`), with real git repos, a stand-in
+  harness, a stand-in Linear and the remembering multiplexer.
+- **`nit`**: the binary, run against a `Sandbox` of its own.
 - **Nothing a test touches is the account's own**: its daemon, its
   harness settings, its multiplexer.

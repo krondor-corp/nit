@@ -14,10 +14,11 @@ By source file:
 | `crates/nit-server/src/database/`, `migrations/` | PATTERNS.md § The database |
 | `crates/nit-server/src/{repos,worktrees,linear}/` | PATTERNS.md § Models, § Worktrees and workers, § Linear |
 | `crates/nit-api/`, `crates/nit-server/src/server/procedures/` | PATTERNS.md § Procedures |
-| `crates/nit-server/src/{daemon,environment}.rs`, `src/server/mod.rs`, `crates/nit/src/cli/{daemon,ctx,client}.rs` | PATTERNS.md § The daemon and its socket |
+| `crates/nit-server/src/{daemon,environment}.rs`, `src/server/mod.rs`, `crates/nit/src/context/`, `crates/nit-core/src/paths.rs` | PATTERNS.md § The daemon and its socket |
 | `crates/nit-core/src/config/`, `crates/nit/src/cli/commands/config/` | PATTERNS.md § Config |
 | `crates/nit-core/src/checkout/` | PATTERNS.md § Worktrees and workers |
 | `crates/nit-server/src/pickup.rs` | PATTERNS.md § Pickup |
+| `crates/nit-server/src/{tasks/,scheduler.rs}`, Apalis migrations | PATTERNS.md § Jobs |
 | `crates/nit-server/src/mux/` | PATTERNS.md § Multiplexers |
 | `crates/nit/` | PATTERNS.md § The CLI |
 | anything | PATTERNS.md § Operations live on the type, § Errors, § Code conventions |

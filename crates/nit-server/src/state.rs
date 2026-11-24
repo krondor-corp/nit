@@ -5,6 +5,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
+use uuid::Uuid;
 
 use nit_core::config::{Config, ConfigError};
 use nit_core::paths::AppPaths;
@@ -16,6 +17,7 @@ use crate::environment::Environment;
 use crate::mux::Multiplexer;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
+use crate::tasks::TaskProducer;
 
 /// NOTE(canonical): the procedures an agent is offered as MCP tools.
 /// Everything registered is callable over `/rpc`; a tool is only shown
@@ -38,10 +40,14 @@ pub struct AppState {
     /// What the daemon was started with.
     pub environment: Arc<Environment>,
     pub started_at: DateTime<Utc>,
+    /// This run of the daemon: what its job workers are named by.
+    pub run: Uuid,
     /// Where workers' sessions are started.
     pub mux: Arc<dyn Multiplexer>,
     /// Told when the daemon has been asked to stop.
     pub stop: Arc<Notify>,
+    /// Enqueues background jobs.
+    pub tasks: TaskProducer,
     /// Every procedure, served raw over `/rpc`.
     pub procedures: ProcedureRegistry,
     /// The same procedures, the catalogued ones, as MCP tools over `/mcp`.
@@ -58,10 +64,12 @@ impl AppState {
         let procedures = procedures::registry();
         let mcp = McpServer::new(procedures.clone(), MCP_CATALOGUE);
         Self {
+            tasks: TaskProducer::new(db.clone()),
             db,
             paths: Arc::new(paths),
             environment: Arc::new(environment),
             started_at: Utc::now(),
+            run: Uuid::new_v4(),
             mux,
             stop: Arc::new(Notify::new()),
             procedures,

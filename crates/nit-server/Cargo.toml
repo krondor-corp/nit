@@ -20,6 +20,8 @@ serde_json = { workspace = true }
 schemars = { workspace = true }
 
 sqlx = { workspace = true }
+apalis = { workspace = true }
+apalis-sqlite = { workspace = true }
 
 tracing = { workspace = true }
 

@@ -3,7 +3,6 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::str::FromStr;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
@@ -36,16 +35,6 @@ pub(super) async fn open(path: &Path) -> Result<SqlitePool, DatabaseSetupError> 
         .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
         .max_connections(MAX_CONNECTIONS)
-        .connect_with(options)
-        .await?;
-    migrated(pool).await
-}
-
-/// One connection: each connection to `:memory:` is its own database.
-pub(super) async fn in_memory() -> Result<SqlitePool, DatabaseSetupError> {
-    let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
         .connect_with(options)
         .await?;
     migrated(pool).await

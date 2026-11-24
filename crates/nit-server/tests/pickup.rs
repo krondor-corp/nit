@@ -3,7 +3,10 @@
 
 mod common;
 
+use std::time::Duration;
+
 use serde_json::{json, Value};
+use tokio::time::sleep;
 
 use common::{linear, linear_issue, Server, LINEAR_KEY};
 use nit_server::pickup::Survey;
@@ -49,7 +52,20 @@ const TWO_RULES: &str = "\
 [[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
 [[repos.app.pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"needs-design\"]\n";
 
-/// One look for issues to pick up, as the daemon's timer makes it.
+/// The issue once its move to started has landed: that is a job, and
+/// runs after the pickup that queued it.
+async fn started_in_linear(server: &Server, id: &str) -> Value {
+    for _ in 0..200 {
+        let issue = server.ok("issue_get", json!({ "issue": id })).await;
+        if issue["state_type"] == "started" {
+            return issue;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{id} was never moved to started");
+}
+
+/// One look for issues to pick up, as the `PickUp` job makes it.
 async fn pick_up(server: &Server) -> Value {
     let acted = Survey::take(&server.state)
         .await
@@ -62,7 +78,6 @@ async fn pick_up(server: &Server) -> Value {
             "issue": s.issue.to_string(),
             "agent": s.agent.to_string(),
             "branch": s.branch,
-            "not_moved": s.not_moved,
         })).collect::<Vec<_>>(),
         "waiting": ids(&acted.waiting),
         "failed": acted.failed,
@@ -142,7 +157,6 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
         .map(|s| (s["issue"].as_str().unwrap(), s["agent"].as_str().unwrap()))
         .collect();
     assert_eq!(started, [("KRO-2", "opus"), ("KRO-1", "sonnet")]);
-    assert!(ran["started"][0]["not_moved"].is_null(), "{ran}");
 
     let worker = server.settled("app", "feature/kro-2-work").await;
     assert_eq!(worker["state"], "running", "{worker}");
@@ -151,8 +165,9 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
     assert_eq!(worker["picked_up"], true);
     server.settled("app", "feature/kro-1-work").await;
 
-    // Each is now started in Linear, in the team's first such state.
-    let moved = server.ok("issue_get", json!({ "issue": "KRO-2" })).await;
+    // Each is moved to started in Linear, in the team's first such
+    // state, by a job of its own.
+    let moved = started_in_linear(&server, "KRO-2").await;
     assert_eq!(moved["state"], "In Progress");
     let untouched = server.ok("issue_get", json!({ "issue": "KRO-3" })).await;
     assert_eq!(untouched["state_type"], "unstarted");

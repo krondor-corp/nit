@@ -38,9 +38,8 @@ impl Procedure for WorktreeCreate {
             base: self.base.as_deref(),
             issue: None,
         };
-        let worktree = Worktree::create(&new, &ctx.state.db).await?;
-        let made = WorktreeInfo::from(&worktree);
-        tokio::spawn(worktree.set_up(Want::Worktree, ctx.state.clone()));
-        Ok(made)
+        let mut worktree = Worktree::create(&new, &ctx.state.db).await?;
+        worktree.queue_set_up(Want::Worktree, ctx.state).await?;
+        Ok(WorktreeInfo::from(&worktree))
     }
 }

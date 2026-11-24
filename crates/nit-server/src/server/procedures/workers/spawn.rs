@@ -113,9 +113,8 @@ impl Procedure for WorkerSpawn {
         if let Some(issue) = &issue_id {
             worktree.set_issue(issue, db).await?;
         }
-        let spawned = WorktreeInfo::from(&worktree);
-        tokio::spawn(worktree.set_up(Want::Agent, ctx.state.clone()));
-        Ok(spawned)
+        worktree.queue_set_up(Want::Agent, ctx.state).await?;
+        Ok(WorktreeInfo::from(&worktree))
     }
 }
 

@@ -3,17 +3,15 @@
 //! A [`Survey`] looks at each repo that has rules, reads its unstarted
 //! issues from Linear in the order they sit on the board, and decides
 //! what would happen to each. [`Survey::act`] does it: it spawns the
-//! issues a rule takes, up to the cap, and moves each to started in
-//! Linear. [`PickupService`] takes a survey and acts on it, on a timer.
+//! issues a rule takes, up to the cap, and queues moving each to started
+//! in Linear. The [`PickUp`](crate::tasks::PickUp) job takes a survey and
+//! acts on it, and the scheduler enqueues one on a timer.
 //!
 //! What is eligible is fixed: an issue in a state of the `unstarted`
 //! kind, with nothing open blocking it, that nit does not already track
 //! a worktree for. Rules only say which agent gets it
 //! (`nit_core::pickup`).
 
-use std::time::Duration;
-
-use tokio::sync::watch;
 use uuid::Uuid;
 
 use nit_api::workers::WorkerSpawn;
@@ -22,9 +20,9 @@ use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
 use crate::linear::{Connection, Issue, IssueFilter};
 use crate::repos::Repo;
-use crate::runtime::Service;
 use crate::server::procedures::{Ctx, Procedure};
 use crate::state::AppState;
+use crate::tasks::StartIssue;
 use crate::worktrees::Worktree;
 
 /// The kind of state an issue must be in to be picked up.
@@ -124,9 +122,6 @@ pub struct Started {
     pub issue: IssueId,
     pub branch: String,
     pub agent: AgentName,
-    /// What went wrong moving it in Linear, if that did. The worker is
-    /// running either way.
-    pub not_moved: Option<String>,
 }
 
 /// What acting on a survey did.
@@ -206,8 +201,8 @@ impl Survey {
         acted
     }
 
-    /// Start `agent` on `issue` in `repo`, and move the issue to
-    /// started. Moved once a worker is on it, so an issue is never left
+    /// Start `agent` on `issue` in `repo`, and queue moving the issue to
+    /// started. Queued once a worker is on it, so an issue is never left
     /// started with nobody working it.
     async fn start(
         repo: &RepoName,
@@ -234,84 +229,21 @@ impl Survey {
                 Err(e) => tracing::warn!("could not record {} as picked up: {e}", issue.id),
             }
         }
+        let move_it = StartIssue {
+            repo: repo.clone(),
+            issue: issue.id.clone(),
+        };
+        if let Err(e) = state.tasks.push(move_it).await {
+            tracing::warn!(
+                "{}: started, but it will not be moved in Linear: {e}",
+                issue.id
+            );
+        }
         Ok(Started {
             repo: repo.clone(),
             issue: issue.id.clone(),
             branch: spawned.branch,
             agent: agent.clone(),
-            not_moved: Self::move_to_started(repo, issue, state).await.err(),
         })
-    }
-
-    async fn move_to_started(
-        repo: &RepoName,
-        issue: &Issue,
-        state: &AppState,
-    ) -> Result<(), String> {
-        let config = state.config().await.map_err(|e| e.to_string())?;
-        let linear = config
-            .pickup()
-            .repos
-            .get(repo)
-            .and_then(|r| r.linear.clone());
-        Connection::pick(linear.as_ref(), &state.db)
-            .await
-            .map_err(|e| e.to_string())?
-            .open(&state.environment.linear_url)
-            .start(issue)
-            .await
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-}
-
-/// Takes a survey and acts on it, on a timer, for as long as the daemon
-/// runs.
-pub struct PickupService;
-
-impl PickupService {
-    /// One look: nothing is asked of Linear when no repo has rules.
-    async fn tick(state: &AppState) -> Result<(), String> {
-        let config = state.config().await.map_err(|e| e.to_string())?;
-        if !config.pickup().is_on() {
-            return Ok(());
-        }
-        let acted = Survey::take(state).await?.act(state).await;
-        for started in &acted.started {
-            tracing::info!(
-                "pickup: {} -> {} in {} on {}",
-                started.issue,
-                started.agent,
-                started.repo,
-                started.branch
-            );
-            if let Some(why) = &started.not_moved {
-                tracing::warn!("pickup: {} was not moved in Linear: {why}", started.issue);
-            }
-        }
-        for failed in &acted.failed {
-            tracing::warn!("pickup: {failed}");
-        }
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl Service for PickupService {
-    type State = AppState;
-
-    const NAME: &'static str = "pickup";
-
-    async fn run(state: AppState, mut shutdown_rx: watch::Receiver<()>) {
-        let every = Duration::from_secs(state.environment.pickup_interval_secs.max(1));
-        loop {
-            tokio::select! {
-                _ = shutdown_rx.changed() => return,
-                _ = tokio::time::sleep(every) => {}
-            }
-            if let Err(e) = Self::tick(&state).await {
-                tracing::warn!("pickup: {e}");
-            }
-        }
     }
 }

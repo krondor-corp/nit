@@ -136,7 +136,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_checkout_is_registered_once_under_one_name() {
-        let db = Database::in_memory().await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("nit.db")).await.unwrap();
         let zim = Repo::create(&name("zim"), Path::new("/code/zim"), &db)
             .await
             .unwrap();

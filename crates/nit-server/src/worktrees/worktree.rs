@@ -316,22 +316,6 @@ impl Worktree {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
-    /// Worktrees still `starting` belong to a daemon that stopped
-    /// mid-setup: nothing is setting them up any more. Run once, as the
-    /// daemon starts. How many there were.
-    pub async fn fail_interrupted(db: &Database) -> Result<u64, sqlx::Error> {
-        let done = sqlx::query(
-            "UPDATE worktrees SET state = ?, error = ?, updated_at = ? WHERE state = ?",
-        )
-        .bind(WorktreeState::Failed.as_str())
-        .bind("the daemon stopped while this was being set up")
-        .bind(Utc::now())
-        .bind(WorktreeState::Starting.as_str())
-        .execute(&**db)
-        .await?;
-        Ok(done.rows_affected())
-    }
-
     async fn reload(&mut self, db: &Database) -> Result<(), sqlx::Error> {
         *self = Self::by_id(self.id, db).await?;
         Ok(())
@@ -394,15 +378,29 @@ impl Worktree {
         from: Phase,
         db: &Database,
     ) -> Result<(), WorktreeError> {
-        let asked = sqlx::query(
-            r#"
-            UPDATE worktrees
-            SET parent_id = ?, prompt = ?, agent = ?, state = ?, phase = ?, activity = NULL,
-                error = NULL, session = NULL, picked_up = 0, updated_at = ?
-            WHERE id = ?
-              AND (state IN (?, ?) OR (state = ? AND phase = ?) OR (state = ? AND phase = ?))
-            "#,
-        )
+        // Who may take it depends on who is asking. The spawn that just
+        // made it takes it as it is; any other takes one with no agent
+        // running in it, and never one still being made for someone else.
+        let free = match from {
+            Phase::Worktree => format!(
+                "state = '{}' AND phase = '{}'",
+                WorktreeState::Starting.as_str(),
+                Phase::Worktree.as_str()
+            ),
+            Phase::Session => format!(
+                "state IN ('{}', '{}') OR (state = '{}' AND phase = '{}')",
+                WorktreeState::Ready.as_str(),
+                WorktreeState::Exited.as_str(),
+                WorktreeState::Failed.as_str(),
+                Phase::Session.as_str()
+            ),
+        };
+        let asked = sqlx::query(&format!(
+            "UPDATE worktrees \
+             SET parent_id = ?, prompt = ?, agent = ?, state = ?, phase = ?, activity = NULL, \
+                 error = NULL, session = NULL, picked_up = 0, updated_at = ? \
+             WHERE id = ? AND ({free})"
+        ))
         .bind(agent.parent.map(|parent| parent.id))
         .bind(agent.prompt)
         .bind(agent.agent.map(AgentName::as_str))
@@ -410,14 +408,6 @@ impl Worktree {
         .bind(from.as_str())
         .bind(Utc::now())
         .bind(self.id)
-        .bind(WorktreeState::Ready.as_str())
-        .bind(WorktreeState::Exited.as_str())
-        // One that was just made for this, and nothing else has touched.
-        .bind(WorktreeState::Starting.as_str())
-        .bind(Phase::Worktree.as_str())
-        // One whose worktree is fine and whose agent never started.
-        .bind(WorktreeState::Failed.as_str())
-        .bind(Phase::Session.as_str())
         .execute(&**db)
         .await?;
         if asked.rows_affected() == 0 {

@@ -7,15 +7,15 @@
 //! repo's root.
 //!
 //! NOTE(canonical): this is the one place worktrees are made and set up.
-//! Setup (copying files, `on_create`) happens only in
-//! [`Checkout::add_worktree`].
+//! Setup (copying files, `on_create`) is [`Checkout::add_worktree`]'s,
+//! and [`Checkout::resume_worktree`]'s for one whose setup was cut short.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Checkout, WORKTREES_DIR};
+use super::{Checkout, CheckoutConfig, WORKTREES_DIR};
 use crate::git::{git_ok, GitError};
 use crate::names::Branch;
 
@@ -175,10 +175,7 @@ impl Checkout {
         };
 
         if !options.no_setup {
-            self.copy_files(&path, &config.worktree.copy)?;
-            if let Some(command) = &config.worktree.on_create {
-                Self::on_create(&path, command)?;
-            }
+            self.set_up(&path, &config)?;
         }
 
         Ok(Created {
@@ -186,6 +183,42 @@ impl Checkout {
             branch: branch.to_string(),
             source,
         })
+    }
+
+    /// Finish the worktree for `branch` that a setup cut short left: the
+    /// checkout is there, and its setup is run again from the start (it
+    /// is not known how far it got), so `on_create` should be safe to
+    /// repeat. With no worktree there yet, this is [`Self::add_worktree`].
+    ///
+    /// Only for a worktree the caller knows it was making: one made by
+    /// hand under `.nit/` would be taken over.
+    pub fn resume_worktree(
+        &self,
+        branch: &Branch,
+        options: &CreateOptions,
+    ) -> Result<Created, CheckoutError> {
+        let existing = match self.find_worktree(branch.as_str()) {
+            Ok(existing) => existing,
+            Err(CheckoutError::NotFound(_)) => return self.add_worktree(branch, options),
+            Err(e) => return Err(e),
+        };
+        if !options.no_setup {
+            self.set_up(&existing.path, &self.config()?)?;
+        }
+        Ok(Created {
+            path: existing.path,
+            branch: branch.to_string(),
+            source: Source::Local,
+        })
+    }
+
+    /// The setup a new worktree gets: files copied in, then `on_create`.
+    fn set_up(&self, worktree: &Path, config: &CheckoutConfig) -> Result<(), CheckoutError> {
+        self.copy_files(worktree, &config.worktree.copy)?;
+        if let Some(command) = &config.worktree.on_create {
+            Self::on_create(worktree, command)?;
+        }
+        Ok(())
     }
 
     /// Every checkout of the repository, the main one first.

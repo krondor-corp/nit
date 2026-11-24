@@ -32,11 +32,6 @@ impl Database {
     pub async fn open(path: &Path) -> Result<Self, DatabaseSetupError> {
         Ok(Self(sqlite::open(path).await?))
     }
-
-    /// A private in-memory database, for tests.
-    pub async fn in_memory() -> Result<Self, DatabaseSetupError> {
-        Ok(Self(sqlite::in_memory().await?))
-    }
 }
 
 impl Deref for Database {

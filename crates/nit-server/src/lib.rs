@@ -14,6 +14,7 @@
 //! * [`pickup`]: taking issues on without being asked.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
 //! * [`runtime`]: long-running services and graceful shutdown.
+//! * [`tasks`]: background jobs; [`scheduler`]: when the periodic ones run.
 //! * [`state`]: the handle every handler shares.
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
 
@@ -25,6 +26,8 @@ pub mod mux;
 pub mod pickup;
 pub mod repos;
 pub mod runtime;
+pub mod scheduler;
 pub mod server;
 pub mod state;
+pub mod tasks;
 pub mod worktrees;

@@ -73,20 +73,28 @@ Linear, in part (2026-11-24): named connections, reading issues and
 their linked documents, and `nit spawn --issue`.
 
 Pickup (2026-11-24): rules in the one config (`nit config edit`),
-`nit issue pickup`, a timer in the daemon, the cap, and moving a
+`nit issue pickup`, a look on a schedule, the cap, and moving a
 picked-up issue to started.
 
 The system prompt (2026-11-24): what every worker's agent is told
-first is a template the account can read, edit and reset (`nit config system prompt`),
+first is a template the account can read, edit and reset (`nit config prompt`),
 added to the agent's system prompt.
 
 The code was reorganised to the conventions in `docs/PATTERNS.md`
 (2026-11-24): names as types, a database foundation, operations on the
-type, one file per command, a `config` module.
+type, one file per command, a `config` module, and jig's command
+context for the CLI.
 
-Not built yet: background jobs (Apalis, as in generic), so setup and
-pickup are plain tasks that a daemon restart does not resume; the
-service install; moving an issue past started;
+Background jobs (2026-11-24), on Apalis as in generic: a worktree's
+setup, moving an issue to started, a look for issues to pick up, and
+pruning the queue are jobs in the daemon's own SQLite. A setup
+interrupted by the daemon stopping is finished by the next one (about
+20s after it starts); moving an issue is retried when Linear fails. A
+scheduler enqueues the periodic ones. Plain jobs, not step-based
+execution (as Inngest does): that is for later, if a job grows steps
+worth resuming one by one.
+
+Not built yet: the service install; moving an issue past started;
 nit's MCP server installed by `nit config agent setup`; the GitHub loop.
 
 ## Next: Linear, then the GitHub loop
@@ -400,7 +408,7 @@ built; see "Built" above. Left:
 - GitHub by API, not by shelling out to `gh`: PRs, checks, reviews.
 - The PR loop: CI failures, conflicts and review comments reach the
   worker.
-- Background jobs for the polling (Apalis, as in generic and pack).
+- The polling as jobs on the scheduler (`tasks/`, `scheduler.rs`).
 - **Don't hard-code the flat case** (for Phase 5): a PR's base may be
   another PR's branch.
 

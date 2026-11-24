@@ -36,6 +36,14 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Database
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "macros", "migrate", "uuid", "chrono"] }
 
+# Background jobs. Pinned: 1.0.0 stable changed the builder and storage
+# API, so an upgrade touches every task's `register` and `push` at once.
+# Their own requirements let a newer, incompatible apalis-core, -sql and
+# -codec in, so Cargo.lock holds those at the versions generic uses
+# (1.0.0-rc.7, 1.0.0-rc.7, 0.1.0-rc.7): a plain `cargo update` breaks it.
+apalis = "=1.0.0-rc.7"
+apalis-sqlite = "=1.0.0-rc.6"
+
 # HTTP client
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 

@@ -18,6 +18,7 @@ use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use tokio::sync::watch;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
@@ -25,8 +26,10 @@ use nit_core::paths::AppPaths;
 use nit_server::database::Database;
 use nit_server::environment::Environment;
 use nit_server::mux::{Memory, Multiplexer};
+use nit_server::runtime::Service;
 use nit_server::server::http;
 use nit_server::state::AppState;
+use nit_server::tasks::TaskWorker;
 
 /// Where nothing is listening: a test that reaches Linear by mistake
 /// fails at once.
@@ -40,6 +43,8 @@ pub struct Server {
     /// The server's data directory, and room for a test's repos.
     pub dir: TempDir,
     router: Router,
+    /// Dropped with the server, which stops its job workers.
+    stop: watch::Sender<()>,
 }
 
 /// What came back: the status, the headers that matter, the body.
@@ -63,24 +68,43 @@ impl Server {
         Self::with_linear(NO_LINEAR).await
     }
 
+    /// A server whose job workers have not started: what is queued
+    /// waits, as it would for a daemon that is not running.
+    pub async fn without_tasks() -> Self {
+        let mux = Arc::new(Memory::default());
+        Self::build(mux.clone(), mux, NO_LINEAR).await
+    }
+
+    /// Start the job workers, as the daemon does. The scheduler is not
+    /// started: pickup happens when a test asks for it.
+    pub fn start_tasks(&self) {
+        tokio::spawn(TaskWorker::run(self.state.clone(), self.stop.subscribe()));
+    }
+
     /// A server that takes `url` for Linear's API.
     pub async fn with_linear(url: &str) -> Self {
         let mux = Arc::new(Memory::default());
-        Self::build(mux.clone(), mux, url).await
+        let server = Self::build(mux.clone(), mux, url).await;
+        server.start_tasks();
+        server
     }
 
     /// A server whose sessions go to a real multiplexer.
     pub async fn on(mux: Arc<dyn Multiplexer>) -> Self {
-        Self::build(mux, Arc::new(Memory::default()), NO_LINEAR).await
+        let server = Self::build(mux, Arc::new(Memory::default()), NO_LINEAR).await;
+        server.start_tasks();
+        server
     }
 
     async fn build(mux: Arc<dyn Multiplexer>, memory: Arc<Memory>, linear_url: &str) -> Self {
-        let db = Database::in_memory().await.unwrap();
         let dir = TempDir::new().unwrap();
         // The real path: macOS's temporary directory is behind a link.
         let root = dir.path().canonicalize().unwrap();
         let paths = AppPaths::under(&root.join("config"), &root.join("data"));
         paths.ensure().unwrap();
+        // A file, as the daemon's is: the job workers and the procedures
+        // each hold connections to it.
+        let db = Database::open(&paths.database()).await.unwrap();
         let environment = Environment {
             mux: "memory".to_string(),
             mux_server: None,
@@ -88,11 +112,13 @@ impl Server {
             pickup_interval_secs: 3600,
         };
         let state = AppState::new(db, paths, environment, mux);
+        let (stop, _) = watch::channel(());
         let server = Self {
             router: http::router(state.clone()),
             state,
             mux: memory,
             dir,
+            stop,
         };
         // One harness, `agent`, and so one agent of that name. Its
         // settings are the test's own: never the account's.

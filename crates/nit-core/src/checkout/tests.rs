@@ -236,6 +236,33 @@ fn no_setup_skips_the_copy_and_the_hook() {
 }
 
 #[test]
+fn a_setup_cut_short_is_finished_and_with_nothing_made_it_is_made() {
+    let (_dir, repo) = repo();
+    configure(&repo, "[worktree]\non_create = \"echo once >> ran\"\n");
+
+    // The checkout was made and the daemon stopped before its setup.
+    let skipped = CreateOptions {
+        no_setup: true,
+        ..CreateOptions::default()
+    };
+    let made = repo.add_worktree(&branch("a"), &skipped).unwrap();
+    assert!(!made.path.join("ran").exists());
+
+    let resumed = repo
+        .resume_worktree(&branch("a"), &CreateOptions::default())
+        .unwrap();
+    assert_eq!(resumed.path, made.path);
+    assert_eq!(fs::read_to_string(made.path.join("ran")).unwrap(), "once\n");
+
+    // Nothing there yet: it is made, as for a first setup.
+    let fresh = repo
+        .resume_worktree(&branch("b"), &CreateOptions::default())
+        .unwrap();
+    assert_eq!(branch_of(&fresh.path), "b");
+    assert!(fresh.path.join("ran").exists());
+}
+
+#[test]
 fn a_failing_on_create_keeps_the_worktree_and_shows_its_output() {
     let (_dir, repo) = repo();
     configure(&repo, "[worktree]\non_create = \"echo boom; exit 3\"\n");

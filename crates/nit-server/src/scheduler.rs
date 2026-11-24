@@ -1,0 +1,58 @@
+//! [`Scheduler`] — enqueues the periodic jobs: a look for issues to pick
+//! up every `NIT_PICKUP_INTERVAL` seconds, and a prune of the job queue
+//! every hour.
+//!
+//! A `Service` with one interval per job. Keeping "when" here and "what"
+//! in the tasks means either job can also be enqueued by hand without
+//! duplicating it. Add a job: add a ticker and a `select!` arm.
+
+use std::time::Duration;
+
+use tokio::sync::watch;
+use tokio::time::{interval, interval_at, Instant, MissedTickBehavior};
+
+use crate::runtime::Service;
+use crate::state::AppState;
+use crate::tasks::{PickUp, PruneJobs};
+
+/// How often the job queue is pruned.
+const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
+
+pub struct Scheduler;
+
+#[async_trait::async_trait]
+impl Service for Scheduler {
+    type State = AppState;
+
+    const NAME: &'static str = "scheduler";
+
+    async fn run(state: AppState, mut shutdown_rx: watch::Receiver<()>) {
+        let every = Duration::from_secs(state.environment.pickup_interval_secs.max(1));
+        // The first look is one interval in: a daemon starting is not a
+        // reason to take work on.
+        let mut pickup = interval_at(Instant::now() + every, every);
+        pickup.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut prune = interval(PRUNE_EVERY);
+        prune.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        tracing::info!(pickup = ?every, prune = ?PRUNE_EVERY, "scheduler started");
+
+        loop {
+            tokio::select! {
+                _ = pickup.tick() => {
+                    if let Err(e) = state.tasks.push(PickUp {}).await {
+                        tracing::error!("{e}");
+                    }
+                }
+                _ = prune.tick() => {
+                    if let Err(e) = state.tasks.push(PruneJobs {}).await {
+                        tracing::error!("{e}");
+                    }
+                }
+                _ = shutdown_rx.changed() => {
+                    tracing::info!("shutting down the scheduler");
+                    return;
+                }
+            }
+        }
+    }
+}
