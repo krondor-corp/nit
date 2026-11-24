@@ -18,7 +18,9 @@ build:
 # nit into ~/.cargo/bin. A daemon that is running is the old binary until
 # it is restarted, so restart it if there is one.
 install:
-	cargo install --path crates/nit
+	# --locked: Cargo.lock holds Apalis's crates at versions that work
+	# together (see Cargo.toml); without it they are resolved afresh.
+	cargo install --locked --path crates/nit
 	@if nit daemon status 2>/dev/null | grep -q '^running'; then nit daemon restart; fi
 
 # The dev loop: the daemon in the foreground, restarted when its source
