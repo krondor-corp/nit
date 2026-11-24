@@ -16,13 +16,16 @@ cargo run -p nit -- <args>
 
 ## Where things are
 
-- `crates/nit` — the binary. One struct per command, implementing `Op`.
-- `crates/nit-core` — worktrees, harnesses and agents, paths.
-  Synchronous; no network.
+- `crates/nit` — the binary. One file per command, at
+  `cli/commands/<noun>/<verb>.rs`.
+- `crates/nit-core` — what needs no daemon: `names/` (every name is a
+  type), `checkout/` (a repo and its worktrees), `config/` (everything
+  the account sets). Synchronous.
 - `crates/nit-api` — the wire contract: one file per procedure.
-- `crates/nit-server` — the daemon, as a library. Subject modules
-  (`auth`, `repos`, `worktrees`) own models and queries; `server/`
-  delivers them over HTTP and never the other way round.
+- `crates/nit-server` — the daemon, as a library. `database/` is the
+  foundation; a subject (`repos`, `worktrees`, `linear`) owns its model,
+  queries and side effects; `server/` delivers them and never the other
+  way round.
 
 ## Rules
 
@@ -39,6 +42,12 @@ matter most:
   tokens. The socket is the only way in, and every call is the
   account's.
 - **Everything the account sets is under `nit config`.**
+- **A name is a type** (`nit-core/src/names/`), parsed once at the
+  boundary. No strings standing in for one.
+- **Operations live on the type**: `Worktree::ls`, not `ls_worktrees()`.
+  Queries take `db` last.
+- **Delete what the design no longer needs.** No dead code, nothing
+  kept in case.
 - **`nit-core` stays synchronous.**
 - **Imports go at the top of the file.** No fully-qualified paths inline.
 - **Tests read as behaviour**: named for what a person or program

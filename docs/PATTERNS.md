@@ -1,21 +1,52 @@
 # Patterns
 
-How nit's code is put together, and why. The reference projects are
-[zim](https://github.com/krondor-corp/zim) (structure, auth),
-pack (procedures, MCP) and generic (the server runtime).
+How nit's code is put together, and why. It follows
+[zim](https://github.com/krondor-corp/zim) and generic: where this file
+is silent, do what they do.
 
 ## Crates
 
-| Crate | Depends on | Async? |
+| Crate | What | Depends on |
 |---|---|---|
-| `nit-api` | nothing of ours | no — data shapes only |
-| `nit-core` | nothing of ours | no |
-| `nit-server` | `nit-api`, `nit-core` | yes (tokio) |
-| `nit` (the binary) | all three | no, except `nit serve` |
+| `nit-api` | The wire: one typed contract per procedure | nothing of ours |
+| `nit-core` | What needs no daemon: names, a checkout, the config | nothing of ours |
+| `nit-server` | The daemon, as a library | `nit-api`, `nit-core` |
+| `nit` | The binary: the commands, and `nit serve` | all three |
 
-The async runtime stays in the daemon. Commands and `nit-core` are plain
-synchronous Rust; the daemon calls `nit-core` inside `spawn_blocking`,
-and `nit serve` is the one command that starts a runtime.
+`nit-core` is synchronous. The daemon calls it inside `spawn_blocking`,
+and `nit serve` is the one command that starts an async runtime.
+
+## Names
+
+A name is a type, not a string (`nit-core/src/names/`): `RepoName`,
+`Branch`, `AgentName`, `HarnessName`, `ConnectionName`, `TeamKey`,
+`IssueId`.
+
+- **One file per type.** A tuple struct with a private field, `parse`,
+  `FromStr`, `Display`, and its own error whose message says what is
+  allowed.
+- **Checked once, where it comes in.** The wire stays strings; a
+  procedure parses each into its type first thing, and a name that
+  doesn't parse is the caller's mistake (`InvalidParams`).
+- **Everything past that boundary takes the type.** A function that
+  wants a branch takes `&Branch`, so a repo's name cannot be passed in
+  its place and nothing downstream re-validates.
+- **A new kind of name is a new file there**, not a `String` with a
+  comment.
+
+## Operations live on the type
+
+`Worktree::create`, `Worktree::ls`, `Worktree::ls_by_repo`,
+`Checkout::add_worktree`, `SystemPrompt::load`, `Hooks::install`,
+`Survey::take`. Not `create_worktree()` and not loose functions in a
+module.
+
+- **A struct is for holding state, or for naming a group of
+  operations.** `Hooks` holds a settings file it read; `Draft` holds
+  text being edited; `Revision` names what a text is.
+- **Free functions are for the two or three leaf helpers** a module
+  keeps to itself (`git::git`, `sh::quote`).
+- **Getters are bare nouns** (`name()`, `branch()`), never `get_`.
 
 ## The daemon and its socket
 
@@ -23,22 +54,48 @@ One nit serves one OS account. The daemon is `nit serve`, the same
 binary as the commands, and it is always what does the work.
 
 - **Every command is a call to the daemon.** A command never opens the
-  database or reads nit's files itself. That is what lets the same
-  command work against this account's daemon or one at an address, and
-  what keeps "which machine am I on" out of every command.
+  database or reads nit's files itself.
 - **The daemon is reached over a unix socket and nothing else**
   (`server::bind_socket`, mode 0600). Reaching it is being the account,
-  so every call is the account's. There is no port, no key and no
-  notion of a caller in the code: a worker's session calls the same
-  way.
+  so every call is the account's: there is no port, key, token or
+  notion of a caller.
 - **A command starts the daemon when nothing answers**
-  (`cli/daemon.rs`), in the background, in its own process group, with
-  its output in the data directory. `nit hook` never does: with no
-  daemon there is nobody to tell.
-- **One daemon per account**: it binds the socket before anything else,
-  and a second one finds the first answering and stops.
-- **Paths come from one place**, `nit_core::paths`, so the daemon and
-  the commands agree on where the socket and the data are.
+  (`cli/daemon.rs`). `nit hook` never does.
+- **One daemon per account**: it binds the socket before anything else.
+- **Paths come from one place**, `nit_core::paths`.
+- **What the daemon is started with is `Environment`**
+  (`environment.rs`); what the account sets is `nit_core::config`.
+
+## The database
+
+`nit-server/src/database/` is the foundation every model stands on.
+
+- **`Database`** is the pool (`Database(SqlitePool)`, with `Deref`). A
+  query runs on `&**db`.
+- **`database/types/`** is how a field is stored, one file per type:
+  `DbUuid` for ids, `DbText<T>` for anything with a text form. A model's
+  field is `DbText<RepoName>`, not `String`, so what is read back is the
+  checked type and a row that doesn't parse fails where it is read.
+- **Migrations** are `YYYYMMDDHHMMSS_<verb>_<table>.up.sql`, one per
+  table, each opening with a comment on why. Ids are UUIDs as TEXT,
+  timestamps RFC 3339 TEXT. The schema may always start fresh.
+
+## Models
+
+A subject owns its model, its queries and its side effects (`repos/`,
+`worktrees/`, `linear/`). They do not live under `database/`.
+
+- **Private fields, getters that hand out the domain type.**
+- **Queries are associated functions with `db: &Database` last**:
+  `create`, `find_by_*` (an `Option`), `ls`, `ls_by_*`, `delete`. One
+  that must find something says so in its name (`Repo::named`,
+  `Worktree::tracked`) and returns the subject's error.
+- **Raw SQL** through `sqlx::query_as`, no compile-time macros.
+- **A change of state is a method** on the model (`enter`, `fail`,
+  `ready`, `started`, `report`), and each writes then reloads.
+- **One file per type**: `repos/repo.rs`, `worktrees/worktree.rs`,
+  `linear/{connection,issue,document,workspace}.rs`. `mod.rs` holds the
+  `//!` and a flat `pub use`.
 
 ## Procedures
 
@@ -46,252 +103,137 @@ Every operation a command or an agent can ask the daemon for is a
 **procedure**: typed input, typed output, one `run`.
 
 1. **The contract**, in `nit-api`: an input struct implementing `Method`
-   (`const NAME`, `type Output`), in its own file. The input struct *is*
-   the method.
+   (`const NAME`, `type Output`), in its own file.
 2. **The execution**, in `nit-server/src/server/procedures/`, mirroring
-   that path: `impl Procedure for <Input>` — a description written for an
-   agent choosing a tool, an input schema, and `run(self, ctx)`.
+   that path: `impl Procedure for <Input>`.
 3. **Registration**, once, in `procedures::registry()`.
 4. **For agents**, add its name to `MCP_CATALOGUE` in `state.rs`.
 
-Two transports serve the one registry:
-
-- `POST /rpc` — JSON-RPC 2.0; `method` is the procedure name, `result` is
-  its output. What the CLI calls.
-- `POST /mcp` — the catalogued procedures as MCP tools, with the
-  `content` / `structuredContent` / `isError` envelope.
-
-An input struct derives `JsonSchema`, and its schema is the procedure's
-`inputSchema` (`input_schema_of::<Self>()`): the struct's doc comments are
-the parameter descriptions an agent reads, so write them for that reader.
-
-A procedure's error is one of three: `InvalidParams` (the caller's
-mistake), `Failed` (a domain failure — over MCP this is an `isError`
-result the agent can read, not a protocol error), `Internal`.
-
-A procedure gets a `Ctx`: the app state. It never sees HTTP.
-
-Don't add a bespoke endpoint for something a procedure can do. The
-only endpoint that isn't one is health.
-
-## Subjects and delivery
-
-`nit-server` is organized by **subject** — `auth`, `repos`, `worktrees` —
-each owning its models and queries. `server/` is the delivery layer:
-HTTP handlers and procedures. Delivery depends on subjects; a subject
-never imports from `server/`.
-
-Models have private fields and public getters. Queries are methods on the
-model (`Repo::find`), taking `&Database`.
-
-There are no workspaces and no users: what is in the database belongs to
-the account the daemon runs as.
+- **`POST /rpc`** is JSON-RPC over the registry; **`POST /mcp`** is the
+  catalogued procedures as MCP tools.
+- **A procedure parses, calls the model, converts.** Wire types are
+  built with `From<&Model>` beside the procedures that return them.
+- **Three errors**: `InvalidParams` (the caller's mistake), `Failed` (a
+  domain failure, which an agent reads as a result), `Internal`.
+- **A read then a write carries a `Revision`**, so a change made in
+  between is refused.
 
 ## Worktrees and workers
 
-What nit tracks is a worktree it made, in a registered repo
-(`src/worktrees/`). It is named by its repo and branch, and a branch has
-one. An agent's session is something a worktree may have; one that has
-is a **worker**.
+What nit tracks is a worktree it made, in a registered repo. An agent's
+session is something a worktree may have; one that has is a **worker**.
 
-- **State is the row.** `worktrees` is updated as things happen
-  (`enter`, `fail`, `ready`, `started`, `report`); there is no event
-  log, and nothing is inferred by scanning a repo. A worktree made by
-  hand is not nit's.
-- **Making one returns at once**, `starting`. Setup runs in a task
-  (`worktrees::spawn::run`) through its phases: `worktree`, then, if an
-  agent was asked for, `session`. Without one it ends `ready`. A failure
-  is recorded with the phase and what was said, and what was made is
-  kept.
-- **A spawn uses the worktree that is there.** `worker_spawn` on a
-  branch nit already tracks starts the agent in that worktree without
-  running its setup again, as long as no agent is running in it
-  (`Worktree::want_agent`: `ready`, `exited`, or failed at the
-  session). Otherwise it makes one first.
-- **Only one request for a branch wins**: the table's unique constraint
-  decides, not a check before the insert.
-- **The worktree is made by `nit-core`** (`worktree::create`). The
-  daemon does not have its own.
-- **nit only removes a worktree it made.** One that was already there
-  fails the setup and is left alone.
-- **Liveness is asked when a worktree is read** (`Worktree::observe`),
-  not kept by a timer: a session that ended is seen as `exited` on the
-  next `worktree_ls`.
-- **A session is told where to report and which worker it is**:
-  `NIT_SOCKET` and `NIT_WORKER`, in a file under the data directory
-  that the session sources.
-- **Nothing is flat**: a worktree's base is any ref, and a worker can
-  report to another.
-- **A repo can be named or found**: procedures take `repo`, or a `path`
-  inside one on the daemon's machine (`procedures::repos::resolve`).
-  Making a worktree by path registers a repo that isn't yet.
+- **State is the row.** Nothing is inferred by scanning a repo, and a
+  worktree made by hand is not nit's.
+- **Making one returns at once**, `starting`. `Worktree::set_up` runs
+  as a task through its phases: `worktree`, then, if an agent was asked
+  for, `session`. Without one it ends `ready`.
+- **A spawn uses the worktree that is there** if no agent is running in
+  it (`Worktree::want_agent`), without running its setup again.
+- **Only one request for a branch wins**: the unique constraint decides.
+- **The checkout is made by `nit-core`** (`Checkout::add_worktree`).
+- **Liveness is asked when a worktree is read** (`Worktree::observe`).
+- **A session is told where to report and which worker it is**
+  (`SessionFiles`): the socket, its id, and its system prompt, in files
+  it reads as it starts.
 
-## The system prompt
+## Config
 
-What nit tells every worker's agent before its task (`src/system prompt.rs`).
+Everything the account sets is `nit-core/src/config/`, and everything
+that sets it is under `nit config`.
 
-- **It is a template the account owns**, a file beside `config.toml`;
-  with none, the shipped `DEFAULT` is used. `prompt_get`,
-  `prompt_set` and `prompt_reset` are how it is read and changed.
-- **It names only what nit can fill in** (`PLACEHOLDERS`). A template
-  with any other `{word}` is refused when it is saved, not when a
-  worker starts.
-- **It is rendered per worker into a file** under the data directory
-  and handed to the harness as an addition to its system prompt
-  (`Provider::system_prompt_words`), so it holds for the whole session. How
-  that is said is the provider's business.
-- **It is not the task.** The prompt (a spawn's own, or an issue and
-  its documents) is still the agent's first message.
+- **`Config`** is `config.toml`: harnesses, agents, and each repo's
+  pickup rules. It is checked whole when read, so a mistake is refused
+  there, not found at a spawn.
+- **A provider is code, a harness is an install, an agent is a harness
+  and a model.** `Provider` is the one place a harness's command line
+  is known; `Config::line` is the one place an agent becomes one.
+- **`SystemPrompt`** is what every worker's agent is told first: a
+  template that names only what nit can fill in.
+- **`Hooks`** are nit's hooks in a harness's own settings: loaded,
+  installed or removed, saved. What a hook does lives in the binary
+  (`nit hook`), so upgrading nit upgrades the hooks.
+- **The files are the daemon's.** `config_get`/`config_set`,
+  `prompt_*` and `agent_hooks` read and write them; a command asks.
 
 ## Linear
 
-Linear specifically (`src/linear/`): there is no provider layer between
-nit and its API.
+Linear specifically (`linear/`): no provider layer.
 
 - **The client is jig's, ported** (`linear/client/`): one file per
-  operation, each a `LinearRequest` (query text, variables, the answer's
-  shape, what is taken from it), run by `Client::execute`. Add an
-  operation by adding a file.
-- **One query reads issues** (`ListIssues`, marked canonical). Getting
-  one issue is that query with a filter and `first: 1`, so the fields an
-  issue has are chosen in one place.
-- **A connection is a key by name** (`linear_connections`). A key
-  reaches one Linear workspace, so an account can have several. A key
-  is kept only after Linear has accepted it, and never sent back.
-- **Rules go by a state's kind, not its name**: `state_type` is Linear's
-  own (`unstarted`, `started`, …); a team can call its states anything.
-- **An issue can be found from where a command is run**: `issue_get`
-  with a `path` and no id takes the issue nit recorded for the worktree
-  there, else the one the branch's name contains.
+  operation, each a `LinearRequest`.
+- **One query reads issues** (`ListIssues`, marked canonical).
+- **A `Connection` is a key by name**, and opens a `Linear`.
+- **Rules go by a state's kind** (`unstarted`, `started`), not its name.
 - **An issue's documents** are the ones attached to it and the ones its
-  description links to (`linked_documents`), fetched with their text.
-- **Tests use a stand-in Linear** (`tests/common::linear`), reached
-  through `NIT_LINEAR_URL` / `Place::linear_url`. A server made without
-  one points at a port nothing listens on.
+  description links to (`DocumentSlug::linked_in`).
 
 ## Pickup
 
-Taking issues on without being asked (`nit-server/src/pickup.rs`; the
-rules are `nit-core/src/pickup.rs`, part of the machine's config).
+Taking issues on without being asked (`pickup.rs`; the rules are
+`nit-core/src/config/pickup.rs`).
 
-- **What is eligible is not a rule's to say**: an issue of the
-  `unstarted` kind, with nothing open blocking it, that nit tracks no
-  worktree for. A rule only says which agent gets it.
-- **A rule is AND with an OR inside**: the conditions on it must all
-  hold, and one of its `any` alternatives if it lists any. Rules are
-  tried in order and the first match takes the issue (`rule_for`).
-- **A survey decides, a run acts.** `survey` reads Linear and says what
-  would happen to each issue and why; `pickup_ls` shows exactly that.
-  `run` is a survey acted on. There is one decision path, so the dry
-  run cannot disagree with what happens.
-- **A run spawns through `worker_spawn`**, the same procedure a
-  person's `nit spawn --issue` calls, then marks the worktree
-  `picked_up` and moves the issue to started. Moved after spawning: an
-  issue is never left started with nobody on it.
-- **The cap counts only picked-up workers** that are starting or
-  running. A person spawning in a worktree clears the mark.
-- **Order is Linear's** (`sortOrder`): moving an issue up the board
-  makes it go sooner.
-- **The config is read at each run**, so an edit needs no restart, and
-  a repo that cannot be looked at (not registered, no connection) is an
-  error on that repo, not on the run.
+- **What is eligible is not a rule's to say**: unstarted, nothing open
+  blocking it, no worktree for it.
+- **A rule is AND with an OR inside**, tried in order; the first match
+  takes the issue.
+- **`Survey::take` decides, `Survey::act` acts.** `nit issue pickup`
+  shows a survey, so the dry run cannot disagree with what happens.
+- **Acting spawns through `worker_spawn`**, marks the worktree picked
+  up, then moves the issue to started.
+- **The cap counts only picked-up workers**; order is Linear's board.
 
 ## Multiplexers
 
-nit does not carry terminals. What it needs from a multiplexer is the
-`Multiplexer` trait (`src/mux/`): start a session, type into it, tell if
-it's alive, end it. Rex and tmux implement it by running their command
-lines; `Memory` starts nothing and remembers what it was asked, for
-tests. The server uses one, chosen by `NIT_MUX`.
-
-A launch names a group (the worker's repo) and a label (its branch).
-Rex keeps a group together: one session per repo, a window per worker,
-and the session goes when its last worker does. tmux makes a session per
-worker.
-
-## Harnesses and agents
-
-Three levels, and only the first is code:
-
-- **A provider** is what nit knows about one agent command line
-  (`nit-core/src/harness.rs`, `Provider`): its program, the oldest
-  version nit works with, how it is told its model and its config
-  directory. Adding one is adding a variant; nothing else spells out a
-  harness's arguments.
-- **A harness** is one install of a provider on a machine: the program
-  and a pointer to its config.
-- **An agent** is a harness and a model, with optional extra arguments
-  and variables. It is what a worker runs, by name.
-
-Harnesses and agents are listed per machine in `config.toml`
-(`nit-core/src/agents.rs`), in the account's nit config directory,
-beside each repo's pickup rules, and checked whole when read: a mistake is refused there, not found at a
-spawn. `Agents::line` is the one place an agent becomes a command line.
-
-Both files are the daemon's to read and write (`procedures/agents/`):
-`agent_ls`, `agent_config`, `agent_configure` and `agent_hooks`. `nit
-agent edit` fetches the text, opens the editor, and sends it back with
-the revision it read, so a mistake or a change made meanwhile is
-refused and what was typed is kept.
-
-The server reads the file at each spawn, so an edit needs no restart. A
-worker runs the agent its spawn names, else the repo's, else the
-default; the choice is recorded on the worker. The harness is run for
-its version before the session starts. A spawn does not carry a command
-of its own.
-
-## Agent hooks
-
-Hooks are how nit knows what an agent is doing; a terminal is not
-scraped. Following Rex's `rex skill setup`:
-
-- **Installed once per harness** into its own settings
-  (`nit config agent setup | status | remove`), not written into each worktree.
-  The rest of the file is left as it was, and setup is safe to repeat.
-- **A hook cannot fail or print**, and outside a worker's session
-  (`NIT_WORKER` unset) it does nothing without starting `nit`.
-- **What a hook does lives in the binary** (`nit hook <activity>` →
-  `worker_report`), so upgrading nit upgrades the hooks. The list of
-  hooks is `HOOKS` in `nit-core/src/hooks.rs`.
-
-## Services
-
-Anything long-running implements `runtime::Service` and is spawned with a
-clone of the shutdown receiver. `ShutdownHandle` turns SIGINT/SIGTERM
-into that signal and waits for services to drain. One service today:
-`HttpServer`.
+nit does not carry terminals. `Multiplexer` (`mux/`) is what it needs
+from one: start a session, type into it, tell if it's alive, end it.
+Rex and tmux implement it; `Memory` remembers what it was asked, for
+tests.
 
 ## The CLI
 
-Every subcommand is a struct implementing `Op` (`run(&self, ctx) ->
-Result<Output, Error>`); `command_enum!` stitches them into one enum.
+Every subcommand is a struct implementing `Op`; `command_enum!`
+stitches them into one enum.
 
-- Results go to **stdout**; under `--json`, as JSON. A result type
-  implements `Render` for its human form.
-- Progress and errors go to **stderr**, through `ui`.
-- **Commands go through `client::Client::call`** with a
-  `nit_api::Method`. `Ctx::client()` gives the client for the daemon,
-  starting it if it isn't running.
-- **Everything the account sets is under `nit config`**: the config
-  file, agents and hooks, the system prompt, Linear connections. A new thing
-  to configure goes there, not at the top level.
+- **One file per command**, at `cli/commands/<noun>/<verb>.rs`, in this
+  order: the args struct, its output's `Render`, its error, `impl Op`.
+- **Directories follow the command tree**: `nit config prompt edit` is
+  `commands/config/prompt/edit.rs`.
+- **Everything the account sets goes under `nit config`**, never a new
+  top-level command.
+- **Results go to stdout** (JSON under `--json`); progress and errors go
+  to stderr, through `ui`.
+- **Editing is a `Draft`**: what was typed is kept until it is saved.
+
+## Errors
+
+- **One `thiserror` enum per module**, named `<Thing>Error`, in the
+  file of the type it belongs to.
+- **Messages are lowercase with no trailing period**, and say what a
+  person can do about it.
+- **`#[from]` and `#[error(transparent)]`**, never `#[source]`. A field
+  that carries a cause is `error`, and the message includes it once.
+- **Typed payloads**: `NotFound(RepoName)`, not `NotFound(String)`.
 
 ## Code conventions
 
-- Imports at the top of the file; no fully-qualified paths inline.
-- Errors are `thiserror` enums per module, with messages a person can act
-  on. A lower-level error is a `#[source]`, not flattened into a string.
-- `NOTE(canonical)` in a doc comment marks the one place something is
-  done. Search for it before adding a second.
-- Comments say why, or what isn't obvious. Not what the next line does.
+- **Every file opens with a `//!`** saying what it is.
+- **Imports at the top**, in three groups: std, external crates, ours.
+  No fully-qualified paths inline.
+- **`NOTE(canonical)`** in a doc comment marks the one place something
+  is done. Search for it before adding a second.
+- **No dead code, no `#[allow(dead_code)]`**, nothing kept "in case".
+  What the design no longer needs is deleted.
+- **Comments say why.**
 
 ## Tests
 
-- Named for the behaviour, in plain words:
-  `a_revoked_key_stops_working_at_once`.
-- `nit-core`: real git, in temp repos.
-- `nit-server`: the real router over an in-memory database
-  (`tests/common`), with real git repos in a temp directory, a stand-in
-  harness and the remembering multiplexer. One test starts a real tmux session, on a
-  tmux server of its own that it ends.
-- A test for a bug is run against the unfixed code first, to see it fail.
+- **Named for the behaviour, as a sentence**:
+  `a_spawn_uses_the_worktree_nit_already_tracks_for_the_branch`.
+- **Unit tests in the file**; a big suite in a sibling `tests.rs`.
+- **`nit-core`**: real git, in temporary repositories.
+- **`nit-server`**: the real router over an in-memory database
+  (`tests/common`), with real git repos, a stand-in harness, a stand-in
+  Linear and the remembering multiplexer.
+- **Nothing a test touches is the account's own**: its daemon, its
+  harness settings, its multiplexer.

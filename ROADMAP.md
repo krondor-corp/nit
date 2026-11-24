@@ -80,7 +80,13 @@ The system prompt (2026-11-24): what every worker's agent is told
 first is a template the account can read, edit and reset (`nit config system prompt`),
 added to the agent's system prompt.
 
-Not built yet: the service install; moving an issue past started;
+The code was reorganised to the conventions in `docs/PATTERNS.md`
+(2026-11-24): names as types, a database foundation, operations on the
+type, one file per command, a `config` module.
+
+Not built yet: background jobs (Apalis, as in generic), so setup and
+pickup are plain tasks that a daemon restart does not resume; the
+service install; moving an issue past started;
 nit's MCP server installed by `nit config agent setup`; the GitHub loop.
 
 ## Next: Linear, then the GitHub loop
