@@ -5,10 +5,13 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
+use tokio::task::spawn_blocking;
+
+use nit_core::{Agents, AgentsError};
 
 use nit_api::{agents, linear, repos, server, worktrees};
 
-use crate::db::Database;
+use crate::database::Database;
 use crate::mux::Multiplexer;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
@@ -70,5 +73,20 @@ impl AppState {
             procedures,
             mcp,
         }
+    }
+
+    /// The machine's config, as the file says now: an edit needs no
+    /// restart. Reading it runs nothing, but it is file work, so it is
+    /// done off the async threads.
+    pub async fn config(&self) -> Result<Agents, AgentsError> {
+        let path = self.place.config_file.clone();
+        spawn_blocking(move || Agents::load_from(&path))
+            .await
+            .unwrap_or_else(|e| {
+                Err(AgentsError::Invalid {
+                    path: self.place.config_file.clone(),
+                    msg: e.to_string(),
+                })
+            })
     }
 }

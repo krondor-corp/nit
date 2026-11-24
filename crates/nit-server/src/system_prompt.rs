@@ -1,20 +1,22 @@
-//! The system prompt: what nit tells every worker's agent before its task.
-//! Where it is working, what it can call, and how work proceeds.
+//! [`SystemPrompt`] — what nit tells every worker's agent before its
+//! task: where it is working, what it can call, and how work proceeds.
 //!
-//! It is a template the account can read and change (`nit config prompt`),
-//! kept as a file beside `config.toml`; with no file, the one shipped
-//! here is used. It is handed to the harness as an addition to its
-//! system prompt, so it holds for the whole session, not just the first
-//! message.
+//! It is a template the account can read and change (`nit config
+//! prompt`), kept as a file beside `config.toml`; with no file, the one
+//! shipped here is used. It is handed to the harness as an addition to
+//! its system prompt, so it holds for the whole session, not just the
+//! first message.
 
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+use nit_core::names::{Branch, IssueId, RepoName};
+
 pub const PROMPT_FILE: &str = "prompt.md";
 
 /// What a worker's agent is told when the account has said nothing else.
-pub const DEFAULT: &str = "\
+const SHIPPED: &str = "\
 You are a worker started by nit, which runs coding agents in git worktrees.
 
 Where you are
@@ -43,118 +45,138 @@ How to proceed
 ";
 
 /// The names a template may use, as `{name}`.
-pub const PLACEHOLDERS: [&str; 4] = ["repo", "branch", "worktree", "issue"];
+const PLACEHOLDERS: [&str; 4] = ["repo", "branch", "worktree", "issue"];
 
 #[derive(Debug, thiserror::Error)]
-pub enum PromptError {
-    #[error("{path}: {source}")]
-    Io {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("`{{{0}}}` is not something a system prompt can say: there is {known}", known = known())]
+pub enum SystemPromptError {
+    #[error("{}: {source}", path.display())]
+    Io { path: PathBuf, source: io::Error },
+    #[error("`{{{0}}}` is not something a system prompt can say: there is {known}", known = SystemPrompt::placeholders())]
     UnknownPlaceholder(String),
-}
-
-fn known() -> String {
-    PLACEHOLDERS
-        .iter()
-        .map(|name| format!("`{{{name}}}`"))
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// What a system prompt is filled in with, for one worker.
 pub struct Facts<'a> {
-    pub repo: &'a str,
-    pub branch: &'a str,
-    pub worktree: &'a str,
-    pub issue: Option<&'a str>,
+    pub repo: &'a RepoName,
+    pub branch: &'a Branch,
+    pub worktree: &'a Path,
+    pub issue: Option<&'a IssueId>,
 }
 
-/// The `{names}` in `template`, in order.
-fn placeholders(template: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        rest = &rest[open + 1..];
-        let Some(close) = rest.find('}') else {
-            break;
-        };
-        let name = &rest[..close];
-        // Only a bare word is a placeholder; braces around anything else
-        // (code, JSON) are the account's own text.
-        if !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
-            found.push(name);
-            rest = &rest[close + 1..];
+/// The template in force.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemPrompt {
+    text: String,
+    shipped: bool,
+}
+
+impl SystemPrompt {
+    /// The one in force: the account's at `path`, else the shipped one.
+    pub fn load(path: &Path) -> Result<Self, SystemPromptError> {
+        match fs::read_to_string(path) {
+            Ok(text) => Ok(Self {
+                text,
+                shipped: false,
+            }),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self {
+                text: SHIPPED.to_string(),
+                shipped: true,
+            }),
+            Err(source) => Err(SystemPromptError::Io {
+                path: path.to_path_buf(),
+                source,
+            }),
         }
     }
-    found
-}
 
-/// Refuse a template that names something nit can't fill in.
-pub fn check(template: &str) -> Result<(), PromptError> {
-    match placeholders(template)
-        .into_iter()
-        .find(|name| !PLACEHOLDERS.contains(name))
-    {
-        Some(unknown) => Err(PromptError::UnknownPlaceholder(unknown.to_string())),
-        None => Ok(()),
-    }
-}
-
-/// `template` with its placeholders filled in.
-pub fn render(template: &str, facts: &Facts<'_>) -> String {
-    template
-        .replace("{repo}", facts.repo)
-        .replace("{branch}", facts.branch)
-        .replace("{worktree}", facts.worktree)
-        .replace("{issue}", facts.issue.unwrap_or("none"))
-}
-
-/// The account's own system prompt, if it has written one.
-pub fn read(path: &Path) -> Result<Option<String>, PromptError> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(PromptError::Io {
+    /// Make `text` the account's own, at `path`, if nit can fill it in.
+    pub fn save(path: &Path, text: &str) -> Result<Self, SystemPromptError> {
+        Self::check(text)?;
+        let io = |source| SystemPromptError::Io {
             path: path.to_path_buf(),
             source,
-        }),
+        };
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(io)?;
+        }
+        let partial = path.with_extension("md.nit-partial");
+        fs::write(&partial, text).map_err(io)?;
+        fs::rename(&partial, path).map_err(io)?;
+        Self::load(path)
     }
-}
 
-/// The system prompt in force: the account's, else the shipped one.
-pub fn load(path: &Path) -> Result<String, PromptError> {
-    Ok(read(path)?.unwrap_or_else(|| DEFAULT.to_string()))
-}
-
-/// Make `text` the account's system prompt, if it reads.
-pub fn save(path: &Path, text: &str) -> Result<(), PromptError> {
-    check(text)?;
-    let io = |source| PromptError::Io {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(io)?;
+    /// Discard the account's own at `path`: back to the shipped one.
+    pub fn reset(path: &Path) -> Result<Self, SystemPromptError> {
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(SystemPromptError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                })
+            }
+        }
+        Self::load(path)
     }
-    let partial = path.with_extension("md.nit-partial");
-    fs::write(&partial, text).map_err(io)?;
-    fs::rename(&partial, path).map_err(io)
-}
 
-/// Go back to the shipped system prompt. Whether there was one of the
-/// account's to remove.
-pub fn reset(path: &Path) -> Result<bool, PromptError> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(true),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-        Err(source) => Err(PromptError::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
+    /// The template, placeholders and all.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Whether this is the one nit ships, not one the account wrote.
+    pub fn is_shipped(&self) -> bool {
+        self.shipped
+    }
+
+    /// The template with its placeholders filled in for one worker.
+    pub fn render(&self, facts: &Facts<'_>) -> String {
+        let issue = facts.issue.map(IssueId::to_string);
+        self.text
+            .replace("{repo}", facts.repo.as_str())
+            .replace("{branch}", facts.branch.as_str())
+            .replace("{worktree}", &facts.worktree.to_string_lossy())
+            .replace("{issue}", issue.as_deref().unwrap_or("none"))
+    }
+
+    /// Refuse a template that names something nit can't fill in.
+    fn check(text: &str) -> Result<(), SystemPromptError> {
+        match Self::named_in(text)
+            .into_iter()
+            .find(|name| !PLACEHOLDERS.contains(name))
+        {
+            Some(unknown) => Err(SystemPromptError::UnknownPlaceholder(unknown.to_string())),
+            None => Ok(()),
+        }
+    }
+
+    /// The `{names}` in `text`, in order. Only a bare word is one; braces
+    /// around anything else (code, JSON) are the account's own text.
+    fn named_in(text: &str) -> Vec<&str> {
+        let mut found = Vec::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            rest = &rest[open + 1..];
+            let Some(close) = rest.find('}') else {
+                break;
+            };
+            let name = &rest[..close];
+            if !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                found.push(name);
+                rest = &rest[close + 1..];
+            }
+        }
+        found
+    }
+
+    /// The placeholders there are, as a sentence would list them.
+    fn placeholders() -> String {
+        PLACEHOLDERS
+            .iter()
+            .map(|name| format!("`{{{name}}}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -164,29 +186,28 @@ mod tests {
 
     #[test]
     fn the_shipped_prompt_reads_and_fills_in() {
-        check(DEFAULT).unwrap();
-        let text = render(
-            DEFAULT,
-            &Facts {
-                repo: "zim",
-                branch: "fix/a",
-                worktree: "/code/zim/.nit/fix/a",
-                issue: None,
-            },
-        );
+        SystemPrompt::check(SHIPPED).unwrap();
+        let prompt = SystemPrompt::load(Path::new("/no/such/prompt.md")).unwrap();
+        assert!(prompt.is_shipped());
+        let text = prompt.render(&Facts {
+            repo: &RepoName::parse("zim").unwrap(),
+            branch: &Branch::parse("fix/a").unwrap(),
+            worktree: Path::new("/code/zim/.nit/fix/a"),
+            issue: None,
+        });
         assert!(text.contains("- Repository: zim"), "{text}");
         assert!(text.contains("- Linear issue: none"), "{text}");
-        assert!(placeholders(&text).is_empty(), "{text}");
+        assert!(SystemPrompt::named_in(&text).is_empty(), "{text}");
     }
 
     #[test]
     fn a_prompt_that_names_something_nit_can_t_fill_in_is_refused() {
-        let error = check("You are in {repo}, on {planet}.")
+        let error = SystemPrompt::check("You are in {repo}, on {planet}.")
             .unwrap_err()
             .to_string();
         assert!(error.contains("`{planet}`"), "{error}");
         assert!(error.contains("`{worktree}`"), "{error}");
         // Braces that aren't a bare word are the account's own text.
-        check("Answer as JSON: {\"ok\": true} or {}.").unwrap();
+        SystemPrompt::check("Answer as JSON: {\"ok\": true} or {}.").unwrap();
     }
 }

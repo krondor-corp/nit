@@ -9,7 +9,7 @@ use serde_json::Value;
 use nit_api::agents::ConfigGetOutput;
 use nit_core::agents::TEMPLATE;
 
-use super::{blocking, failed, revision};
+use crate::server::procedures::revision::Revision;
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
 
 pub use nit_api::agents::ConfigGet;
@@ -28,15 +28,15 @@ impl Procedure for ConfigGet {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<ConfigGetOutput, ProcedureError> {
         let path = ctx.state.place.config_file.clone();
-        blocking(move || {
+        ProcedureError::blocking(move || {
             let on_disk = match fs::read_to_string(&path) {
                 Ok(text) => Some(text),
                 Err(e) if e.kind() == ErrorKind::NotFound => None,
-                Err(e) => return Err(failed(format!("{}: {e}", path.display()))),
+                Err(e) => return Err(ProcedureError::failed(format!("{}: {e}", path.display()))),
             };
             Ok(ConfigGetOutput {
                 path: path.display().to_string(),
-                revision: revision(on_disk.as_deref().unwrap_or_default()),
+                revision: Revision::of(on_disk.as_deref().unwrap_or_default()).to_string(),
                 toml: on_disk.unwrap_or_else(|| TEMPLATE.to_string()),
             })
         })

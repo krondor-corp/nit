@@ -4,10 +4,10 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::worktrees::WorktreeRmOutput;
+use nit_core::names::Branch;
 
-use crate::server::procedures::repos::resolve;
+use crate::server::procedures::repos::RepoRef;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::worktrees::spawn::remove;
 use crate::worktrees::Worktree;
 
 pub use nit_api::worktrees::WorktreeRm;
@@ -25,12 +25,17 @@ impl Procedure for WorktreeRm {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeRmOutput, ProcedureError> {
-        let repo = resolve(ctx, self.repo.as_deref(), self.path.as_deref(), false).await?;
-        let worktree = Worktree::find(&ctx.state.db, repo.name(), &self.branch).await?;
-        remove(ctx.state, worktree, self.force).await?;
+        let branch = Branch::parse(&self.branch)?;
+        let place = RepoRef {
+            repo: self.repo.as_deref(),
+            path: self.path.as_deref(),
+        };
+        let repo = place.resolve(ctx).await?;
+        let worktree = Worktree::tracked(repo.name(), &branch, &ctx.state.db).await?;
+        worktree.remove(self.force, ctx.state).await?;
         Ok(WorktreeRmOutput {
             repo: repo.name().to_string(),
-            branch: self.branch,
+            branch: branch.to_string(),
         })
     }
 }

@@ -10,7 +10,7 @@ use nit_api::agents::{AgentHooksOutput, HooksAction, HooksFile};
 use nit_core::hooks as settings;
 use nit_core::hooks::HooksError;
 
-use super::{blocking, failed, load};
+use super::load;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
 pub use nit_api::agents::AgentHooks;
@@ -30,25 +30,25 @@ impl Procedure for AgentHooks {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentHooksOutput, ProcedureError> {
         let path = ctx.state.place.config_file.clone();
-        blocking(move || {
+        ProcedureError::blocking(move || {
             // Harnesses that share a config directory share a file: it is
             // changed once.
             let mut files: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
             for (name, harness) in load(&path)?.harnesses() {
                 files
-                    .entry(settings::settings_of(harness).map_err(failed)?)
+                    .entry(settings::settings_of(harness).map_err(ProcedureError::failed)?)
                     .or_default()
                     .push(name.to_string());
             }
             let mut reports = Vec::new();
             for (file, harnesses) in files {
-                let before = settings::read(&file).map_err(failed)?;
+                let before = settings::read(&file).map_err(ProcedureError::failed)?;
                 let mut after = before.clone();
                 match self.action {
                     HooksAction::Status => {}
                     HooksAction::Setup => {
                         settings::install(&mut after).ok_or_else(|| {
-                            failed(HooksError::Unreadable {
+                            ProcedureError::failed(HooksError::Unreadable {
                                 path: file.clone(),
                                 msg: "its `hooks` is not a table of events".to_string(),
                             })
@@ -58,7 +58,7 @@ impl Procedure for AgentHooks {
                 }
                 let changed = after != before;
                 if changed && !self.dry_run {
-                    settings::write(&file, &after).map_err(failed)?;
+                    settings::write(&file, &after).map_err(ProcedureError::failed)?;
                 }
                 let shown = if self.dry_run { &before } else { &after };
                 reports.push(HooksFile {

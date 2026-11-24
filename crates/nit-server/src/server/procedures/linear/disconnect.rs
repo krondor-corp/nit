@@ -4,8 +4,9 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::linear::LinearDisconnectOutput;
+use nit_core::names::ConnectionName;
 
-use crate::linear::{Connection, ConnectionError};
+use crate::linear::Connection;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
 pub use nit_api::linear::LinearDisconnect;
@@ -22,9 +23,9 @@ impl Procedure for LinearDisconnect {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<LinearDisconnectOutput, ProcedureError> {
-        if !Connection::remove(&ctx.state.db, &self.name).await? {
-            return Err(ConnectionError::NotFound(self.name).into());
-        }
+        let db = &ctx.state.db;
+        let name = ConnectionName::parse(&self.name)?;
+        Connection::pick(Some(&name), db).await?.delete(db).await?;
         Ok(LinearDisconnectOutput { name: self.name })
     }
 }

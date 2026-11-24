@@ -8,6 +8,7 @@
 //! * [`config`]: the repo's optional `nit.toml`.
 //! * [`paths`]: where nit keeps an account's files.
 //! * [`harness`]: the agent command lines nit knows how to drive.
+//! * [`names`]: the names nit goes by, each its own type.
 //! * [`hooks`]: nit's hooks in a harness's settings.
 //! * [`pickup`]: which issues a repo takes on by itself, and for whom.
 //! * [`agents`]: the harnesses and agents on this machine, `agents.toml`.
@@ -18,6 +19,7 @@ pub mod config;
 pub mod git;
 pub mod harness;
 pub mod hooks;
+pub mod names;
 pub mod paths;
 pub mod pickup;
 pub mod repo;

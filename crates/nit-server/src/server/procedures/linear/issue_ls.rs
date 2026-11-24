@@ -4,8 +4,9 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::linear::IssueLsOutput;
+use nit_core::names::{ConnectionName, TeamKey};
 
-use super::issue_info;
+use super::Found;
 use crate::linear::{Connection, IssueFilter};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -24,21 +25,27 @@ impl Procedure for IssueLs {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<IssueLsOutput, ProcedureError> {
-        let connection = Connection::pick(&ctx.state.db, self.connection.as_deref()).await?;
+        let named = self
+            .connection
+            .as_deref()
+            .map(ConnectionName::parse)
+            .transpose()?;
+        let connection = Connection::pick(named.as_ref(), &ctx.state.db).await?;
+        let wanted = IssueFilter {
+            projects: self.projects,
+            labels: self.labels,
+            state_types: self.states,
+            mine: self.mine,
+            ..IssueFilter::team(TeamKey::parse(&self.team)?)
+        };
         let issues = connection
-            .client(&ctx.state.place.linear_url)
-            .issues(&IssueFilter {
-                team: self.team,
-                projects: self.projects,
-                labels: self.labels,
-                state_types: self.states,
-                mine: self.mine,
-            })
+            .open(&ctx.state.place.linear_url)
+            .issues(&wanted)
             .await?;
         Ok(IssueLsOutput {
             issues: issues
                 .into_iter()
-                .map(|issue| issue_info(issue, Vec::new()))
+                .map(|issue| Found::info(issue, Vec::new()))
                 .collect(),
         })
     }

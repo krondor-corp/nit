@@ -8,7 +8,8 @@ use serde_json::Value;
 use nit_api::agents::AgentLsOutput;
 use nit_core::Agents;
 
-use super::{blocking, failed, listing, revision};
+use super::listing;
+use crate::server::procedures::revision::Revision;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
 pub use nit_api::agents::ConfigSet;
@@ -27,17 +28,17 @@ impl Procedure for ConfigSet {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentLsOutput, ProcedureError> {
         let path = ctx.state.place.config_file.clone();
-        blocking(move || {
+        ProcedureError::blocking(move || {
             if let Some(expected) = &self.expect_revision {
                 let on_disk = fs::read_to_string(&path).unwrap_or_default();
-                if &revision(&on_disk) != expected {
-                    return Err(failed(format!(
+                if !Revision::of(&on_disk).is(expected) {
+                    return Err(ProcedureError::failed(format!(
                         "{} changed since it was read: read it again",
                         path.display()
                     )));
                 }
             }
-            let agents = Agents::save(&path, &self.toml).map_err(failed)?;
+            let agents = Agents::save(&path, &self.toml).map_err(ProcedureError::failed)?;
             listing(&agents)
         })
         .await

@@ -34,6 +34,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::names::{AgentName, ConnectionName, RepoName, TeamKey};
+
 /// How many workers pickup runs at once when the config doesn't say.
 pub const DEFAULT_MAX_WORKERS: u32 = 3;
 
@@ -129,7 +131,7 @@ impl Conditions {
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     /// Which of the machine's agents works the issue.
-    pub agent: String,
+    pub agent: AgentName,
     /// What every issue this rule takes must meet.
     #[serde(flatten)]
     pub all: Conditions,
@@ -151,9 +153,9 @@ impl Rule {
 pub struct RepoRules {
     /// The Linear connection to read through. May be left out when
     /// there is only one.
-    pub linear: Option<String>,
+    pub linear: Option<ConnectionName>,
     /// The team's key: `KRO`.
-    pub team: Option<String>,
+    pub team: Option<TeamKey>,
     /// Only this project's issues.
     pub project: Option<String>,
     /// Tried in order; the first that matches takes the issue.
@@ -177,7 +179,7 @@ impl RepoRules {
 pub struct Pickup {
     pub max_workers: u32,
     /// By the repo's registered name.
-    pub repos: BTreeMap<String, RepoRules>,
+    pub repos: BTreeMap<RepoName, RepoRules>,
 }
 
 impl Pickup {

@@ -22,7 +22,7 @@ use tempfile::TempDir;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
-use nit_server::db::Database;
+use nit_server::database::Database;
 use nit_server::mux::{Memory, Multiplexer};
 use nit_server::server::http;
 use nit_server::state::{AppState, Place};

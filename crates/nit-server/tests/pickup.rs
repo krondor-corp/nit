@@ -6,7 +6,7 @@ mod common;
 use serde_json::{json, Value};
 
 use common::{linear, linear_issue, Server, LINEAR_KEY};
-use nit_server::pickup::run;
+use nit_server::pickup::Survey;
 
 /// An unstarted issue with these labels, this far down the board.
 fn issue(identifier: &str, labels: &[&str], order: f64) -> Value {
@@ -51,13 +51,21 @@ const TWO_RULES: &str = "\
 
 /// One look for issues to pick up, as the daemon's timer makes it.
 async fn pick_up(server: &Server) -> Value {
-    let ran = run(&server.state).await.unwrap();
+    let acted = Survey::take(&server.state)
+        .await
+        .unwrap()
+        .act(&server.state)
+        .await;
+    let ids = |ids: &[_]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
     json!({
-        "started": ran.started.iter().map(|s| json!({
-            "issue": s.issue, "agent": s.agent, "branch": s.branch, "not_moved": s.not_moved,
+        "started": acted.started.iter().map(|s| json!({
+            "issue": s.issue.to_string(),
+            "agent": s.agent.to_string(),
+            "branch": s.branch,
+            "not_moved": s.not_moved,
         })).collect::<Vec<_>>(),
-        "waiting": ran.waiting,
-        "failed": ran.failed,
+        "waiting": ids(&acted.waiting),
+        "failed": acted.failed,
     })
 }
 

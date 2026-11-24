@@ -10,7 +10,7 @@
 //! * [`system_prompt`]: what every worker's agent is told first.
 //! * [`config`]: the environment.
 //! * [`daemon`]: running it.
-//! * [`db`]: the SQLite pool and its migrations.
+//! * [`database`]: the connection, and how a model's fields are typed in it.
 //! * [`linear`]: issues, and the documents they link to.
 //! * [`pickup`]: taking issues on without being asked.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
@@ -20,7 +20,7 @@
 
 pub mod config;
 pub mod daemon;
-pub mod db;
+pub mod database;
 pub mod linear;
 pub mod mux;
 pub mod pickup;

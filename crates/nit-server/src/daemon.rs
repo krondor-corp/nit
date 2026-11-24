@@ -13,7 +13,7 @@ use nit_core::agents::config_path;
 use nit_core::{Agents, AgentsError};
 
 use crate::config::Config;
-use crate::db::{Database, DatabaseError};
+use crate::database::{Database, DatabaseSetupError};
 use crate::mux::{self, MuxError};
 use crate::pickup::PickupService;
 use crate::runtime::{Service, ShutdownHandle};
@@ -27,7 +27,7 @@ pub enum DaemonError {
     #[error(transparent)]
     Socket(#[from] SocketError),
     #[error(transparent)]
-    Database(#[from] DatabaseError),
+    Database(#[from] DatabaseSetupError),
     #[error(transparent)]
     Query(#[from] sqlx::Error),
     #[error(transparent)]
@@ -60,7 +60,7 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
     // Read again at each spawn; said now so a mistake isn't found then.
     match Agents::load_from(&config_file) {
         Ok(agents) => {
-            let names: Vec<_> = agents.agents().map(|(name, _)| name).collect();
+            let names: Vec<_> = agents.agents().map(|(name, _)| name.as_str()).collect();
             tracing::info!(
                 "agents: {} (default {}), from {}",
                 names.join(", "),

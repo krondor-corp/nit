@@ -5,50 +5,40 @@ pub mod create;
 pub mod ls;
 pub mod rm;
 
-use nit_api::worktrees::{WorktreeInfo, WorktreeState};
+use nit_api::worktrees::WorktreeInfo;
 
 use super::{timestamp, ProcedureError};
-use crate::worktrees::spawn::RemoveError;
-use crate::worktrees::{Worktree, WorktreeError};
+use crate::worktrees::{RemoveError, Worktree, WorktreeError};
 
-pub(super) fn info(worker: &Worktree) -> WorktreeInfo {
-    WorktreeInfo {
-        id: worker.id().to_string(),
-        repo: worker.repo().to_string(),
-        branch: worker.branch().to_string(),
-        base: worker.base().map(str::to_string),
-        parent: worker.parent().map(str::to_string),
-        issue: worker.issue().map(str::to_string),
-        picked_up: worker.picked_up(),
-        agent: worker.agent().map(str::to_string),
-        state: worker.state(),
-        phase: worker.phase(),
-        activity: worker.activity(),
-        error: worker.error().map(str::to_string),
-        path: worker.path().map(|p| p.to_string_lossy().to_string()),
-        mux: worker.mux().map(str::to_string),
-        session: worker.session().map(str::to_string),
-        created_at: timestamp(worker.created_at()),
-        updated_at: timestamp(worker.updated_at()),
-    }
-}
-
-pub(super) fn state_name(state: WorktreeState) -> &'static str {
-    match state {
-        WorktreeState::Starting => "starting",
-        WorktreeState::Ready => "ready",
-        WorktreeState::Running => "running",
-        WorktreeState::Failed => "failed",
-        WorktreeState::Exited => "exited",
+impl From<&Worktree> for WorktreeInfo {
+    fn from(worktree: &Worktree) -> Self {
+        WorktreeInfo {
+            id: worktree.id().to_string(),
+            repo: worktree.repo().to_string(),
+            branch: worktree.branch().to_string(),
+            base: worktree.base().map(str::to_string),
+            parent: worktree.parent().map(ToString::to_string),
+            issue: worktree.issue().map(ToString::to_string),
+            picked_up: worktree.picked_up(),
+            agent: worktree.agent().map(ToString::to_string),
+            state: worktree.state(),
+            phase: worktree.phase(),
+            activity: worktree.activity(),
+            error: worktree.error().map(str::to_string),
+            path: worktree.path().map(|p| p.to_string_lossy().to_string()),
+            mux: worktree.mux().map(str::to_string),
+            session: worktree.session().map(str::to_string),
+            created_at: timestamp(worktree.created_at()),
+            updated_at: timestamp(worktree.updated_at()),
+        }
     }
 }
 
 impl From<WorktreeError> for ProcedureError {
     fn from(e: WorktreeError) -> Self {
         match e {
-            WorktreeError::Database(e) => ProcedureError::Internal(e.to_string()),
-            WorktreeError::InvalidBranch(_) => ProcedureError::InvalidParams(e.to_string()),
-            other => ProcedureError::Failed(other.to_string()),
+            WorktreeError::Database(e) => ProcedureError::internal(e),
+            other => ProcedureError::failed(other),
         }
     }
 }
@@ -56,8 +46,8 @@ impl From<WorktreeError> for ProcedureError {
 impl From<RemoveError> for ProcedureError {
     fn from(e: RemoveError) -> Self {
         match e {
-            RemoveError::Database(e) => ProcedureError::Internal(e.to_string()),
-            other => ProcedureError::Failed(other.to_string()),
+            RemoveError::Database(e) => ProcedureError::internal(e),
+            other => ProcedureError::failed(other),
         }
     }
 }

@@ -3,10 +3,9 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::worktrees::WorktreeLsOutput;
+use nit_api::worktrees::{WorktreeInfo, WorktreeLsOutput};
 
-use super::info;
-use crate::server::procedures::repos::resolve;
+use crate::server::procedures::repos::RepoRef;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::worktrees::Worktree;
 
@@ -28,18 +27,25 @@ impl Procedure for WorktreeLs {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeLsOutput, ProcedureError> {
         let db = &ctx.state.db;
-        // A mistyped repo is an error, not an empty list.
-        let repo = match (&self.repo, &self.path) {
-            (None, None) => None,
-            (repo, path) => Some(resolve(ctx, repo.as_deref(), path.as_deref(), false).await?),
+        let mut worktrees = if self.repo.is_none() && self.path.is_none() {
+            Worktree::ls(db).await?
+        } else {
+            // A mistyped repo is an error, not an empty list.
+            let place = RepoRef {
+                repo: self.repo.as_deref(),
+                path: self.path.as_deref(),
+            };
+            let repo = place.resolve(ctx).await?;
+            Worktree::ls_by_repo(repo.name(), db).await?
         };
-        let mut worktrees =
-            Worktree::list(db, repo.as_ref().map(|r| r.name()), self.agents).await?;
+        if self.agents {
+            worktrees.retain(Worktree::is_worker);
+        }
         for worktree in &mut worktrees {
-            worktree.observe(db, ctx.state.mux.as_ref()).await;
+            worktree.observe(ctx.state.mux.as_ref(), db).await;
         }
         Ok(WorktreeLsOutput {
-            worktrees: worktrees.iter().map(info).collect(),
+            worktrees: worktrees.iter().map(WorktreeInfo::from).collect(),
         })
     }
 }

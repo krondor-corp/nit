@@ -2,11 +2,12 @@
 
 use async_trait::async_trait;
 use serde_json::Value;
+use uuid::Uuid;
 
 use nit_api::workers::WorkerReportOutput;
 
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::worktrees::Worktree;
+use crate::worktrees::{Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerReport;
 
@@ -23,8 +24,13 @@ impl Procedure for WorkerReport {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerReportOutput, ProcedureError> {
         let db = &ctx.state.db;
-        let mut worker = Worktree::find_by_id(db, &self.worker).await?;
-        worker.report(db, self.activity).await?;
+        let id = Uuid::parse_str(&self.worker).map_err(|_| {
+            ProcedureError::InvalidParams(format!("worker: `{}` is not an id", self.worker))
+        })?;
+        let mut worker = Worktree::find_by_id(id, db)
+            .await?
+            .ok_or(WorktreeError::UnknownId(id))?;
+        worker.report(self.activity, db).await?;
         Ok(WorkerReportOutput {
             activity: self.activity,
         })

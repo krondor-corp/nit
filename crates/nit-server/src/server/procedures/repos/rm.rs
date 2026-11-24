@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use nit_api::repos::RepoRmOutput;
 
+use nit_core::names::RepoName;
+
 use crate::repos::Repo;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -22,9 +24,9 @@ impl Procedure for RepoRm {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<RepoRmOutput, ProcedureError> {
-        let repo = Repo::remove(&ctx.state.db, &self.name).await?;
-        Ok(RepoRmOutput {
-            name: repo.name().to_string(),
-        })
+        let db = &ctx.state.db;
+        let name = RepoName::parse(&self.name)?;
+        Repo::named(&name, db).await?.delete(db).await?;
+        Ok(RepoRmOutput { name: self.name })
     }
 }

@@ -4,13 +4,12 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use serde_json::Value;
-use tokio::task::spawn_blocking;
 
 use nit_api::linear::IssueInfo;
 use nit_core::git::git;
+use nit_core::names::{ConnectionName, IssueId};
 
-use super::{find_issue, issue_info};
-use crate::linear::identifier::extract_linear_identifier;
+use super::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::worktrees::Worktree;
 
@@ -24,20 +23,18 @@ fn checked_out(dir: &Path) -> Result<(PathBuf, String), String> {
 }
 
 /// The issue the checkout at `path` is for: the one nit recorded when it
-/// made the worktree, else the one the branch's name contains.
-async fn issue_here(ctx: &Ctx<'_>, path: &str) -> Result<String, ProcedureError> {
+/// made the worktree, else the one the branch's name carries.
+async fn issue_here(ctx: &Ctx<'_>, path: &str) -> Result<IssueId, ProcedureError> {
     let dir = PathBuf::from(path);
-    let (top, branch) = spawn_blocking(move || checked_out(&dir))
-        .await
-        .map_err(|e| ProcedureError::Internal(e.to_string()))?
-        .map_err(ProcedureError::Failed)?;
-    if let Some(issue) = Worktree::find_by_path(&ctx.state.db, &top)
+    let (top, branch) =
+        ProcedureError::blocking(move || checked_out(&dir).map_err(ProcedureError::Failed)).await?;
+    if let Some(issue) = Worktree::find_by_path(&top, &ctx.state.db)
         .await?
-        .and_then(|worktree| worktree.issue().map(str::to_string))
+        .and_then(|worktree| worktree.issue().cloned())
     {
         return Ok(issue);
     }
-    extract_linear_identifier(&branch).ok_or_else(|| {
+    IssueId::in_branch(&branch).ok_or_else(|| {
         ProcedureError::Failed(format!(
             "the branch `{branch}` does not name a Linear issue: say which, as in \
              `nit issue show KRO-12`"
@@ -59,8 +56,11 @@ impl Procedure for IssueGet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<IssueInfo, ProcedureError> {
-        let identifier = match (&self.issue, &self.path) {
-            (Some(issue), _) => issue.clone(),
+        let id = match (&self.issue, &self.path) {
+            // A branch name is taken for the id it carries.
+            (Some(issue), _) => IssueId::in_branch(issue)
+                .ok_or(())
+                .or_else(|()| IssueId::parse(issue))?,
             (None, Some(path)) => issue_here(ctx, path).await?,
             (None, None) => {
                 return Err(ProcedureError::InvalidParams(
@@ -68,7 +68,12 @@ impl Procedure for IssueGet {
                 ))
             }
         };
-        let (issue, documents) = find_issue(ctx, &identifier, self.connection.as_deref()).await?;
-        Ok(issue_info(issue, documents))
+        let named = self
+            .connection
+            .as_deref()
+            .map(ConnectionName::parse)
+            .transpose()?;
+        let (issue, documents) = Found::find(ctx, &id, named.as_ref()).await?;
+        Ok(Found::info(issue, documents))
     }
 }

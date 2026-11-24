@@ -5,9 +5,9 @@ use serde_json::Value;
 
 use nit_api::prompt::PromptInfo;
 
-use super::current;
+use super::info;
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
-use crate::system_prompt;
+use crate::system_prompt::SystemPrompt;
 
 pub use nit_api::prompt::PromptReset;
 
@@ -22,7 +22,7 @@ impl Procedure for PromptReset {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<PromptInfo, ProcedureError> {
-        system_prompt::reset(&ctx.state.place.system_prompt_file)?;
-        current(&ctx.state.place.system_prompt_file)
+        let path = &ctx.state.place.system_prompt_file;
+        Ok(info(&SystemPrompt::reset(path)?, path))
     }
 }

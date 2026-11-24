@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use nit_api::agents::AgentLsOutput;
 
-use super::{blocking, listing, load};
+use super::{listing, load};
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
 
 pub use nit_api::agents::AgentLs;
@@ -24,6 +24,6 @@ impl Procedure for AgentLs {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentLsOutput, ProcedureError> {
         let path = ctx.state.place.config_file.clone();
-        blocking(move || listing(&load(&path)?)).await
+        ProcedureError::blocking(move || listing(&load(&path)?)).await
     }
 }

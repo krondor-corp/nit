@@ -4,12 +4,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::worktrees::WorktreeInfo;
+use nit_core::names::Branch;
 
-use super::info;
-use crate::server::procedures::repos::resolve;
+use crate::server::procedures::repos::RepoRef;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::worktrees::spawn::{run, Want};
-use crate::worktrees::{NewWorktree, Worktree};
+use crate::worktrees::{NewWorktree, Want, Worktree};
 
 pub use nit_api::worktrees::WorktreeCreate;
 
@@ -27,19 +26,21 @@ impl Procedure for WorktreeCreate {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeInfo, ProcedureError> {
-        let repo = resolve(ctx, self.repo.as_deref(), self.path.as_deref(), true).await?;
-        let worktree = Worktree::create(
-            &ctx.state.db,
-            &NewWorktree {
-                repo: &repo,
-                branch: &self.branch,
-                base: self.base.as_deref(),
-                issue: None,
-            },
-        )
-        .await?;
-        let made = info(&worktree);
-        tokio::spawn(run(ctx.state.clone(), worktree, Want::Worktree));
+        let branch = Branch::parse(&self.branch)?;
+        let place = RepoRef {
+            repo: self.repo.as_deref(),
+            path: self.path.as_deref(),
+        };
+        let repo = place.resolve_or_register(ctx).await?;
+        let new = NewWorktree {
+            repo: &repo,
+            branch: &branch,
+            base: self.base.as_deref(),
+            issue: None,
+        };
+        let worktree = Worktree::create(&new, &ctx.state.db).await?;
+        let made = WorktreeInfo::from(&worktree);
+        tokio::spawn(worktree.set_up(Want::Worktree, ctx.state.clone()));
         Ok(made)
     }
 }

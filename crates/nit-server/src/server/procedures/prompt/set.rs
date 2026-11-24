@@ -5,9 +5,10 @@ use serde_json::Value;
 
 use nit_api::prompt::PromptInfo;
 
-use super::current;
+use super::info;
+use crate::server::procedures::revision::Revision;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::system_prompt;
+use crate::system_prompt::SystemPrompt;
 
 pub use nit_api::prompt::PromptSet;
 
@@ -25,14 +26,14 @@ impl Procedure for PromptSet {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<PromptInfo, ProcedureError> {
         let path = &ctx.state.place.system_prompt_file;
-        if let Some(expected) = &self.expect_revision {
-            if &current(path)?.revision != expected {
+        if let Some(read) = &self.expect_revision {
+            let now = SystemPrompt::load(path)?;
+            if !Revision::of(now.text()).is(read) {
                 return Err(ProcedureError::Failed(
                     "the system prompt changed since it was read: read it again".to_string(),
                 ));
             }
         }
-        system_prompt::save(path, &self.text)?;
-        current(path)
+        Ok(info(&SystemPrompt::save(path, &self.text)?, path))
     }
 }

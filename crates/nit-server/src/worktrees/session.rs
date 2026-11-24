@@ -1,0 +1,124 @@
+//! [`SessionFiles`] — what a worker's session is started with: where to
+//! report, which worker it is, and the system prompt for its agent.
+//!
+//! Both are files under the data directory, read by the session as it
+//! starts, so nothing of them is on a command line.
+
+use std::fs;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use nit_core::agents::sh_quote;
+use nit_core::hooks::WORKER_ENV;
+use nit_core::paths::SOCKET_ENV;
+use nit_core::Provider;
+
+use super::worktree::Worktree;
+use crate::state::AppState;
+use crate::system_prompt::{Facts, SystemPrompt};
+
+/// Where workers' files are kept, under the data directory.
+const DIR: &str = "workers";
+
+pub(super) struct SessionFiles {
+    /// Sourced by the session: the daemon's socket and the worker's id.
+    env: PathBuf,
+    /// The system prompt, filled in for this worker.
+    system_prompt: PathBuf,
+}
+
+impl SessionFiles {
+    /// The files of `worktree`'s session, whether or not they exist.
+    pub(super) fn of(worktree: &Worktree, state: &AppState) -> Self {
+        let dir = state.place.data_dir.join(DIR);
+        let id = worktree.id();
+        Self {
+            env: dir.join(format!("{id}.env")),
+            system_prompt: dir.join(format!("{id}.prompt.md")),
+        }
+    }
+
+    /// Write both, for a session that will run in `cwd`.
+    pub(super) fn write(
+        &self,
+        worktree: &Worktree,
+        cwd: &Path,
+        state: &AppState,
+    ) -> Result<(), String> {
+        let prompt = SystemPrompt::load(&state.place.system_prompt_file)
+            .map_err(|e| e.to_string())?
+            .render(&Facts {
+                repo: worktree.repo(),
+                branch: worktree.branch(),
+                worktree: cwd,
+                issue: worktree.issue(),
+            });
+        let env = format!(
+            "export {SOCKET_ENV}={}\nexport {WORKER_ENV}={}\n",
+            sh_quote(&state.place.socket.to_string_lossy()),
+            sh_quote(&worktree.id().to_string()),
+        );
+        Self::put(&self.system_prompt, &prompt)
+            .and_then(|()| Self::put(&self.env, &env))
+            .map_err(|(path, e)| format!("{}: {e}", path.display()))
+    }
+
+    /// Write a file only this account can read.
+    fn put<'a>(path: &'a Path, text: &str) -> Result<(), (&'a Path, io::Error)> {
+        let write = || {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(path, text)?;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+        };
+        write().map_err(|e| (path, e))
+    }
+
+    /// The `sh` line the session runs: its environment, then the agent
+    /// (`agent` is the line that starts it) with the system prompt, and
+    /// `prompt` as its last argument.
+    pub(super) fn line(&self, agent: &str, provider: Provider, prompt: Option<&str>) -> String {
+        let mut line = format!(
+            ". {} && {agent} {}",
+            sh_quote(&self.env.to_string_lossy()),
+            provider.system_prompt_words(&self.system_prompt),
+        );
+        if let Some(prompt) = prompt {
+            line.push(' ');
+            line.push_str(&sh_quote(prompt));
+        }
+        line
+    }
+
+    pub(super) fn remove(&self) {
+        let _ = fs::remove_file(&self.env);
+        let _ = fs::remove_file(&self.system_prompt);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_sources_its_environment_then_runs_the_agent_with_the_prompt() {
+        let files = SessionFiles {
+            env: PathBuf::from("/data/workers/w.env"),
+            system_prompt: PathBuf::from("/data/workers/w.prompt.md"),
+        };
+        let line = files.line(
+            "'claude' '--model' 'x'",
+            Provider::ClaudeCode,
+            Some("fix Ada's bug"),
+        );
+        assert_eq!(
+            line,
+            ". '/data/workers/w.env' && 'claude' '--model' 'x' \
+             --append-system-prompt \"$(cat '/data/workers/w.prompt.md')\" 'fix Ada'\\''s bug'"
+        );
+        let bare = files.line("'claude'", Provider::ClaudeCode, None);
+        assert!(bare.ends_with(".prompt.md')\""), "{bare}");
+    }
+}

@@ -4,9 +4,8 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::linear::ConnectionInfo;
+use nit_core::names::ConnectionName;
 
-use super::connection_info;
-use crate::linear::client::Client;
 use crate::linear::{Connection, Linear};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -25,15 +24,20 @@ impl Procedure for LinearConnect {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<ConnectionInfo, ProcedureError> {
+        let name = ConnectionName::parse(&self.name)?;
         let key = self.api_key.trim();
         // Nothing is kept until Linear has accepted the key.
-        let linear = Linear::from(Client::new(&ctx.state.place.linear_url, key));
-        let account = linear.viewer().await?;
-        let connection = Connection::save(&ctx.state.db, &self.name, key).await?;
+        let account = Linear::new(&ctx.state.place.linear_url, key)
+            .viewer()
+            .await?;
+        let connection = Connection::save(&name, key, &ctx.state.db).await?;
         let who = match account.email {
             Some(email) => format!("{} <{email}>", account.name),
             None => account.name,
         };
-        Ok(connection_info(&connection, Some(who)))
+        Ok(ConnectionInfo {
+            account: Some(who),
+            ..ConnectionInfo::from(&connection)
+        })
     }
 }

@@ -13,6 +13,9 @@ use std::env;
 use std::path::PathBuf;
 
 const SOCKET_FILE: &str = "nit.sock";
+/// The variable that says where the daemon's socket is. A worker's
+/// session is started with it set.
+pub const SOCKET_ENV: &str = "NIT_SOCKET";
 
 fn non_empty(name: &str) -> Option<PathBuf> {
     env::var_os(name)
@@ -40,5 +43,5 @@ pub fn data_dir() -> Option<PathBuf> {
 
 /// The unix socket the daemon listens on and the command line calls.
 pub fn socket_path() -> Option<PathBuf> {
-    non_empty("NIT_SOCKET").or_else(|| data_dir().map(|dir| dir.join(SOCKET_FILE)))
+    non_empty(SOCKET_ENV).or_else(|| data_dir().map(|dir| dir.join(SOCKET_FILE)))
 }

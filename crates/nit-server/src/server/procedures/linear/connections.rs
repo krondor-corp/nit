@@ -3,9 +3,8 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::linear::LinearLsOutput;
+use nit_api::linear::{ConnectionInfo, LinearLsOutput};
 
-use super::connection_info;
 use crate::linear::Connection;
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
 
@@ -22,12 +21,9 @@ impl Procedure for LinearLs {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<LinearLsOutput, ProcedureError> {
-        let connections = Connection::list(&ctx.state.db).await?;
+        let connections = Connection::ls(&ctx.state.db).await?;
         Ok(LinearLsOutput {
-            connections: connections
-                .iter()
-                .map(|connection| connection_info(connection, None))
-                .collect(),
+            connections: connections.iter().map(ConnectionInfo::from).collect(),
         })
     }
 }

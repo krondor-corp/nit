@@ -1,0 +1,543 @@
+//! [`Worktree`] — a worktree nit tracks, and its queries.
+//!
+//! State is the row. It is changed as things happen (each change is a
+//! method here) and never inferred by scanning a repo: a worktree made
+//! by hand is not nit's.
+
+use std::path::Path;
+
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+use nit_api::worktrees::{Activity, Phase, WorktreeState};
+use nit_core::names::{AgentName, Branch, IssueId, RepoName};
+
+use crate::database::{Database, DbText, DbUuid};
+use crate::mux::Multiplexer;
+use crate::repos::Repo;
+
+/// A worktree, with its repo's name and checkout and its parent's
+/// branch joined in: what every read gives.
+const SELECT: &str = r#"
+    SELECT w.id, r.name AS repo, r.path AS repo_path, w.branch, w.base,
+           p.branch AS parent, w.path, w.issue, w.state, w.phase, w.error, w.prompt,
+           w.agent, w.picked_up, w.mux, w.session, w.activity, w.created_at, w.updated_at
+    FROM worktrees w
+    JOIN repos r ON r.id = w.repo_id
+    LEFT JOIN worktrees p ON p.id = w.parent_id
+"#;
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Worktree {
+    id: DbUuid,
+    repo: DbText<RepoName>,
+    repo_path: String,
+    branch: DbText<Branch>,
+    base: Option<String>,
+    parent: Option<DbText<Branch>>,
+    path: Option<String>,
+    issue: Option<DbText<IssueId>>,
+    state: DbText<WorktreeState>,
+    phase: Option<DbText<Phase>>,
+    error: Option<String>,
+    prompt: Option<String>,
+    agent: Option<DbText<AgentName>>,
+    picked_up: bool,
+    mux: Option<String>,
+    session: Option<String>,
+    activity: Option<DbText<Activity>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WorktreeError {
+    #[error("nit already tracks a worktree for `{branch}` in `{repo}`")]
+    Taken { repo: RepoName, branch: Branch },
+    #[error("`{repo}` already has a worker on `{branch}`")]
+    Busy { repo: RepoName, branch: Branch },
+    #[error("{issue} is already being worked in `{repo}`, on `{branch}`")]
+    IssueTaken {
+        issue: IssueId,
+        repo: RepoName,
+        branch: Branch,
+    },
+    #[error("nit tracks no worktree for `{branch}` in `{repo}`: see `nit wt ls`")]
+    NotFound { repo: RepoName, branch: Branch },
+    #[error("no worker `{0}`")]
+    UnknownId(Uuid),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+/// A worktree to make.
+pub struct NewWorktree<'a> {
+    pub repo: &'a Repo,
+    pub branch: &'a Branch,
+    /// What a new branch forks from: any ref. `None` is the repo's
+    /// default.
+    pub base: Option<&'a str>,
+    /// The Linear issue it is for.
+    pub issue: Option<&'a IssueId>,
+}
+
+/// An agent to start in a worktree.
+pub struct NewAgent<'a> {
+    /// The worktree whose agent this one reports to.
+    pub parent: Option<&'a Worktree>,
+    pub prompt: Option<&'a str>,
+    /// Which agent, when the spawn names one.
+    pub agent: Option<&'a AgentName>,
+}
+
+impl Worktree {
+    pub fn id(&self) -> Uuid {
+        self.id.into()
+    }
+
+    /// Its repo's name.
+    pub fn repo(&self) -> &RepoName {
+        &self.repo
+    }
+
+    /// Its repo's main checkout.
+    pub fn repo_path(&self) -> &Path {
+        Path::new(&self.repo_path)
+    }
+
+    pub fn branch(&self) -> &Branch {
+        &self.branch
+    }
+
+    pub fn base(&self) -> Option<&str> {
+        self.base.as_deref()
+    }
+
+    /// The branch of the worktree whose agent this one's reports to.
+    pub fn parent(&self) -> Option<&Branch> {
+        self.parent.as_deref()
+    }
+
+    /// Where it is. Unset when setup failed before making one — a
+    /// worktree that was already there is not nit's to remove.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref().map(Path::new)
+    }
+
+    /// The Linear issue it is for.
+    pub fn issue(&self) -> Option<&IssueId> {
+        self.issue.as_deref()
+    }
+
+    pub fn state(&self) -> WorktreeState {
+        *self.state
+    }
+
+    /// While starting, the step under way; once failed, the one that
+    /// failed.
+    pub fn phase(&self) -> Option<Phase> {
+        self.phase.as_deref().copied()
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    pub fn prompt(&self) -> Option<&str> {
+        self.prompt.as_deref()
+    }
+
+    /// The agent in it: the one its spawn named, or, once setup has
+    /// reached the session, the one that was chosen for it.
+    pub fn agent(&self) -> Option<&AgentName> {
+        self.agent.as_deref()
+    }
+
+    /// Whether pickup started its agent, by a rule, and not a person.
+    pub fn picked_up(&self) -> bool {
+        self.picked_up
+    }
+
+    /// The multiplexer its agent's session is in.
+    pub fn mux(&self) -> Option<&str> {
+        self.mux.as_deref()
+    }
+
+    pub fn session(&self) -> Option<&str> {
+        self.session.as_deref()
+    }
+
+    pub fn activity(&self) -> Option<Activity> {
+        self.activity.as_deref().copied()
+    }
+
+    pub fn created_at(&self) -> &DateTime<Utc> {
+        &self.created_at
+    }
+
+    pub fn updated_at(&self) -> &DateTime<Utc> {
+        &self.updated_at
+    }
+
+    /// Whether it has, or had, an agent: whether it is a worker.
+    pub fn is_worker(&self) -> bool {
+        self.agent.is_some() || self.session.is_some()
+    }
+
+    /// What its session is grouped under in the multiplexer: its repo.
+    pub fn group(&self) -> String {
+        format!("nit-{}", *self.repo)
+    }
+
+    /// The worktree in a few words, for logs.
+    pub fn label(&self) -> String {
+        format!("{} {}", *self.repo, *self.branch)
+    }
+
+    /// Record a new worktree, `starting`. A branch has one: of two
+    /// requests for the same branch, the second gets
+    /// [`WorktreeError::Taken`]. The table's unique constraint decides,
+    /// not a check made first.
+    pub async fn create(new: &NewWorktree<'_>, db: &Database) -> Result<Self, WorktreeError> {
+        let id = DbUuid::new();
+        let now = Utc::now();
+        let inserted = sqlx::query(
+            r#"
+            INSERT INTO worktrees (id, repo_id, branch, base, issue, state, phase, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(id)
+        .bind(DbUuid::from(new.repo.id()))
+        .bind(new.branch.as_str())
+        .bind(new.base)
+        .bind(new.issue.map(IssueId::to_string))
+        .bind(WorktreeState::Starting.as_str())
+        .bind(Phase::Worktree.as_str())
+        .bind(now)
+        .bind(now)
+        .execute(&**db)
+        .await;
+        match inserted {
+            Ok(_) => Ok(Self::by_id(id, db).await?),
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(WorktreeError::Taken {
+                repo: new.repo.name().clone(),
+                branch: new.branch.clone(),
+            }),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    async fn by_id(id: DbUuid, db: &Database) -> Result<Self, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} WHERE w.id = ?"))
+            .bind(id)
+            .fetch_one(&**db)
+            .await
+    }
+
+    pub async fn find_by_id(id: Uuid, db: &Database) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} WHERE w.id = ?"))
+            .bind(DbUuid::from(id))
+            .fetch_optional(&**db)
+            .await
+    }
+
+    pub async fn find_by_branch(
+        repo: &RepoName,
+        branch: &Branch,
+        db: &Database,
+    ) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} WHERE r.name = ? AND w.branch = ?"))
+            .bind(repo.as_str())
+            .bind(branch.as_str())
+            .fetch_optional(&**db)
+            .await
+    }
+
+    /// The worktree that is for this Linear issue.
+    pub async fn find_by_issue(
+        issue: &IssueId,
+        db: &Database,
+    ) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} WHERE w.issue = ?"))
+            .bind(issue.to_string())
+            .fetch_optional(&**db)
+            .await
+    }
+
+    /// The worktree at `path`.
+    pub async fn find_by_path(path: &Path, db: &Database) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} WHERE w.path = ?"))
+            .bind(path.to_string_lossy().as_ref())
+            .fetch_optional(&**db)
+            .await
+    }
+
+    /// The worktree for `branch` in `repo`, which must be one nit tracks.
+    pub async fn tracked(
+        repo: &RepoName,
+        branch: &Branch,
+        db: &Database,
+    ) -> Result<Self, WorktreeError> {
+        Self::find_by_branch(repo, branch, db)
+            .await?
+            .ok_or_else(|| WorktreeError::NotFound {
+                repo: repo.clone(),
+                branch: branch.clone(),
+            })
+    }
+
+    /// Every worktree, by repo then oldest first.
+    pub async fn ls(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("{SELECT} ORDER BY r.name, w.created_at, w.branch"))
+            .fetch_all(&**db)
+            .await
+    }
+
+    /// One repo's worktrees, oldest first.
+    pub async fn ls_by_repo(repo: &RepoName, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "{SELECT} WHERE r.name = ? ORDER BY w.created_at, w.branch"
+        ))
+        .bind(repo.as_str())
+        .fetch_all(&**db)
+        .await
+    }
+
+    /// How many workers pickup started are starting or running now.
+    pub async fn count_picked_up(db: &Database) -> Result<u32, sqlx::Error> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM worktrees WHERE picked_up = 1 AND state IN (?, ?)",
+        )
+        .bind(WorktreeState::Starting.as_str())
+        .bind(WorktreeState::Running.as_str())
+        .fetch_one(&**db)
+        .await?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    /// Worktrees still `starting` belong to a daemon that stopped
+    /// mid-setup: nothing is setting them up any more. Run once, as the
+    /// daemon starts. How many there were.
+    pub async fn fail_interrupted(db: &Database) -> Result<u64, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE worktrees SET state = ?, error = ?, updated_at = ? WHERE state = ?",
+        )
+        .bind(WorktreeState::Failed.as_str())
+        .bind("the daemon stopped while this was being set up")
+        .bind(Utc::now())
+        .bind(WorktreeState::Starting.as_str())
+        .execute(&**db)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    async fn reload(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        *self = Self::by_id(self.id, db).await?;
+        Ok(())
+    }
+
+    /// Setup has reached `phase`.
+    pub async fn enter(&mut self, phase: Phase, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET phase = ?, updated_at = ? WHERE id = ?")
+            .bind(phase.as_str())
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// The worktree at `path` is nit's to remove; `None` when it turned
+    /// out not to be.
+    pub async fn claim(&mut self, path: Option<&Path>, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET path = ?, updated_at = ? WHERE id = ?")
+            .bind(path.map(|p| p.to_string_lossy().to_string()))
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// Setup failed in the phase it was in. What was made is kept.
+    pub async fn fail(&mut self, error: &str, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET state = ?, error = ?, updated_at = ? WHERE id = ?")
+            .bind(WorktreeState::Failed.as_str())
+            .bind(error)
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// It is made, and has no agent.
+    pub async fn ready(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET state = ?, phase = NULL, updated_at = ? WHERE id = ?")
+            .bind(WorktreeState::Ready.as_str())
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// Ask for an agent in this worktree. Only one that has none running
+    /// can be given one: a worktree being set up, with a session up, or
+    /// whose own setup failed, is [`WorktreeError::Busy`]. Leaves it
+    /// `starting`, at the phase `from`, and no longer marked as picked
+    /// up: whoever asks now is who started it.
+    pub async fn want_agent(
+        &mut self,
+        agent: &NewAgent<'_>,
+        from: Phase,
+        db: &Database,
+    ) -> Result<(), WorktreeError> {
+        let asked = sqlx::query(
+            r#"
+            UPDATE worktrees
+            SET parent_id = ?, prompt = ?, agent = ?, state = ?, phase = ?, activity = NULL,
+                error = NULL, session = NULL, picked_up = 0, updated_at = ?
+            WHERE id = ?
+              AND (state IN (?, ?) OR (state = ? AND phase = ?) OR (state = ? AND phase = ?))
+            "#,
+        )
+        .bind(agent.parent.map(|parent| parent.id))
+        .bind(agent.prompt)
+        .bind(agent.agent.map(AgentName::as_str))
+        .bind(WorktreeState::Starting.as_str())
+        .bind(from.as_str())
+        .bind(Utc::now())
+        .bind(self.id)
+        .bind(WorktreeState::Ready.as_str())
+        .bind(WorktreeState::Exited.as_str())
+        // One that was just made for this, and nothing else has touched.
+        .bind(WorktreeState::Starting.as_str())
+        .bind(Phase::Worktree.as_str())
+        // One whose worktree is fine and whose agent never started.
+        .bind(WorktreeState::Failed.as_str())
+        .bind(Phase::Session.as_str())
+        .execute(&**db)
+        .await?;
+        if asked.rows_affected() == 0 {
+            return Err(WorktreeError::Busy {
+                repo: self.repo().clone(),
+                branch: self.branch().clone(),
+            });
+        }
+        Ok(self.reload(db).await?)
+    }
+
+    /// The agent that was chosen for it.
+    pub async fn choose_agent(
+        &mut self,
+        agent: &AgentName,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET agent = ?, updated_at = ? WHERE id = ?")
+            .bind(agent.as_str())
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// The Linear issue it is for.
+    pub async fn set_issue(&mut self, issue: &IssueId, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET issue = ?, updated_at = ? WHERE id = ?")
+            .bind(issue.to_string())
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// Pickup started this one's agent: it counts against the cap.
+    pub async fn mark_picked_up(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET picked_up = 1 WHERE id = ?")
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// Its agent's session is up, in `mux`.
+    pub async fn started(
+        &mut self,
+        mux: &str,
+        session: &str,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            UPDATE worktrees
+            SET state = ?, phase = NULL, mux = ?, session = ?, updated_at = ?
+            WHERE id = ?
+            "#,
+        )
+        .bind(WorktreeState::Running.as_str())
+        .bind(mux)
+        .bind(session)
+        .bind(Utc::now())
+        .bind(self.id)
+        .execute(&**db)
+        .await?;
+        self.reload(db).await
+    }
+
+    /// What the agent's hook says it is doing.
+    pub async fn report(&mut self, activity: Activity, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET activity = ?, updated_at = ? WHERE id = ?")
+            .bind(activity.as_str())
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// Look at a running worker's session, and record it as exited if it
+    /// is gone. Asked when the worktree is read, not on a timer: nothing
+    /// here can go stale. A multiplexer that can't be asked changes
+    /// nothing.
+    pub async fn observe(&mut self, mux: &dyn Multiplexer, db: &Database) {
+        if self.state() != WorktreeState::Running || self.mux() != Some(mux.name()) {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        match mux.alive(&session).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let marked = sqlx::query(
+                    r#"
+                    UPDATE worktrees SET state = ?, activity = NULL, updated_at = ?
+                    WHERE id = ? AND state = ?
+                    "#,
+                )
+                .bind(WorktreeState::Exited.as_str())
+                .bind(Utc::now())
+                .bind(self.id)
+                .bind(WorktreeState::Running.as_str())
+                .execute(&**db)
+                .await;
+                if let Err(e) = marked.and(self.reload(db).await) {
+                    tracing::warn!("could not record {} as exited: {e}", self.label());
+                }
+            }
+            Err(e) => tracing::warn!("could not ask {} about {session}: {e}", mux.name()),
+        }
+    }
+
+    pub async fn delete(self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM worktrees WHERE id = ?")
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        Ok(())
+    }
+}

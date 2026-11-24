@@ -3,9 +3,8 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::repos::RepoLsOutput;
+use nit_api::repos::{RepoInfo, RepoLsOutput};
 
-use super::info;
 use crate::repos::Repo;
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
 
@@ -23,7 +22,8 @@ impl Procedure for RepoLs {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<RepoLsOutput, ProcedureError> {
-        let repos = Repo::list(&ctx.state.db).await?.iter().map(info).collect();
+        let repos = Repo::ls(&ctx.state.db).await?;
+        let repos = repos.iter().map(RepoInfo::from).collect();
         Ok(RepoLsOutput { repos })
     }
 }

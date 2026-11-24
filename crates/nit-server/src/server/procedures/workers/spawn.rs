@@ -4,14 +4,13 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::worktrees::{Phase, WorktreeInfo};
+use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
-use super::info;
 use crate::linear::{Document, Issue};
 use crate::repos::Repo;
-use crate::server::procedures::linear::find_issue;
+use crate::server::procedures::linear::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::worktrees::spawn::{load_agents, run, Want};
-use crate::worktrees::{NewAgent, NewWorktree, Worktree, WorktreeError};
+use crate::worktrees::{NewAgent, NewWorktree, Want, Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerSpawn;
 
@@ -33,52 +32,49 @@ impl Procedure for WorkerSpawn {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeInfo, ProcedureError> {
         let db = &ctx.state.db;
-        let repo = Repo::find(db, &self.repo).await?;
+        let repo = Repo::named(&RepoName::parse(&self.repo)?, db).await?;
         let parent = match &self.parent {
-            Some(branch) => Some(Worktree::find(db, repo.name(), branch).await?),
+            Some(branch) => {
+                Some(Worktree::tracked(repo.name(), &Branch::parse(branch)?, db).await?)
+            }
             None => None,
         };
         // Looked up now, so a name that isn't there is refused before
         // anything is made.
-        if let Some(name) = &self.agent {
-            let agents = load_agents(ctx.state)
-                .await
-                .map_err(|e| ProcedureError::Failed(e.to_string()))?;
-            agents
-                .get(name)
-                .map_err(|e| ProcedureError::Failed(e.to_string()))?;
+        let agent = self.agent.as_deref().map(AgentName::parse).transpose()?;
+        if let Some(name) = &agent {
+            let config = ctx.state.config().await.map_err(ProcedureError::failed)?;
+            config.get(name).map_err(ProcedureError::failed)?;
         }
+        let mut branch = self.branch.as_deref().map(Branch::parse).transpose()?;
 
         // An issue brings its branch and the start of the prompt.
         let mut issue_id = None;
-        let mut branch = self.branch.clone();
         let mut prompt = self.prompt.clone();
         if let Some(asked) = &self.issue {
-            let (issue, documents) = find_issue(ctx, asked, None).await?;
+            let (issue, documents) = Found::find(ctx, &IssueId::parse(asked)?, None).await?;
             // It is worked in one place: the worktree it already has.
-            if let Some(tracked) = Worktree::find_by_issue(db, &issue.identifier).await? {
+            if let Some(tracked) = Worktree::find_by_issue(&issue.id, db).await? {
                 let same = tracked.repo() == repo.name()
-                    && branch.as_deref().is_none_or(|b| b == tracked.branch());
+                    && branch.as_ref().is_none_or(|b| b == tracked.branch());
                 if !same {
                     return Err(WorktreeError::IssueTaken {
-                        issue: issue.identifier,
-                        repo: tracked.repo().to_string(),
-                        branch: tracked.branch().to_string(),
+                        issue: issue.id,
+                        repo: tracked.repo().clone(),
+                        branch: tracked.branch().clone(),
                     }
                     .into());
                 }
-                branch = Some(tracked.branch().to_string());
+                branch = Some(tracked.branch().clone());
             }
             if branch.is_none() {
-                branch = Some(
-                    issue
-                        .branch_name
-                        .clone()
-                        .unwrap_or_else(|| issue.identifier.to_lowercase()),
-                );
+                // Linear's name for it, else the id itself.
+                let named = issue.branch_name.clone();
+                let named = named.unwrap_or_else(|| issue.id.to_string().to_lowercase());
+                branch = Some(Branch::parse(&named)?);
             }
             prompt = Some(brief(&issue, &documents, self.prompt.as_deref()));
-            issue_id = Some(issue.identifier);
+            issue_id = Some(issue.id);
         }
         let Some(branch) = branch else {
             return Err(ProcedureError::InvalidParams(
@@ -86,23 +82,24 @@ impl Procedure for WorkerSpawn {
             ));
         };
 
-        let agent = NewAgent {
+        let wanted = NewAgent {
             parent: parent.as_ref(),
             prompt: prompt.as_deref(),
-            agent: self.agent.as_deref(),
+            agent: agent.as_ref(),
         };
         // A worktree nit already tracks for the branch is used; its
         // setup is not run again.
-        let (mut worktree, from) = match Worktree::find(db, repo.name(), &branch).await {
-            Ok(tracked) => (tracked, Phase::Session),
-            Err(WorktreeError::NotFound { .. }) => {
+        let tracked = Worktree::find_by_branch(repo.name(), &branch, db).await?;
+        let (mut worktree, from) = match tracked {
+            Some(tracked) => (tracked, Phase::Session),
+            None => {
                 let new = NewWorktree {
                     repo: &repo,
                     branch: &branch,
                     base: self.base.as_deref(),
-                    issue: issue_id.as_deref(),
+                    issue: issue_id.as_ref(),
                 };
-                match Worktree::create(db, &new).await {
+                match Worktree::create(&new, db).await {
                     Ok(made) => (made, Phase::Worktree),
                     // Another spawn of the branch got there first.
                     Err(WorktreeError::Taken { repo, branch }) => {
@@ -111,14 +108,13 @@ impl Procedure for WorkerSpawn {
                     Err(e) => return Err(e.into()),
                 }
             }
-            Err(e) => return Err(e.into()),
         };
-        worktree.want_agent(db, &agent, from).await?;
+        worktree.want_agent(&wanted, from, db).await?;
         if let Some(issue) = &issue_id {
-            worktree.set_issue(db, issue).await?;
+            worktree.set_issue(issue, db).await?;
         }
-        let spawned = info(&worktree);
-        tokio::spawn(run(ctx.state.clone(), worktree, Want::Agent));
+        let spawned = WorktreeInfo::from(&worktree);
+        tokio::spawn(worktree.set_up(Want::Agent, ctx.state.clone()));
         Ok(spawned)
     }
 }
@@ -128,7 +124,7 @@ impl Procedure for WorkerSpawn {
 fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
     let mut text = format!(
         "You are working on the Linear issue {}: {}\n{}\n",
-        issue.identifier, issue.title, issue.url
+        issue.id, issue.title, issue.url
     );
     if let Some(description) = &issue.description {
         text.push_str(&format!("\n{}\n", description.trim()));
@@ -143,7 +139,7 @@ fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
     }
     text.push_str(&format!(
         "\n`nit issue show {}` prints the issue and its documents again.\n",
-        issue.identifier
+        issue.id
     ));
     if let Some(extra) = extra {
         text.push_str(&format!("\n{}\n", extra.trim()));
@@ -153,15 +149,15 @@ fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use nit_core::names::TeamKey;
+
     use super::*;
 
     #[test]
     fn an_agent_started_on_an_issue_is_told_the_issue_its_documents_and_what_was_added() {
         let issue = Issue {
-            id: "uuid".to_string(),
-            sort_order: 0.0,
-            assignee: None,
-            identifier: "KRO-12".to_string(),
+            uuid: "uuid".to_string(),
+            id: IssueId::parse("KRO-12").unwrap(),
             title: "Sync loses edits".to_string(),
             description: Some("Edits made offline vanish.\n".to_string()),
             url: "https://linear.app/k/issue/KRO-12".to_string(),
@@ -169,12 +165,14 @@ mod tests {
             state: "Todo".to_string(),
             state_type: "unstarted".to_string(),
             priority: 2,
-            team: "KRO".to_string(),
+            sort_order: 0.0,
+            assignee: None,
+            team: TeamKey::parse("KRO").unwrap(),
             project: None,
             parent: None,
             labels: Vec::new(),
             blocked_by: Vec::new(),
-            document_slugs: Vec::new(),
+            documents: Vec::new(),
         };
         let documents = [Document {
             title: "Sync plan".to_string(),

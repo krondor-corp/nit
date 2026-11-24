@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::harness::{Harness, Provider};
+use crate::names::{AgentName, HarnessName, RepoName};
 use crate::paths::config_dir;
 use crate::pickup::{Pickup, RepoRules, DEFAULT_MAX_WORKERS};
 
@@ -97,6 +98,14 @@ harness = "claude"
 /// The harness, and so the agent, there is when none is configured.
 pub const BUILTIN: &str = "claude";
 
+fn builtin_harness() -> HarnessName {
+    HarnessName::parse(BUILTIN).expect("the built-in name is a harness name")
+}
+
+fn builtin_agent() -> AgentName {
+    AgentName::parse(BUILTIN).expect("the built-in name is an agent name")
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum AgentsError {
     #[error("could not work out a config directory: set NIT_CONFIG_DIR or HOME")]
@@ -111,7 +120,7 @@ pub enum AgentsError {
     Invalid { path: PathBuf, msg: String },
     #[error("there is no agent `{name}` on this machine: there is {known} ({path})")]
     Unknown {
-        name: String,
+        name: AgentName,
         known: String,
         path: PathBuf,
     },
@@ -165,10 +174,10 @@ pub fn config_path() -> Result<PathBuf, AgentsError> {
 }
 
 /// A harness and a model: what a worker's session runs.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Agent {
-    harness: String,
+    harness: HarnessName,
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
@@ -179,7 +188,7 @@ pub struct Agent {
 
 impl Agent {
     /// The name of the harness it runs in.
-    pub fn harness(&self) -> &str {
+    pub fn harness(&self) -> &HarnessName {
         &self.harness
     }
 
@@ -202,11 +211,11 @@ struct HarnessEntry {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct File {
-    default: Option<String>,
-    harnesses: BTreeMap<String, HarnessEntry>,
-    agents: BTreeMap<String, Agent>,
+    default: Option<AgentName>,
+    harnesses: BTreeMap<HarnessName, HarnessEntry>,
+    agents: BTreeMap<AgentName, Agent>,
     max_workers: Option<u32>,
-    repos: BTreeMap<String, RepoRules>,
+    repos: BTreeMap<RepoName, RepoRules>,
 }
 
 /// The harnesses and agents on this machine, and which agent a spawn
@@ -214,9 +223,9 @@ struct File {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agents {
     path: PathBuf,
-    default: String,
-    harnesses: BTreeMap<String, Harness>,
-    agents: BTreeMap<String, Agent>,
+    default: AgentName,
+    harnesses: BTreeMap<HarnessName, Harness>,
+    agents: BTreeMap<AgentName, Agent>,
     pickup: Pickup,
 }
 
@@ -249,9 +258,6 @@ impl Agents {
 
         let mut harnesses = BTreeMap::new();
         for (name, entry) in file.harnesses {
-            if !is_name(&name) {
-                return Err(invalid(not_a_name("a harness", &name)));
-            }
             let bin = entry
                 .bin
                 .unwrap_or_else(|| entry.provider.bin().to_string());
@@ -276,23 +282,25 @@ impl Agents {
             );
         }
         if harnesses.is_empty() {
-            harnesses.insert(BUILTIN.to_string(), Harness::of(Provider::ClaudeCode));
+            harnesses.insert(builtin_harness(), Harness::of(Provider::ClaudeCode));
         }
 
         let mut agents = file.agents;
         if agents.is_empty() {
             for name in harnesses.keys() {
+                // An agent of the harness's own name. The two kinds of
+                // name allow the same characters.
                 let agent = Agent {
                     harness: name.clone(),
-                    ..Agent::default()
+                    model: None,
+                    args: Vec::new(),
+                    env: BTreeMap::new(),
                 };
-                agents.insert(name.clone(), agent);
+                let called = AgentName::parse(name.as_str()).map_err(|e| invalid(e.to_string()))?;
+                agents.insert(called, agent);
             }
         }
         for (name, agent) in &agents {
-            if !is_name(name) {
-                return Err(invalid(not_a_name("an agent", name)));
-            }
             if !harnesses.contains_key(&agent.harness) {
                 return Err(invalid(format!(
                     "agents.{name}: there is no harness `{}`",
@@ -309,17 +317,20 @@ impl Agents {
             }
         }
 
+        let only = (agents.len() == 1)
+            .then(|| agents.keys().next().cloned())
+            .flatten();
         let default =
-            match file.default {
-                Some(name) if agents.contains_key(&name) => name,
-                Some(name) => {
+            match (file.default, only) {
+                (Some(name), _) if agents.contains_key(&name) => name,
+                (Some(name), _) => {
                     return Err(invalid(format!(
                         "`default = \"{name}\"` names an agent that isn't listed"
                     )))
                 }
-                None if agents.len() == 1 => agents.keys().next().cloned().unwrap_or_default(),
-                None if agents.contains_key(BUILTIN) => BUILTIN.to_string(),
-                None => return Err(invalid(
+                (None, Some(only)) => only,
+                (None, None) if agents.contains_key(&builtin_agent()) => builtin_agent(),
+                (None, None) => return Err(invalid(
                     "there is more than one agent and none is `claude`: say which with `default`"
                         .to_string(),
                 )),
@@ -381,13 +392,13 @@ impl Agents {
     }
 
     /// The name of the agent a spawn gets when it names none.
-    pub fn default_name(&self) -> &str {
+    pub fn default_name(&self) -> &AgentName {
         &self.default
     }
 
-    pub fn get(&self, name: &str) -> Result<&Agent, AgentsError> {
+    pub fn get(&self, name: &AgentName) -> Result<&Agent, AgentsError> {
         self.agents.get(name).ok_or_else(|| AgentsError::Unknown {
-            name: name.to_string(),
+            name: name.clone(),
             known: self
                 .agents
                 .keys()
@@ -404,17 +415,13 @@ impl Agents {
     }
 
     /// Every agent, by name.
-    pub fn agents(&self) -> impl Iterator<Item = (&str, &Agent)> {
-        self.agents
-            .iter()
-            .map(|(name, agent)| (name.as_str(), agent))
+    pub fn agents(&self) -> impl Iterator<Item = (&AgentName, &Agent)> {
+        self.agents.iter()
     }
 
     /// Every harness, by name.
-    pub fn harnesses(&self) -> impl Iterator<Item = (&str, &Harness)> {
-        self.harnesses
-            .iter()
-            .map(|(name, harness)| (name.as_str(), harness))
+    pub fn harnesses(&self) -> impl Iterator<Item = (&HarnessName, &Harness)> {
+        self.harnesses.iter()
     }
 
     /// The `sh` line that starts `agent`, without a prompt: its
@@ -444,17 +451,6 @@ impl Agents {
 /// `text` as one `sh` word.
 pub fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
-}
-
-fn not_a_name(what: &str, name: &str) -> String {
-    format!("`{name}` is not {what} name: use letters, digits, `-` and `_`")
-}
-
-fn is_name(raw: &str) -> bool {
-    !raw.is_empty()
-        && raw
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 fn is_variable(raw: &str) -> bool {
@@ -506,13 +502,13 @@ mod tests {
     }
 
     fn line(agents: &Agents, name: &str) -> String {
-        agents.line(agents.get(name).unwrap())
+        agents.line(agents.get(&AgentName::parse(name).unwrap()).unwrap())
     }
 
     #[test]
     fn the_file_a_new_machine_starts_with_reads() {
         let agents = parse(TEMPLATE).unwrap();
-        assert_eq!(agents.default_name(), "claude");
+        assert_eq!(agents.default_name().as_str(), "claude");
         assert_eq!(agents.harnesses().count(), 1);
     }
 
@@ -566,7 +562,7 @@ mod tests {
     #[test]
     fn with_nothing_configured_there_is_claude() {
         let agents = parse("").unwrap();
-        assert_eq!(agents.default_name(), "claude");
+        assert_eq!(agents.default_name().as_str(), "claude");
         assert_eq!(line(&agents, "claude"), "'claude'");
         assert_eq!(agents.agents().count(), 1);
         assert_eq!(agents.harnesses().count(), 1);
@@ -575,7 +571,7 @@ mod tests {
     #[test]
     fn an_agent_starts_its_harness_with_its_config_model_and_arguments() {
         let agents = parse(TWO).unwrap();
-        assert_eq!(agents.default_name(), "opus");
+        assert_eq!(agents.default_name().as_str(), "opus");
         assert_eq!(
             line(&agents, "opus"),
             r"CLAUDE_CONFIG_DIR='/home/ada/.claude-work' FOO='a b' 'claude' '--model' 'opus' '--it'\''s'"
@@ -587,7 +583,7 @@ mod tests {
     fn harnesses_with_no_agents_listed_are_each_an_agent() {
         let text = "[harnesses.work]\nprovider = \"claude-code\"\nbin = \"/opt/claude\"\n";
         let one = parse(text).unwrap();
-        assert_eq!(one.default_name(), "work");
+        assert_eq!(one.default_name().as_str(), "work");
         assert_eq!(line(&one, "work"), "'/opt/claude'");
         assert_eq!(one.agents().count(), 1);
     }
@@ -635,7 +631,10 @@ mod tests {
     #[test]
     fn asking_for_an_agent_that_isn_t_there_names_the_ones_that_are() {
         let agents = parse(TWO).unwrap();
-        let error = agents.get("sonnet").unwrap_err().to_string();
+        let error = agents
+            .get(&AgentName::parse("sonnet").unwrap())
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("`claude`, `opus`"), "{error}");
     }
 }

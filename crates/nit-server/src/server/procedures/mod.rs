@@ -26,6 +26,7 @@ pub mod linear;
 pub mod pickup;
 pub mod prompt;
 pub mod repos;
+pub mod revision;
 pub mod server;
 pub mod workers;
 pub mod worktrees;
@@ -40,6 +41,11 @@ use schemars::JsonSchema;
 use serde_json::{json, Map, Value};
 
 pub use nit_api::Method;
+
+use nit_core::names::{
+    AgentNameError, BranchError, ConnectionNameError, IssueIdError, RepoNameError, TeamKeyError,
+};
+use tokio::task::spawn_blocking;
 
 use crate::state::AppState;
 
@@ -79,6 +85,50 @@ impl From<sqlx::Error> for ProcedureError {
         ProcedureError::Internal(e.to_string())
     }
 }
+
+impl ProcedureError {
+    /// A lower layer's failure, as one the caller can read and act on.
+    pub fn failed(e: impl ToString) -> Self {
+        ProcedureError::Failed(e.to_string())
+    }
+
+    /// Something that should not be able to go wrong, did.
+    pub fn internal(e: impl ToString) -> Self {
+        ProcedureError::Internal(e.to_string())
+    }
+
+    /// Run file and process work off the async threads.
+    pub async fn blocking<T, F>(work: F) -> Result<T, Self>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T, Self> + Send + 'static,
+    {
+        spawn_blocking(work)
+            .await
+            .unwrap_or_else(|e| Err(Self::internal(e)))
+    }
+}
+
+/// A name that doesn't parse is the caller's mistake, whichever kind of
+/// name it is. Its own message says what is allowed.
+macro_rules! caller_s_mistake {
+    ($($error:ty),* $(,)?) => {
+        $(impl From<$error> for ProcedureError {
+            fn from(e: $error) -> Self {
+                ProcedureError::InvalidParams(e.to_string())
+            }
+        })*
+    };
+}
+
+caller_s_mistake!(
+    AgentNameError,
+    BranchError,
+    ConnectionNameError,
+    IssueIdError,
+    RepoNameError,
+    TeamKeyError,
+);
 
 /// The JSON Schema of a procedure's typed output, for `outputSchema`.
 pub fn schema_of<T: JsonSchema>() -> Value {

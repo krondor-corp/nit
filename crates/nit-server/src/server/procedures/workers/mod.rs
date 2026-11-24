@@ -4,5 +4,3 @@
 pub mod report;
 pub mod send;
 pub mod spawn;
-
-use super::worktrees::{info, state_name};
