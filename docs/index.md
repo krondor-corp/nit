@@ -16,7 +16,7 @@ By source file:
 | `crates/nit-server/src/auth/`, `migrations/` | PATTERNS.md § Subjects |
 | `crates/nit-server/src/{repos,workers}/`, `crates/nit-api/src/{repos,workers}/` | PATTERNS.md § Workers |
 | `crates/nit-server/src/mux/` | PATTERNS.md § Multiplexers |
-| `crates/nit-core/src/{harness,agents}.rs` | PATTERNS.md § Harnesses and agents |
-| `crates/nit/src/cli/commands/{agent,hook.rs}` | PATTERNS.md § Harnesses and agents, § Agent hooks |
+| `crates/nit-core/src/{harness,agents}.rs`, `crates/nit-server/src/server/procedures/agents/` | PATTERNS.md § Harnesses and agents |
+| `crates/nit-core/src/hooks.rs`, `crates/nit/src/cli/commands/{agent,hook.rs}` | PATTERNS.md § Agent hooks |
 | `crates/nit/` | PATTERNS.md § The CLI |
 | `crates/nit-core/src/worktree/` | README.md § Spawning work |

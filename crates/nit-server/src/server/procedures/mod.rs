@@ -21,6 +21,7 @@
 //! NOTE(canonical): a new capability for a client or an agent is a new
 //! procedure registered in [`registry`] — never a bespoke endpoint.
 
+pub mod agents;
 pub mod auth;
 pub mod keys;
 pub mod repos;
@@ -231,6 +232,10 @@ pub fn registry() -> ProcedureRegistry {
         .with::<auth::whoami::WhoAmI>()
         .with::<server::info::ServerInfo>()
         .with::<server::stop::ServerStop>()
+        .with::<agents::ls::AgentLs>()
+        .with::<agents::config::AgentConfig>()
+        .with::<agents::configure::AgentConfigure>()
+        .with::<agents::hooks::AgentHooks>()
         .with::<keys::create::KeyCreate>()
         .with::<keys::ls::KeyLs>()
         .with::<keys::revoke::KeyRevoke>()

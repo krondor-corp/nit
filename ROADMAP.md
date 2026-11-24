@@ -57,11 +57,11 @@ view across them. Keeping every command a procedure over HTTP is what
 leaves that open.
 
 Built from this list (2026-11-24): the single binary, the daemon on a
-unix socket with no login, auto-start, `nit daemon` and `nit key`.
+unix socket with no login, auto-start, `nit daemon` and `nit key`, and
+agent config and hook install behind the daemon.
 
 Not built yet: worktrees as the tracked record (`nit worktree` is still
-the local command); agent config behind the daemon (it is a file the
-CLI edits today); the service install; Linear; the GitHub loop.
+the local command); the service install; Linear; the GitHub loop.
 
 ## What nit is for
 

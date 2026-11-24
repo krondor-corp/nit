@@ -71,8 +71,8 @@ a session nit didn't start. The file is read at each spawn, so an edit
 needs no restart. A worker runs the agent its spawn names (`--agent`),
 else the repo's (`nit.toml`), else the default; a harness that isn't
 installed, or is older than nit can work with, fails the spawn saying
-so. (These four commands still work on the file directly; they are
-moving behind the daemon like everything else.)
+so. The file and each harness's settings are the daemon's to read and
+write; these commands ask it to.
 
 ```bash
 nit repo add app ~/code/app        # a checkout on this machine

@@ -168,6 +168,12 @@ Harnesses and agents are listed per machine in `agents.toml`
 checked whole when read: a mistake is refused there, not found at a
 spawn. `Agents::line` is the one place an agent becomes a command line.
 
+Both files are the daemon's to read and write (`procedures/agents/`):
+`agent_ls`, `agent_config`, `agent_configure` and `agent_hooks`. `nit
+agent edit` fetches the text, opens the editor, and sends it back with
+the revision it read, so a mistake or a change made meanwhile is
+refused and what was typed is kept.
+
 The server reads the file at each spawn, so an edit needs no restart. A
 worker runs the agent its spawn names, else the repo's, else the
 default; the choice is recorded on the worker. The harness is run for
@@ -186,7 +192,7 @@ scraped. Following Rex's `rex skill setup`:
   (`NIT_WORKER` unset) it does nothing without starting `nit`.
 - **What a hook does lives in the binary** (`nit hook <activity>` →
   `worker_report`), so upgrading nit upgrades the hooks. The list of
-  hooks is `HOOKS` in `commands/agent/claude.rs`.
+  hooks is `HOOKS` in `nit-core/src/hooks.rs`.
 
 ## Services
 
@@ -206,8 +212,8 @@ Result<Output, Error>`); `command_enum!` stitches them into one enum.
 - **Commands go through `client::Client::call`** with a
   `nit_api::Method`. `Ctx::client()` gives the client for the daemon the
   invocation is for, starting this account's if it isn't running.
-- **Two commands still work on files themselves** and are moving behind
-  the daemon: `nit worktree` and `nit agent`.
+- **One command still works on files itself** and is moving behind the
+  daemon: `nit worktree`.
 
 ## Code conventions
 

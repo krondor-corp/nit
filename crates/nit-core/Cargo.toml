@@ -7,6 +7,7 @@ description = "nit's local half: git worktrees, with no server involved"
 
 [dependencies]
 serde = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
 toml = { workspace = true }
 thiserror = { workspace = true }
 

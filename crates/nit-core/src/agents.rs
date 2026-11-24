@@ -39,6 +39,33 @@ use crate::harness::{Harness, Provider};
 use crate::paths::config_dir;
 
 pub const AGENTS_FILE: &str = "agents.toml";
+
+/// What a new `agents.toml` starts as.
+pub const TEMPLATE: &str = r#"# The harnesses and agents on this machine.
+#
+# A harness is an agent command line installed here: a provider nit knows,
+# and where its config is. An agent is a harness and a model: what a
+# worker's session runs.
+#
+#   nit spawn <repo> <branch> --agent <name>
+#
+# Without --agent a worker gets the repo's own (nit.toml), else `default`.
+# After adding a harness, `nit agent setup` puts nit's hooks in its
+# settings.
+
+# default = "claude"
+
+[harnesses.claude]
+provider = "claude-code"
+# config_dir = "~/.claude"          # the account's own, if left out
+# bin = "claude"                    # the provider's own, if left out
+
+[agents.claude]
+harness = "claude"
+# model = "opus"                    # the harness's own, if left out
+# args = ["--verbose"]              # added to every start, before the prompt
+# env = { FOO = "bar" }             # set for the session
+"#;
 /// The harness, and so the agent, there is when none is configured.
 pub const BUILTIN: &str = "claude";
 
@@ -234,6 +261,23 @@ impl Agents {
         })
     }
 
+    /// Replace the file at `path` with `text`, if `text` reads. The file
+    /// workers are spawned from is only ever one that does.
+    pub fn save(path: &Path, text: &str) -> Result<Self, AgentsError> {
+        let agents = Self::parse(path, text)?;
+        let io = |source| AgentsError::Io {
+            path: path.to_path_buf(),
+            source,
+        };
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(io)?;
+        }
+        let partial = path.with_extension("toml.nit-partial");
+        fs::write(&partial, text).map_err(io)?;
+        fs::rename(&partial, path).map_err(io)?;
+        Ok(agents)
+    }
+
     /// The file these came from, whether or not it exists.
     pub fn path(&self) -> &Path {
         &self.path
@@ -366,6 +410,13 @@ mod tests {
 
     fn line(agents: &Agents, name: &str) -> String {
         agents.line(agents.get(name).unwrap())
+    }
+
+    #[test]
+    fn the_file_a_new_machine_starts_with_reads() {
+        let agents = parse(TEMPLATE).unwrap();
+        assert_eq!(agents.default_name(), "claude");
+        assert_eq!(agents.harnesses().count(), 1);
     }
 
     #[test]

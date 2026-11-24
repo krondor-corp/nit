@@ -86,10 +86,13 @@ impl Server {
             mux: memory,
             dir,
         };
-        // One harness, `agent`, and so one agent of that name.
+        // One harness, `agent`, and so one agent of that name. Its
+        // settings are the test's own: never the account's.
         let bin = server.harness("agent", "9.9.9");
+        let settings = server.claude_dir();
         server.agents(&format!(
-            "[harnesses.agent]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n"
+            "[harnesses.agent]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n\
+             config_dir = \"{settings}\"\n"
         ));
         server
     }
@@ -108,6 +111,12 @@ impl Server {
         );
         fs::write(&path, script).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    /// A harness config directory under the test's directory.
+    pub fn claude_dir(&self) -> String {
+        let path = self.dir.path().canonicalize().unwrap().join("claude");
         path.to_string_lossy().to_string()
     }
 

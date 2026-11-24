@@ -9,13 +9,10 @@ use std::env;
 
 use clap::{Args, ValueEnum};
 use nit_api::workers::{Activity, WorkerReport};
+use nit_core::hooks::WORKER_ENV;
 
 use crate::cli::ctx::Ctx;
 use crate::cli::op::{NoOutput, Op};
-
-/// The worker a session belongs to. Set by the server in every session
-/// it starts.
-pub const WORKER_ENV: &str = "NIT_WORKER";
 
 #[derive(Args)]
 pub struct Hook {
@@ -32,17 +29,6 @@ pub enum Reported {
     Idle,
     /// Stopped on a question only a person can answer
     Waiting,
-}
-
-impl Reported {
-    /// The word this is on the command line.
-    pub fn word(self) -> &'static str {
-        match self {
-            Reported::Working => "working",
-            Reported::Idle => "idle",
-            Reported::Waiting => "waiting",
-        }
-    }
 }
 
 impl From<Reported> for Activity {

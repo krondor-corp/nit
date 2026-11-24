@@ -7,7 +7,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
-use nit_api::{auth, repos, server, workers};
+use nit_api::{agents, auth, repos, server, workers};
 
 use crate::db::Database;
 use crate::mux::Multiplexer;
@@ -20,6 +20,7 @@ use crate::server::procedures::{self, ProcedureRegistry};
 /// something goes in deliberately, never by default.
 pub const MCP_CATALOGUE: &[&str] = &[
     auth::whoami::NAME,
+    agents::ls::NAME,
     server::info::NAME,
     repos::ls::NAME,
     workers::ls::NAME,

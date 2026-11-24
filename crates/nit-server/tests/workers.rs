@@ -133,7 +133,7 @@ async fn a_spawn_that_names_no_agent_gets_the_machine_s_default() {
     let worker = server.settled(&key, "app", "a").await;
     assert_eq!(worker["agent"], "agent", "{worker}");
     let command = &server.mux.sessions()[0].command;
-    assert!(command.ends_with(&format!("&& '{bin}' 'hi'")), "{command}");
+    assert!(command.ends_with(&format!(" '{bin}' 'hi'")), "{command}");
 
     // The file is read at each spawn: no restart.
     server.agents(&two_agents(&bin));
@@ -259,7 +259,7 @@ async fn a_spawn_makes_a_worktree_and_starts_the_agent_in_it_with_the_prompt() {
     assert!(
         session
             .command
-            .ends_with(&format!(r"&& '{bin}' 'fix Ada'\''s login bug'")),
+            .ends_with(&format!(r" '{bin}' 'fix Ada'\''s login bug'")),
         "{}",
         session.command
     );

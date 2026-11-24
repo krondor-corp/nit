@@ -31,8 +31,8 @@ matter most:
 
 - **Every command is a call to the daemon.** A command never reads or
   writes nit's state itself, so it does not matter which machine it runs
-  on. (`nit serve` is the daemon; `nit worktree` and `nit agent` are the
-  remaining exceptions and are moving.)
+  on. (`nit serve` is the daemon; `nit worktree` is the remaining
+  exception and is moving.)
 - **A new capability is a new procedure**, not a new endpoint. Its
   contract goes in `nit-api`, its execution in `nit-server`, and it is
   registered once.

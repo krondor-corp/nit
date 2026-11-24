@@ -129,6 +129,10 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
     assert_eq!(
         info["result"]["procedures"],
         json!([
+            "agent_config",
+            "agent_configure",
+            "agent_hooks",
+            "agent_ls",
             "key_create",
             "key_ls",
             "key_revoke",
@@ -195,10 +199,13 @@ async fn mcp_offers_the_catalogue_as_tools() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["repo_ls", "server_info", "whoami", "worker_ls"]);
+    assert_eq!(
+        names,
+        ["agent_ls", "repo_ls", "server_info", "whoami", "worker_ls"]
+    );
     // An agent picks a tool from its schema: the params and what each is
     // for come from the input struct and its doc comments.
-    let workers = &list["result"]["tools"][3];
+    let workers = &list["result"]["tools"][4];
     let repo = &workers["inputSchema"]["properties"]["repo"];
     assert!(repo["description"].is_string(), "{workers}");
     assert!(workers["outputSchema"].is_object());

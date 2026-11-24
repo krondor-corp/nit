@@ -9,6 +9,7 @@
 //! One file per method: `auth/whoami.rs` holds `whoami`'s name, input and
 //! output.
 
+pub mod agents;
 pub mod auth;
 pub mod keys;
 pub mod repos;

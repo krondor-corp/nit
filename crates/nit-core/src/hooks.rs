@@ -1,16 +1,58 @@
-//! Claude Code: nit's hooks in its settings file.
+//! nit's hooks in a harness's own settings: how a worker's session tells
+//! the daemon what its agent is doing.
 //!
-//! The hooks are installed once per account and run in every Claude Code
-//! session; outside a nit worker's session (`NIT_WORKER` unset) they do
+//! The hooks are installed once per harness and run in every session of
+//! it; outside a nit worker's session (`NIT_WORKER` unset) they do
 //! nothing, without even starting `nit`. What a hook does comes from the
 //! `nit` on the PATH each time, so upgrading nit upgrades the hooks.
+//!
+//! Claude Code is the one provider so far, and what follows is its
+//! settings file.
 
 use std::env;
+use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::cli::commands::hook::{Reported, WORKER_ENV};
+use crate::harness::{Harness, Provider};
+
+/// The worker a session belongs to. Set by the daemon in every session
+/// it starts.
+pub const WORKER_ENV: &str = "NIT_WORKER";
+
+/// What a hook can report, as the word `nit hook` takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reported {
+    Working,
+    Idle,
+    Waiting,
+}
+
+impl Reported {
+    pub fn word(self) -> &'static str {
+        match self {
+            Reported::Working => "working",
+            Reported::Idle => "idle",
+            Reported::Waiting => "waiting",
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum HooksError {
+    #[error("could not find Claude Code's settings: set CLAUDE_CONFIG_DIR or HOME")]
+    NoSettingsDir,
+    #[error("{path}: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{path} is not JSON nit can edit ({msg}); it was left as it is")]
+    Unreadable { path: PathBuf, msg: String },
+}
 
 /// Seconds an agent waits for a hook before going on without it.
 const TIMEOUT_SECS: u64 = 5;
@@ -61,9 +103,52 @@ pub enum Installed {
     Missing,
 }
 
-/// Claude Code's account-wide settings: `$CLAUDE_CONFIG_DIR/settings.json`,
-/// else `~/.claude/settings.json`.
-pub fn settings_path() -> Option<PathBuf> {
+/// The file a harness keeps its settings in: where nit's hooks go.
+pub fn settings_of(harness: &Harness) -> Result<PathBuf, HooksError> {
+    match harness.provider() {
+        Provider::ClaudeCode => match harness.config_dir() {
+            Some(dir) => Ok(settings_in(dir)),
+            None => settings_path().ok_or(HooksError::NoSettingsDir),
+        },
+    }
+}
+
+/// The settings file as JSON; `{}` when there isn't one yet.
+pub fn read(path: &Path) -> Result<Value, HooksError> {
+    match fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(json!({})),
+        Ok(text) => serde_json::from_str(&text).map_err(|e| HooksError::Unreadable {
+            path: path.to_path_buf(),
+            msg: e.to_string(),
+        }),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(json!({})),
+        Err(source) => Err(HooksError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+/// Replace the settings file in one step: a session reading it mid-write
+/// never sees half of it.
+pub fn write(path: &Path, settings: &Value) -> Result<(), HooksError> {
+    let io = |source| HooksError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut text = serde_json::to_string_pretty(settings).map_err(|e| io(e.into()))?;
+    text.push('\n');
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(io)?;
+    }
+    let partial = path.with_extension("json.nit-partial");
+    fs::write(&partial, text).map_err(io)?;
+    fs::rename(&partial, path).map_err(io)
+}
+
+/// Claude Code's own settings, when a harness names no config directory:
+/// `$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`.
+fn settings_path() -> Option<PathBuf> {
     let non_empty = |name: &str| env::var_os(name).filter(|v| !v.is_empty());
     let dir = match non_empty("CLAUDE_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir),
@@ -73,7 +158,7 @@ pub fn settings_path() -> Option<PathBuf> {
 }
 
 /// The settings file of one Claude Code config directory.
-pub fn settings_in(dir: &Path) -> PathBuf {
+fn settings_in(dir: &Path) -> PathBuf {
     dir.join("settings.json")
 }
 
@@ -110,6 +195,17 @@ fn is_ours(group: &Value) -> bool {
             .iter()
             .any(|h| h["command"].as_str().is_some_and(|c| c.contains(MARKER)))
     })
+}
+
+impl Installed {
+    /// `current`, `outdated` or `missing`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Installed::Current => "current",
+            Installed::Outdated => "outdated",
+            Installed::Missing => "missing",
+        }
+    }
 }
 
 pub fn installed(settings: &Value) -> Installed {
