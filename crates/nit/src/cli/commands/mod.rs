@@ -1,6 +1,7 @@
 //! One module per command.
 
 pub mod agent;
+pub mod briefing;
 pub mod daemon;
 pub mod hook;
 pub mod info;

@@ -17,10 +17,11 @@ use nit_api::worktrees::{Phase, WorktreeState};
 use nit_core::agents::sh_quote as quoted;
 use nit_core::repo::WORKTREES_DIR;
 use nit_core::worktree::{self as checkout, CreateOptions};
-use nit_core::{Agents, AgentsError, Repo as Checkout, WorktreeError as CheckoutError};
+use nit_core::{Agents, AgentsError, Provider, Repo as Checkout, WorktreeError as CheckoutError};
 
 use super::Worktree;
 use crate::auth::ApiKey;
+use crate::briefing::{self, Facts};
 use crate::mux::Launch;
 use crate::state::AppState;
 
@@ -28,6 +29,7 @@ use crate::state::AppState;
 struct Chosen {
     name: String,
     line: String,
+    provider: Provider,
 }
 
 /// The agent a worker runs. The nearest name that is set wins: the
@@ -49,6 +51,7 @@ fn choose(agents: &Path, repo: &Path, spawn: Option<&str>) -> Result<Chosen, Str
     Ok(Chosen {
         name: name.to_string(),
         line: agents.line(agent),
+        provider: agents.harness_of(agent).provider(),
     })
 }
 
@@ -153,7 +156,37 @@ async fn start_agent(state: &AppState, worker: &mut Worktree) -> Result<(), sqlx
         Err(error) => return worker.fail(db, &error).await,
     };
     worker.choose_agent(db, &chosen.name).await?;
-    let command = chosen.line;
+    // What the agent is told first, for this worker, in a file its
+    // session reads as it starts.
+    let briefed = briefing_file(state, worker.id());
+    let written = briefing::load(&state.place.briefing_file)
+        .map(|template| {
+            briefing::render(
+                &template,
+                &Facts {
+                    repo: worker.repo(),
+                    branch: worker.branch(),
+                    worktree: &cwd.to_string_lossy(),
+                    issue: worker.issue(),
+                },
+            )
+        })
+        .map_err(|e| e.to_string())
+        .and_then(|text| {
+            briefed
+                .parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| fs::write(&briefed, text))
+                .map_err(|e| format!("{}: {e}", briefed.display()))
+        });
+    if let Err(error) = written {
+        return worker.fail(db, &error).await;
+    }
+    let command = format!(
+        "{} {}",
+        chosen.line,
+        chosen.provider.briefing_words(&briefed)
+    );
     // A session that ran here before had a key of its own.
     if let Some(old) = worker.api_key_id() {
         ApiKey::revoke(db, old).await?;
@@ -212,6 +245,15 @@ fn prepare(root: &Path, branch: &str, base: Option<String>) -> Result<PathBuf, U
         }),
         Err(e) => Err(nothing_made(e)),
     }
+}
+
+/// Where a worker's briefing is written for its session to read.
+fn briefing_file(state: &AppState, id: Uuid) -> PathBuf {
+    state
+        .place
+        .data_dir
+        .join("workers")
+        .join(format!("{id}.briefing.md"))
 }
 
 /// Where a worker's session reads its environment from.
@@ -301,6 +343,7 @@ pub async fn remove(state: &AppState, worker: Worktree, force: bool) -> Result<(
         ApiKey::revoke(&state.db, key).await?;
     }
     let _ = fs::remove_file(env_file(state, worker.id()));
+    let _ = fs::remove_file(briefing_file(state, worker.id()));
     worker.delete(&state.db).await?;
     Ok(())
 }

@@ -8,6 +8,7 @@
 //! `server`.
 //!
 //! * [`admin`]: minting and revoking keys, on nit's own machine.
+//! * [`briefing`]: what every worker's agent is told first.
 //! * [`config`]: the environment.
 //! * [`daemon`]: running it.
 //! * [`db`]: the SQLite pool and its migrations.
@@ -19,6 +20,7 @@
 
 pub mod admin;
 pub mod auth;
+pub mod briefing;
 pub mod config;
 pub mod daemon;
 pub mod db;

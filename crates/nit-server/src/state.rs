@@ -39,6 +39,8 @@ pub struct Place {
     pub listen_address: Option<SocketAddr>,
     /// The machine's `agents.toml`: what workers can run.
     pub agents_file: PathBuf,
+    /// The account's own briefing for workers, if it has written one.
+    pub briefing_file: PathBuf,
     pub started_at: DateTime<Utc>,
     /// Where Linear's API is.
     pub linear_url: String,

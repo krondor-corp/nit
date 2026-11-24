@@ -149,6 +149,23 @@ is a **worker**.
   inside one on the daemon's machine (`procedures::repos::resolve`).
   Making a worktree by path registers a repo that isn't yet.
 
+## The briefing
+
+What nit tells every worker's agent before its task (`src/briefing.rs`).
+
+- **It is a template the account owns**, a file beside `agents.toml`;
+  with none, the shipped `DEFAULT` is used. `briefing_get`,
+  `briefing_set` and `briefing_reset` are how it is read and changed.
+- **It names only what nit can fill in** (`PLACEHOLDERS`). A template
+  with any other `{word}` is refused when it is saved, not when a
+  worker starts.
+- **It is rendered per worker into a file** under the data directory
+  and handed to the harness as an addition to its system prompt
+  (`Provider::briefing_words`), so it holds for the whole session. How
+  that is said is the provider's business.
+- **It is not the task.** The prompt (a spawn's own, or an issue and
+  its documents) is still the agent's first message.
+
 ## Linear
 
 Linear specifically (`src/linear/`): there is no provider layer between

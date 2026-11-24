@@ -30,6 +30,17 @@ async fn with_repo() -> (Server, String) {
     (server, key)
 }
 
+/// Whether a session's command starts the agent as `started` (its
+/// variables, program and arguments) and ends by giving it `prompt`.
+/// Between the two is the briefing, which has its own tests.
+fn runs(command: &str, started: &str, prompt: &str) -> bool {
+    let Some(at) = command.find(started) else {
+        return false;
+    };
+    let rest = &command[at + started.len()..];
+    rest.starts_with(" --append-system-prompt ") && command.ends_with(prompt)
+}
+
 fn spawn(branch: &str) -> Value {
     json!({ "repo": "app", "branch": branch })
 }
@@ -134,7 +145,7 @@ async fn a_spawn_that_names_no_agent_gets_the_machine_s_default() {
     let worker = server.settled(&key, "app", "a").await;
     assert_eq!(worker["agent"], "agent", "{worker}");
     let command = &server.mux.sessions()[0].command;
-    assert!(command.ends_with(&format!(" '{bin}' 'hi'")), "{command}");
+    assert!(runs(command, &format!(" '{bin}'"), " 'hi'"), "{command}");
 
     // The file is read at each spawn: no restart.
     server.agents(&two_agents(&bin));
@@ -144,12 +155,8 @@ async fn a_spawn_that_names_no_agent_gets_the_machine_s_default() {
     let worker = server.settled(&key, "app", "b").await;
     assert_eq!(worker["agent"], "opus", "{worker}");
     let command = &server.mux.sessions()[1].command;
-    assert!(
-        command.ends_with(&format!(
-            "&& CLAUDE_CONFIG_DIR='/home/ada/.claude-work' '{bin}' '--model' 'opus' 'hi'"
-        )),
-        "{command}"
-    );
+    let started = format!("&& CLAUDE_CONFIG_DIR='/home/ada/.claude-work' '{bin}' '--model' 'opus'");
+    assert!(runs(command, &started, " 'hi'"), "{command}");
 }
 
 #[tokio::test]
@@ -163,7 +170,7 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     assert_eq!(spawned["agent"], "plain");
     server.settled(&key, "app", "a").await;
     let command = &server.mux.sessions()[0].command;
-    assert!(command.ends_with(&format!("&& '{bin}'")), "{command}");
+    assert!(runs(command, &format!("&& '{bin}'"), "\""), "{command}");
 
     let unknown = json!({ "repo": "app", "branch": "b", "agent": "codex" });
     let refused = server.refused(&key, "worker_spawn", unknown).await;
@@ -400,9 +407,11 @@ async fn a_spawn_makes_a_worktree_and_starts_the_agent_in_it_with_the_prompt() {
     assert_eq!(worker["session"], session.id.as_str());
     let bin = server.harness("agent", "9.9.9");
     assert!(
-        session
-            .command
-            .ends_with(&format!(r" '{bin}' 'fix Ada'\''s login bug'")),
+        runs(
+            &session.command,
+            &format!(" '{bin}'"),
+            r" 'fix Ada'\''s login bug'"
+        ),
         "{}",
         session.command
     );

@@ -12,6 +12,7 @@ use chrono::Utc;
 use nit_core::agents::agents_path;
 use nit_core::{Agents, AgentsError};
 
+use crate::briefing::BRIEFING_FILE;
 use crate::config::Config;
 use crate::db::{Database, DatabaseError};
 use crate::mux::{self, MuxError};
@@ -72,6 +73,7 @@ pub async fn run(config: Config) -> Result<(), DaemonError> {
         data_dir,
         socket: config.socket.clone(),
         listen_address: config.listen_address,
+        briefing_file: agents_file.with_file_name(BRIEFING_FILE),
         agents_file,
         started_at: Utc::now(),
         linear_url: config.linear_url.clone(),

@@ -85,6 +85,7 @@ impl Server {
             data_dir: data,
             listen_address: None,
             agents_file: dir.path().join("agents.toml"),
+            briefing_file: dir.path().join("briefing.md"),
             started_at: Utc::now(),
             linear_url: linear_url.to_string(),
         };

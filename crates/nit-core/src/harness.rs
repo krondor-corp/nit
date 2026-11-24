@@ -59,6 +59,15 @@ impl Provider {
         }
     }
 
+    /// The `sh` words that add the text of `file` to the session's
+    /// system prompt. The file is read when the session starts.
+    pub fn briefing_words(self, file: &Path) -> String {
+        let file = file.to_string_lossy().replace('\'', r"'\''");
+        match self {
+            Provider::ClaudeCode => format!("--append-system-prompt \"$(cat '{file}')\""),
+        }
+    }
+
     fn version_args(self) -> &'static [&'static str] {
         match self {
             Provider::ClaudeCode => &["--version"],

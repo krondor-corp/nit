@@ -65,6 +65,10 @@ a spawn uses the worktree that is there).
 Linear, in part (2026-11-24): named connections, reading issues and
 their linked documents, and `nit spawn --issue`.
 
+The briefing (2026-11-24): what every worker's agent is told first is
+a template the account can read, edit and reset (`nit briefing`),
+added to the agent's system prompt.
+
 Not built yet: the service install; picking issues up by rule and
 moving them; the GitHub loop.
 
@@ -126,9 +130,7 @@ Next, as settled 2026-11-24:
    own board order decides which issues go first.
 6. **nit moves the issue** as work progresses. Which states, and when,
    is to be defined.
-7. **The briefing nit attaches to every worker** (where it is, what it
-   can call, how to proceed) is a template that can be viewed, edited
-   and reset to the shipped default.
+7. **The briefing nit attaches to every worker** is editable. Done.
 8. **nit's MCP server is installed by `nit agent setup`**, beside the
    hooks.
 

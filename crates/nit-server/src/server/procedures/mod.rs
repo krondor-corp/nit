@@ -23,6 +23,7 @@
 
 pub mod agents;
 pub mod auth;
+pub mod briefing;
 pub mod keys;
 pub mod linear;
 pub mod repos;
@@ -238,6 +239,9 @@ pub fn registry() -> ProcedureRegistry {
         .with::<agents::config::AgentConfig>()
         .with::<agents::configure::AgentConfigure>()
         .with::<agents::hooks::AgentHooks>()
+        .with::<briefing::get::BriefingGet>()
+        .with::<briefing::set::BriefingSet>()
+        .with::<briefing::reset::BriefingReset>()
         .with::<keys::create::KeyCreate>()
         .with::<keys::ls::KeyLs>()
         .with::<keys::revoke::KeyRevoke>()

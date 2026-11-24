@@ -123,6 +123,21 @@ on_create = "npm install"  # run in a new worktree, after the copy
 name = "opus"              # which agent works on this repo
 ```
 
+## The briefing
+
+Every worker's agent is told the same things first, added to its system
+prompt: where it is working, what it can call, and how to proceed. It
+is a template, and yours to change:
+
+```bash
+nit briefing show      # what agents are told; {repo}, {branch}, {worktree}, {issue} are filled in
+nit briefing edit      # in $EDITOR; one that names something nit can't fill in is refused
+nit briefing reset     # back to the one nit ships
+```
+
+A worker keeps the briefing it started with. The task itself (your
+prompt, or a Linear issue and its documents) is given after it.
+
 ## Linear
 
 nit reads issues from Linear, and the documents they link to, through
