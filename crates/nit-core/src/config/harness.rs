@@ -135,38 +135,6 @@ impl Provider {
         }
     }
 
-    /// Whether the harness has session `id`, made in `cwd`, under a
-    /// config directory (`None`: the user's own): whether it can be
-    /// resumed. Claude Code writes a session once it has been told
-    /// something, under its directory's name with every character that is
-    /// not a letter or digit as `-`, and resumes it only from there.
-    pub fn has_session(self, config_dir: Option<&Path>, cwd: &Path, id: &str) -> bool {
-        match self {
-            Provider::ClaudeCode => {
-                let home = match config_dir {
-                    Some(dir) => Some(dir.to_path_buf()),
-                    None => match env::var_os(self.config_env()).filter(|v| !v.is_empty()) {
-                        Some(dir) => Some(PathBuf::from(dir)),
-                        None => env::var_os("HOME")
-                            .filter(|v| !v.is_empty())
-                            .map(|home| PathBuf::from(home).join(".claude")),
-                    },
-                };
-                let named: String = cwd
-                    .to_string_lossy()
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                    .collect();
-                home.is_some_and(|home| {
-                    home.join("projects")
-                        .join(named)
-                        .join(format!("{id}.jsonl"))
-                        .is_file()
-                })
-            }
-        }
-    }
-
     /// The arguments that install `server` for every session, under
     /// `name`. An installed one of that name must be removed first.
     pub fn mcp_add_args(self, name: &str, server: &Value) -> Vec<String> {

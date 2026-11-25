@@ -52,7 +52,6 @@ struct Chosen {
     harness: HarnessName,
     line: String,
     provider: Provider,
-    config_dir: Option<PathBuf>,
 }
 
 impl Chosen {
@@ -77,7 +76,6 @@ impl Chosen {
         Ok(Self {
             line: agents.line(agent),
             provider: harness.provider(),
-            config_dir: harness.config_dir().map(Path::to_path_buf),
             harness: agent.harness().clone(),
             name,
         })
@@ -201,12 +199,9 @@ impl Worktree {
         let (run, session) = match (self.run(), self.harness_session()) {
             (Some(run), Some(id)) => {
                 let id = id.to_string();
-                // A session told nothing yet was never written: it is
+                // A session never used was never the harness's: it is
                 // started again, under the same id.
-                let session = match run
-                    .provider
-                    .has_session(run.config_dir.as_deref(), &cwd, &id)
-                {
+                let session = match self.session_used() {
                     true => Session::Resume(id),
                     false => Session::New(id),
                 };
@@ -227,7 +222,6 @@ impl Worktree {
                     agent: chosen.name.to_string(),
                     harness: chosen.harness.to_string(),
                     provider: chosen.provider,
-                    config_dir: chosen.config_dir,
                     line: chosen.line,
                 };
                 let id = Uuid::new_v4();

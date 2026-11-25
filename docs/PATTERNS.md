@@ -130,9 +130,10 @@ then) and its session in the harness.
 - **A worker is resumed, never replaced.** Its first start mints the
   session id and passes it (`Provider::session_words`, `--session-id`);
   every later start resumes it (`--resume`) in the `AgentRun`'s line,
-  whatever the config says now. A session the harness never wrote (an
-  agent told nothing) is started again under the same id
-  (`Provider::has_session`).
+  whatever the config says now. A session never used (no hook has
+  reported from it: the agent was told nothing, so the harness never
+  kept it) is started again under the same id. nit's table decides,
+  never the harness's own files, whose layout is theirs to change.
 - **The config is a recipe for starting workers.** Changing an agent's
   harness affects workers started after; a spawn that names another
   agent for an existing worker is refused.

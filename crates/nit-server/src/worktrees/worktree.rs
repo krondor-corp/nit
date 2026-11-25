@@ -22,7 +22,7 @@ use crate::repos::Repo;
 const SELECT: &str = r#"
     SELECT w.id, r.name AS repo, r.path AS repo_path, w.branch, w.base,
            p.branch AS parent, w.path, w.issue, w.state, w.phase, w.error, w.prompt,
-           w.agent, w.run, w.harness_session, w.picked_up, w.mux, w.session, w.activity, w.stops_held, w.created_at,
+           w.agent, w.run, w.harness_session, w.session_used, w.picked_up, w.mux, w.session, w.activity, w.stops_held, w.created_at,
            w.updated_at
     FROM worktrees w
     JOIN repos r ON r.id = w.repo_id
@@ -47,6 +47,7 @@ pub struct Worktree {
     /// JSON: [`AgentRun`].
     run: Option<String>,
     harness_session: Option<String>,
+    session_used: bool,
     picked_up: bool,
     mux: Option<String>,
     session: Option<String>,
@@ -172,6 +173,13 @@ impl Worktree {
         self.harness_session
             .as_deref()
             .and_then(|id| Uuid::parse_str(id).ok())
+    }
+
+    /// Whether its session has been used (its agent's hooks have
+    /// reported from it), so the harness has it to resume. nit's record,
+    /// not the harness's files, decides.
+    pub fn session_used(&self) -> bool {
+        self.session_used
     }
 
     /// Whether pickup started its agent, by a rule, and not a person.
@@ -455,8 +463,8 @@ impl Worktree {
     ) -> Result<(), sqlx::Error> {
         let run_json = serde_json::to_string(run).expect("an AgentRun is JSON");
         sqlx::query(
-            "UPDATE worktrees SET run = ?, harness_session = ?, agent = ?, updated_at = ? \
-             WHERE id = ?",
+            "UPDATE worktrees SET run = ?, harness_session = ?, session_used = 0, agent = ?, \
+             updated_at = ? WHERE id = ?",
         )
         .bind(run_json)
         .bind(session.to_string())
@@ -535,12 +543,15 @@ impl Worktree {
 
     /// What the agent's hook says it is doing.
     pub async fn report(&mut self, activity: Activity, db: &Database) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE worktrees SET activity = ?, updated_at = ? WHERE id = ?")
-            .bind(activity.as_str())
-            .bind(Utc::now())
-            .bind(self.id)
-            .execute(&**db)
-            .await?;
+        // A hook ran in its session: the session has been used.
+        sqlx::query(
+            "UPDATE worktrees SET activity = ?, session_used = 1, updated_at = ? WHERE id = ?",
+        )
+        .bind(activity.as_str())
+        .bind(Utc::now())
+        .bind(self.id)
+        .execute(&**db)
+        .await?;
         self.reload(db).await
     }
 
