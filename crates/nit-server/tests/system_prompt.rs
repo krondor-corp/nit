@@ -52,7 +52,7 @@ async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
 }
 
 #[tokio::test]
-async fn the_account_s_own_prompt_is_what_the_next_worker_gets() {
+async fn the_user_s_own_prompt_is_what_the_next_worker_gets() {
     let server = Server::new().await;
     let path = server.git_repo("app");
     server

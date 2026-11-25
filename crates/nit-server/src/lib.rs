@@ -1,5 +1,5 @@
 //! nit-server — repos, the workers spawned in them, and the procedure
-//! surface. One nit serves the one OS account it runs as.
+//! surface. One nit serves the one OS user it runs as.
 //!
 //! One process. Code is organized by **subject** ([`linear`],
 //! [`repos`], [`threads`], [`worktrees`]): each subject owns

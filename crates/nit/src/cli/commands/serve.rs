@@ -1,4 +1,4 @@
-//! `nit serve` — run this account's daemon, in the foreground.
+//! `nit serve` — run this user's daemon, in the foreground.
 //!
 //! Commands start one in the background when they need it; this is for
 //! running it yourself, or under a service manager.
@@ -15,7 +15,7 @@ use tokio::signal::unix::{signal, SignalKind};
 use crate::cli::op::{LogSink, NoOutput, Op};
 use crate::context::AppCtx;
 
-/// Run this account's daemon in the foreground
+/// Run this user's daemon in the foreground
 #[derive(Args, Debug, Clone)]
 pub struct Serve {
     /// Carry on after the terminal that started it is gone

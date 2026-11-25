@@ -1,4 +1,4 @@
-//! [`Connection`] — a Linear API key the account gave nit, and its
+//! [`Connection`] — a Linear API key the user gave nit, and its
 //! queries.
 
 use chrono::{DateTime, Utc};

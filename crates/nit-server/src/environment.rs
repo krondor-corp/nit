@@ -1,11 +1,11 @@
 //! [`Environment`] — what the daemon is started with, besides where its
-//! files are (`nit_core::paths::AppPaths`). What the account sets is
+//! files are (`nit_core::paths::AppPaths`). What the user sets is
 //! `nit_core::config`.
 //!
 //! | Variable | Meaning | Default |
 //! |---|---|---|
 //! | `NIT_MUX` | The multiplexer workers' sessions go in: `rex` or `tmux` | `rex` |
-//! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the account's own |
+//! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the user's own |
 //! | `NIT_LINEAR_URL` | Linear's GraphQL endpoint, for a stand-in | Linear's own |
 //! | `NIT_PICKUP_INTERVAL` | Seconds between looks for issues to pick up | `60` |
 

@@ -6,7 +6,7 @@
 //!   is — where nit's files are ([`AppPaths`]) and how it was invoked
 //!   ([`Flags`]). Built once, in `main`, and handed to every command's
 //!   `build_context`.
-//! - [`Ctx`]: this account's daemon, answering. What most commands want,
+//! - [`Ctx`]: this user's daemon, answering. What most commands want,
 //!   since every command but a few is a call to it.
 //!
 //! A command that wants neither takes `()`; one that wants nit's files
@@ -82,7 +82,7 @@ impl AppCtx {
     }
 }
 
-/// This account's daemon, and nit's files.
+/// This user's daemon, and nit's files.
 ///
 /// Build it with [`Ctx::connect`], which starts the daemon if none is
 /// answering, or [`Ctx::as_is`] for a command that must never start one.

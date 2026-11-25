@@ -1,7 +1,7 @@
-//! Running the daemon: one process, for the one OS account it runs as.
+//! Running the daemon: one process, for the one OS user it runs as.
 //!
-//! It binds the account's socket before anything else, so a second
-//! daemon for the same account finds the first and stops. Then three
+//! It binds the user's socket before anything else, so a second
+//! daemon for the same user finds the first and stops. Then three
 //! services run until it is told to stop: the socket, the job workers,
 //! and the scheduler that enqueues the periodic jobs. A job still running
 //! when it stops is run again by the next daemon.

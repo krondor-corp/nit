@@ -15,7 +15,7 @@ pub use nit_api::server::ServerStop;
 #[async_trait]
 impl Procedure for ServerStop {
     fn description() -> &'static str {
-        "Stops the nit daemon. Only the account it runs as may ask. Workers' sessions keep \
+        "Stops the nit daemon. Only the user it runs as may ask. Workers' sessions keep \
          running; they are not tracked again until a daemon is started."
     }
 

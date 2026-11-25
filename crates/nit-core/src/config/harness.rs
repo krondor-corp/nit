@@ -102,7 +102,7 @@ impl Provider {
     }
 
     /// The file the harness lists its installed MCP servers in, for a
-    /// config directory (`None`: the account's own).
+    /// config directory (`None`: the user's own).
     pub fn mcp_file(self, config_dir: Option<&Path>) -> Option<PathBuf> {
         match self {
             Provider::ClaudeCode => match config_dir {
@@ -205,7 +205,7 @@ pub struct Harness {
 
 impl Harness {
     /// A provider as it is with nothing said: its own program, the
-    /// account's own config.
+    /// user's own config.
     pub fn of(provider: Provider) -> Self {
         Self {
             provider,
@@ -223,7 +223,7 @@ impl Harness {
         &self.bin
     }
 
-    /// Its config directory, with `~` resolved; `None` for the account's
+    /// Its config directory, with `~` resolved; `None` for the user's
     /// own.
     pub fn config_dir(&self) -> Option<&Path> {
         self.config_dir.as_deref()

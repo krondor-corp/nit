@@ -1,8 +1,8 @@
 //! The delivery layer: HTTP, and the procedures it serves. Subject modules
 //! (`auth`, `repos`, `workers`) never import from here.
 //!
-//! The router is served on a unix socket only the account can open:
-//! reaching it is being the account.
+//! The router is served on a unix socket only the user can open:
+//! reaching it is being the user.
 
 pub mod http;
 pub mod procedures;
@@ -22,13 +22,13 @@ pub struct SocketServer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SocketError {
-    #[error("a nit daemon is already running for this account ({0})")]
+    #[error("a nit daemon is already running for this user ({0})")]
     Running(String),
     #[error("{path}: {error}")]
     Io { path: String, error: io::Error },
 }
 
-/// Listen on `path`, readable by this account only. A socket left by a
+/// Listen on `path`, readable by this user only. A socket left by a
 /// daemon that died is taken over; one a daemon is answering on is not.
 pub async fn bind_socket(path: &Path) -> Result<UnixListener, SocketError> {
     let shown = path.display().to_string();

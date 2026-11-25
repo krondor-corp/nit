@@ -1,10 +1,10 @@
 //! Linear: where issues live. nit reads them, and the documents they
-//! link to, through connections the account has given it.
+//! link to, through connections the user has given it.
 //!
 //! Linear specifically: there is no provider layer between nit and its
 //! API.
 //!
-//! * [`Connection`] is a key the account gave nit, by name. It is the
+//! * [`Connection`] is a key the user gave nit, by name. It is the
 //!   model here, and opens a [`Linear`].
 //! * [`Linear`] is Linear as one connection sees it: what nit asks it.
 //! * [`Issue`] and [`Document`] are what comes back, as nit uses them.

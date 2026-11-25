@@ -14,12 +14,12 @@ and still describe a central server with workspaces and shared context.
 
 - **nit picks up issues, spawns workers on them, and tracks them.**
   That is the product.
-- **One nit per OS account.** It is installed and run inside an account
-  and is not shared across accounts. A bot is another account with its
+- **One nit per OS user.** It is installed and run inside a user
+  and is not shared across users. A bot is another user with its
   own nit, its own credentials and its own checkouts. Isolation is the
   operating system's, not a concept in nit's data.
 - **No workspaces** (removed 2026-11-24). They were to separate a
-  person's work from a bot's; separate accounts do that.
+  person's work from a bot's; separate users do that.
 - **One binary, backed by a daemon.** The daemon is always what does
   the work and the CLI is only ever a client of it; the CLI starts it
   when nothing answers. It can also be installed as a service, for a
@@ -27,8 +27,8 @@ and still describe a central server with workspaces and shared context.
 - **The daemon is reached over a unix socket and nothing else**,
   trusted by file permission. No port, no keys, no tokens, no login
   (the TCP listener, key commands and worker tokens were removed
-  2026-11-24): every call is the account's. It is still HTTP
-  on that socket, so a port can be added back if another account's nit
+  2026-11-24): every call is the user's. It is still HTTP
+  on that socket, so a port can be added back if another user's nit
   ever needs to be looked at.
 - **Every command is a procedure.** The CLI never reads or writes state
   itself, so nothing depends on which machine a command runs on and
@@ -53,7 +53,7 @@ and still describe a central server with workspaces and shared context.
   every one it is given, through nit.
 - **Hooks are installed once per harness**, into its own settings.
 
-- **Everything the account sets is under `nit config`**: the config
+- **Everything the user sets is under `nit config`**: the config
   file, agents and hooks, the system prompt, Linear connections.
 - **The daemon picks issues up; a person does not trigger it.** `nit
   issue pickup` shows what the rules would do.
@@ -76,7 +76,7 @@ Pickup (2026-11-24): rules in the one config (`nit config edit`),
 picked-up issue to started.
 
 The system prompt (2026-11-24): what every worker's agent is told
-first is a template the account can read, edit and reset (`nit config prompt`),
+first is a template the user can read, edit and reset (`nit config prompt`),
 added to the agent's system prompt.
 
 The code was reorganised to the conventions in `docs/PATTERNS.md`
@@ -95,7 +95,7 @@ worth resuming one by one.
 
 nit's MCP server (2026-11-24): `nit mcp serve` bridges an agent's stdio
 to the daemon's `/mcp`; every worker gets it on its command line, and
-`nit config agent setup` installs it in each harness for the account's
+`nit config agent setup` installs it in each harness for the user's
 own sessions, beside the hooks. Checked with Claude Code itself
 (`claude mcp list`: connected).
 
@@ -133,7 +133,7 @@ folded in.
 
 Linear specifically: no provider trait between nit and its API.
 
-Built: connections (a key by name, several per account), `nit issue ls
+Built: connections (a key by name, several per user), `nit issue ls
 | show` with linked documents, `nit spawn --issue` (Linear's branch
 name, the issue and its documents as the prompt, the issue recorded on
 the worktree, one worktree per issue).
@@ -157,7 +157,7 @@ Still to do here:
 
 Not in this version: prompts you manage and attach (roles such as "a
 UI specialist"), and per-repo instructions held by nit. A repo's own
-agent docs already do the second. Two accounts taking the same issue
+agent docs already do the second. Two users taking the same issue
 is not being guarded against.
 
 From jig: resolve "me" through `viewer`; triage agents (a read-only
@@ -166,7 +166,7 @@ pass that enriches a new issue) were useful and can come later.
 ### The GitHub loop
 
 1. **Find the PR** for a worktree's branch and record it. Through the
-   `gh` command line, with jig's client ported: it uses the account's
+   `gh` command line, with jig's client ported: it uses the user's
    own GitHub login, so nit holds no token, and agents use `gh` too.
 2. **Poll it** for what the agent should hear about: a failing check, a
    conflict, an unresolved review thread. While it is a draft only; once
@@ -303,7 +303,7 @@ is left is listed under the phase below:
   in it (2026-11-20); in tmux a worker is a session. Run end to end against both (a Rex server and a
   tmux server started for the purpose).
 - **Hooks**: `nit agent setup | status | remove` installs Claude Code
-  hooks account-wide; `nit hook working | idle | waiting` reports to the
+  hooks user-wide; `nit hook working | idle | waiting` reports to the
   server with the worker's own key. A worker reads as working, idle or
   waiting on you. A session that has ended is seen as exited when the
   worker is next listed.
@@ -411,9 +411,9 @@ built; see "Built" above. Left:
   `nit profile edit`.
 - **The harness skills** installed for a worker, with the versions
   recorded against it. Following Rex, the likely shape is a stub skill
-  installed once per account whose text comes from the `nit` binary.
+  installed once per user whose text comes from the `nit` binary.
 - **MCP for a worker's agent.** Nothing registers nit's MCP server with
-  a spawned agent. An account-wide entry would be broken in every
+  a spawned agent. A user-wide entry would be broken in every
   session that isn't a worker's; passing a per-worker config at launch
   is the other option. Not chosen.
 - **Other agents' hooks.** Claude Code only.

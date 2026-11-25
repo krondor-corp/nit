@@ -1,4 +1,4 @@
-//! `nit config …` — everything the account sets, in one place: the
+//! `nit config …` — everything the user sets, in one place: the
 //! config file (harnesses, agents, each repo's pickup rules), the system
 //! prompt workers are given, the Linear connections, and nit's hooks in
 //! each harness. All of it is the daemon's to read and write; these

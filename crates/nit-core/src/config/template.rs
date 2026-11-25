@@ -2,7 +2,7 @@
 
 /// The starting point `nit config edit` opens when there is no file
 /// yet: every setting, commented.
-pub const TEMPLATE: &str = r#"# nit's config for this account: the harnesses and agents on this machine,
+pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and agents on this machine,
 # and which Linear issues each repo picks up by itself.
 #
 # A harness is an agent command line installed here: a provider nit knows,
@@ -21,7 +21,7 @@ pub const TEMPLATE: &str = r#"# nit's config for this account: the harnesses and
 
 [harnesses.claude]
 provider = "claude-code"
-# config_dir = "~/.claude"          # the account's own, if left out
+# config_dir = "~/.claude"          # the user's own, if left out
 # bin = "claude"                    # the provider's own, if left out
 
 [agents.claude]

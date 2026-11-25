@@ -54,8 +54,8 @@ use crate::state::AppState;
 
 /// Per-call context: the shared state. Procedures depend on this, not
 /// on the transport. There is no caller in it: the daemon is reached
-/// only over a socket its account can open, so every call is the
-/// account's.
+/// only over a socket its user can open, so every call is the
+/// user's.
 pub struct Ctx<'a> {
     pub state: &'a AppState,
 }

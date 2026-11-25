@@ -1,4 +1,4 @@
-//! Starting this account's daemon when a command needs it.
+//! Starting this user's daemon when a command needs it.
 //!
 //! The daemon is this same binary, run as `nit serve`. It is started in
 //! the background with the environment of the shell that first needed

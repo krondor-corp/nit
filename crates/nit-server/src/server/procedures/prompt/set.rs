@@ -1,4 +1,4 @@
-//! `prompt_set` — replace the system prompt with the account's own.
+//! `prompt_set` — replace the system prompt with the user's own.
 
 use async_trait::async_trait;
 use serde_json::Value;

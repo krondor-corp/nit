@@ -1,5 +1,5 @@
 //! [`Mcp`] — nit's MCP server installed in a harness's own config, so
-//! every session of that harness gets nit's tools, the account's own
+//! every session of that harness gets nit's tools, the user's own
 //! included. Workers get it on their command line whether or not it is
 //! installed (`Provider::mcp_words`).
 //!

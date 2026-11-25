@@ -410,7 +410,7 @@ async fn a_worker_s_session_is_told_where_to_report_and_which_worker_it_is() {
     let worker = server.settled("app", "a").await;
     let id = worker["id"].as_str().unwrap();
 
-    // The environment is a file only this account can read, not part of
+    // The environment is a file only this user can read, not part of
     // the command.
     let command = &server.mux.sessions()[0].command;
     assert!(!command.contains("nit_"), "{command}");

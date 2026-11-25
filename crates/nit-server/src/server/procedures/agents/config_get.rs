@@ -17,7 +17,7 @@ pub use nit_api::agents::ConfigGet;
 #[async_trait]
 impl Procedure for ConfigGet {
     fn description() -> &'static str {
-        "Returns the text of nit's config for this account (harnesses, agents, and each repo's \
+        "Returns the text of nit's config for this user (harnesses, agents, and each repo's \
          pickup rules), or a commented starting point when there is none, with a revision to \
          give config_set."
     }

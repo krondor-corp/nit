@@ -11,8 +11,8 @@ Picking up issues is not built yet.
 
 ## How it runs
 
-One nit serves one OS account. It is installed and run inside that
-account and is not shared: a bot is another account with its own nit.
+One nit serves one OS user. It is installed and run inside that
+user and is not shared: a bot is another user with its own nit.
 
 There is one binary, `nit`, and a daemon behind it that does the work.
 You don't start the daemon: the first command that needs it does, in
@@ -25,7 +25,7 @@ nit daemon stop        # workers' sessions carry on
 nit serve              # or run it yourself, in the foreground
 ```
 
-Commands reach the daemon over a unix socket only this account can
+Commands reach the daemon over a unix socket only this user can
 open. That is the only way in: there is no port, no key, no token and
 no login.
 Every command is a call to the daemon; nothing reads or writes nit's
@@ -71,7 +71,7 @@ nit config linear connect | ls | disconnect
 What a worker runs is an **agent**: a **harness** and a model. A harness
 is an agent command line installed on this machine (a provider nit
 knows, Claude Code so far) and a pointer to its config. Both are listed
-in `config.toml`, in the account's nit config directory:
+in `config.toml`, in the user's nit config directory:
 
 ```toml
 default = "opus"                 # the agent a spawn gets if it names none
@@ -81,7 +81,7 @@ provider = "claude-code"
 
 [harnesses.work]
 provider = "claude-code"
-config_dir = "~/.claude-work"    # the account's own, if left out
+config_dir = "~/.claude-work"    # the user's own, if left out
 
 [agents.opus]
 harness = "work"

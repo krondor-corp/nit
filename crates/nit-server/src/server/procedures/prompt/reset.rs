@@ -14,7 +14,7 @@ pub use nit_api::prompt::PromptReset;
 #[async_trait]
 impl Procedure for PromptReset {
     fn description() -> &'static str {
-        "Discards the account's own system prompt and goes back to the one nit ships."
+        "Discards the user's own system prompt and goes back to the one nit ships."
     }
 
     fn input_schema() -> Value {

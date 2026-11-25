@@ -1,7 +1,7 @@
 //! [`SystemPrompt`] — what nit tells every worker's agent before its
 //! task: where it is working, what it can call, and how work proceeds.
 //!
-//! It is a template the account can read and change (`nit config
+//! It is a template the user can read and change (`nit config
 //! prompt`), kept as a file beside `config.toml`; with no file, the one
 //! shipped here is used. It is handed to the harness as an addition to
 //! its system prompt, so it holds for the whole session, not just the
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crate::names::{Branch, IssueId, RepoName};
 
-/// What a worker's agent is told when the account has said nothing else.
+/// What a worker's agent is told when the user has said nothing else.
 const SHIPPED: &str = "\
 You are a worker started by nit, which runs coding agents in git worktrees.
 
@@ -79,7 +79,7 @@ pub struct SystemPrompt {
 }
 
 impl SystemPrompt {
-    /// The one in force: the account's at `path`, else the shipped one.
+    /// The one in force: the user's at `path`, else the shipped one.
     pub fn load(path: &Path) -> Result<Self, SystemPromptError> {
         match fs::read_to_string(path) {
             Ok(text) => Ok(Self {
@@ -97,7 +97,7 @@ impl SystemPrompt {
         }
     }
 
-    /// Make `text` the account's own, at `path`, if nit can fill it in.
+    /// Make `text` the user's own, at `path`, if nit can fill it in.
     pub fn save(path: &Path, text: &str) -> Result<Self, SystemPromptError> {
         Self::check(text)?;
         let io = |error| SystemPromptError::Io {
@@ -113,7 +113,7 @@ impl SystemPrompt {
         Self::load(path)
     }
 
-    /// Discard the account's own at `path`: back to the shipped one.
+    /// Discard the user's own at `path`: back to the shipped one.
     pub fn reset(path: &Path) -> Result<Self, SystemPromptError> {
         match fs::remove_file(path) {
             Ok(()) => {}
@@ -133,7 +133,7 @@ impl SystemPrompt {
         &self.text
     }
 
-    /// Whether this is the one nit ships, not one the account wrote.
+    /// Whether this is the one nit ships, not one the user wrote.
     pub fn is_shipped(&self) -> bool {
         self.shipped
     }
@@ -160,7 +160,7 @@ impl SystemPrompt {
     }
 
     /// The `{names}` in `text`, in order. Only a bare word is one; braces
-    /// around anything else (code, JSON) are the account's own text.
+    /// around anything else (code, JSON) are the user's own text.
     fn named_in(text: &str) -> Vec<&str> {
         let mut found = Vec::new();
         let mut rest = text;
@@ -215,7 +215,7 @@ mod tests {
             .to_string();
         assert!(error.contains("`{planet}`"), "{error}");
         assert!(error.contains("`{worktree}`"), "{error}");
-        // Braces that aren't a bare word are the account's own text.
+        // Braces that aren't a bare word are the user's own text.
         SystemPrompt::check("Answer as JSON: {\"ok\": true} or {}.").unwrap();
     }
 }

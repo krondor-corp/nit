@@ -17,7 +17,7 @@ pub use nit_api::agents::ConfigSet;
 #[async_trait]
 impl Procedure for ConfigSet {
     fn description() -> &'static str {
-        "Replaces nit's config for this account with `toml`, after checking it whole: a mistake \
+        "Replaces nit's config for this user with `toml`, after checking it whole: a mistake \
          is refused and nothing changes. Pass the `expect_revision` config_get gave so that a \
          change made in the meantime is refused too. Returns what agent_ls would."
     }

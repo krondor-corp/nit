@@ -1,4 +1,4 @@
-//! `nit daemon …` — this account's daemon: is it running, start it, stop
+//! `nit daemon …` — this user's daemon: is it running, start it, stop
 //! it. Commands start it themselves when they need it, so these are for
 //! looking, and for after an upgrade.
 //!
@@ -22,7 +22,7 @@ use crate::cli::op::{LogSink, Op};
 use crate::context::daemon::{self, StartError};
 use crate::context::AppCtx;
 
-/// This account's daemon: status, start, stop, restart
+/// This user's daemon: status, start, stop, restart
 #[derive(Args, Debug, Clone)]
 pub struct Daemon {
     #[command(subcommand)]

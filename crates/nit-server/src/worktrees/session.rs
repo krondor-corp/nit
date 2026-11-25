@@ -61,7 +61,7 @@ impl SessionFiles {
             .map_err(|(path, e)| format!("{}: {e}", path.display()))
     }
 
-    /// Write a file only this account can read.
+    /// Write a file only this user can read.
     fn put<'a>(path: &'a Path, text: &str) -> Result<(), (&'a Path, io::Error)> {
         let write = || {
             if let Some(parent) = path.parent() {

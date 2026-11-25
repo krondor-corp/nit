@@ -16,7 +16,7 @@ impl Procedure for LinearConnect {
     fn description() -> &'static str {
         "Keeps a Linear API key as the connection `name`, after checking that Linear accepts \
          it, and says whose key it is. A connection of that name is replaced. A key reaches \
-         one Linear workspace; an account can have several connections."
+         one Linear workspace; there can be several connections."
     }
 
     fn input_schema() -> Value {

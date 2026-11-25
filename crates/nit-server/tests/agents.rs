@@ -97,7 +97,7 @@ async fn with_no_file_the_config_is_a_starting_point_that_reads() {
     fs::remove_file(server.state.paths.config_file()).unwrap();
     let read = server.call("config_get", json!({})).await["result"].clone();
     let text = read["toml"].as_str().unwrap();
-    assert!(text.contains("# nit's config for this account"), "{text}");
+    assert!(text.contains("# nit's config for this user"), "{text}");
     assert!(!server.state.paths.config_file().exists());
 }
 

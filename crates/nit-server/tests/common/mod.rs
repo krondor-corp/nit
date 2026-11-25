@@ -121,7 +121,7 @@ impl Server {
             stop,
         };
         // One harness, `agent`, and so one agent of that name. Its
-        // settings are the test's own: never the account's.
+        // settings are the test's own: never the user's.
         let bin = server.harness("agent", "9.9.9");
         let settings = server.claude_dir();
         server.agents(&format!(
@@ -159,7 +159,7 @@ impl Server {
         path.to_string_lossy().to_string()
     }
 
-    /// Replace the account's `config.toml`.
+    /// Replace the user's `config.toml`.
     pub fn agents(&self, text: &str) {
         fs::write(self.state.paths.config_file(), text).unwrap();
     }

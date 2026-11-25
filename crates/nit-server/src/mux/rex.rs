@@ -17,7 +17,7 @@ const BEFORE_ENTER: Duration = Duration::from_millis(150);
 
 pub struct Rex {
     /// `--server`: a host's label or a server address. Unset is the
-    /// account's local Rex server.
+    /// user's local Rex server.
     server: Option<String>,
     /// Held while a session is found or made, so two workers starting in
     /// one group at once don't each make a session for it.

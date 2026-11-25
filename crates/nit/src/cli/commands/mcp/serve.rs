@@ -2,7 +2,7 @@
 //! and stdout.
 //!
 //! A harness runs it as a stdio MCP server; it is a bridge to the
-//! daemon's `/mcp`, which is reached over the account's socket and which
+//! daemon's `/mcp`, which is reached over the user's socket and which
 //! no harness can reach itself. Each message is one line of JSON; each
 //! is handed to the daemon as it comes, and its answer written back as
 //! one line. A message the daemon could not take is answered with a

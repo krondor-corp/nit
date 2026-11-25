@@ -17,9 +17,9 @@ pub struct PromptInfo {
     /// The template. `{repo}`, `{branch}`, `{worktree}` and `{issue}` are
     /// filled in for each worker.
     pub text: String,
-    /// Whether this is the one nit ships, not one the account wrote.
+    /// Whether this is the one nit ships, not one the user wrote.
     pub shipped: bool,
-    /// Where the account's own is kept, on the daemon's machine.
+    /// Where the user's own is kept, on the daemon's machine.
     pub path: String,
     /// Names the text. Give it back to prompt_set, and a change made
     /// in the meantime is refused, not overwritten.

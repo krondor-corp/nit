@@ -1,4 +1,4 @@
-//! Everything the account sets, in one place: what `nit config` reads
+//! Everything the user sets, in one place: what `nit config` reads
 //! and changes.
 //!
 //! * [`Config`] is the config file, `config.toml`: the harnesses and
@@ -14,7 +14,7 @@
 //!
 //! [harnesses.work]
 //! provider = "claude-code"
-//! config_dir = "~/.claude-work"       # the account's own, if left out
+//! config_dir = "~/.claude-work"       # the user's own, if left out
 //! bin = "claude"                      # the provider's own, if left out
 //!
 //! [agents.opus]

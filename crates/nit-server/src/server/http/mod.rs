@@ -8,7 +8,7 @@
 //! | `GET /` | One line saying what this is |
 //!
 //! There are no pages and no sign-in: people use the `nit` CLI, over
-//! the daemon's unix socket, which only its account can open.
+//! the daemon's unix socket, which only its user can open.
 
 pub mod health;
 pub mod jsonrpc;

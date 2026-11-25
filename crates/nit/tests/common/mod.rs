@@ -5,7 +5,7 @@
 //! in-process through the `nit_cli` library, [`Sandbox::nit`] for
 //! running the binary. Nothing here touches the test process's own
 //! environment, so tests run in parallel, and nothing reaches the
-//! account's own daemon.
+//! user's own daemon.
 
 use std::path::Path;
 

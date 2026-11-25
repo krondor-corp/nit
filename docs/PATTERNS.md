@@ -50,22 +50,22 @@ module.
 
 ## The daemon and its socket
 
-One nit serves one OS account. The daemon is `nit serve`, the same
+One nit serves one OS user. The daemon is `nit serve`, the same
 binary as the commands, and it is always what does the work.
 
 - **Every command is a call to the daemon.** A command never opens the
   database or reads nit's files itself.
 - **The daemon is reached over a unix socket and nothing else**
-  (`server::bind_socket`, mode 0600). Reaching it is being the account,
-  so every call is the account's: there is no port, key, token or
+  (`server::bind_socket`, mode 0600). Reaching it is being the user,
+  so every call is the user's: there is no port, key, token or
   notion of a caller.
 - **A command starts the daemon when nothing answers**
   (`cli/daemon.rs`). `nit hook` never does.
-- **One daemon per account**: it binds the socket before anything else.
+- **One daemon per user**: it binds the socket before anything else.
 - **Paths come from one place**, `nit_core::paths::AppPaths`, resolved
   once in `main` and handed down.
 - **What the daemon is started with is `Environment`**
-  (`environment.rs`); what the account sets is `nit_core::config`.
+  (`environment.rs`); what the user sets is `nit_core::config`.
 
 ## The database
 
@@ -140,7 +140,7 @@ session is something a worktree may have; one that has is a **worker**.
 
 ## Config
 
-Everything the account sets is `nit-core/src/config/`, and everything
+Everything the user sets is `nit-core/src/config/`, and everything
 that sets it is under `nit config`.
 
 - **`Config`** is `config.toml`: harnesses, agents, and each repo's
@@ -155,7 +155,7 @@ that sets it is under `nit config`.
   installed or removed, saved. What a hook does lives in the binary
   (`nit hook`), so upgrading nit upgrades the hooks.
 - **`Mcp`** is nit's MCP server in a harness's config, installed for
-  the account's own sessions by the harness itself (`claude mcp
+  the user's own sessions by the harness itself (`claude mcp
   add-json`): nit reads that file and never writes it. Workers get the
   server on their command line (`Provider::mcp_words`) either way. Both
   run `nit mcp serve`, the stdio bridge to the daemon's `/mcp`.
@@ -287,7 +287,7 @@ impl Op for Create {
   order: the args struct, its output's `Render`, its error, `impl Op`.
   Directories follow the command tree. Help text is the doc comment on
   the variant, or on the struct for a top-level command.
-- **Everything the account sets goes under `nit config`**, never a new
+- **Everything the user sets goes under `nit config`**, never a new
   top-level command.
 - **stdout carries the result and nothing else** (JSON under `--json`);
   progress and errors go to stderr, through `ui`.
@@ -295,7 +295,7 @@ impl Op for Create {
   default, `info` for `nit serve`.
 - **Editing is a `Draft`**: what was typed is kept until it is saved.
 - **Tests run the binary against a `Sandbox`** (`tests/common`): its own
-  config and data roots, the account's daemon never reached.
+  config and data roots, the user's daemon never reached.
 
 ## The terminal UI
 
@@ -358,5 +358,5 @@ procedure doesn't.
   temporary directory (`tests/common`), with real git repos, a stand-in
   harness, a stand-in Linear and the remembering multiplexer.
 - **`nit`**: the binary, run against a `Sandbox` of its own.
-- **Nothing a test touches is the account's own**: its daemon, its
+- **Nothing a test touches is the user's own**: its daemon, its
   harness settings, its multiplexer.

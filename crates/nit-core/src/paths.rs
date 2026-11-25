@@ -1,4 +1,4 @@
-//! [`AppPaths`] — where nit keeps an account's files.
+//! [`AppPaths`] — where nit keeps a user's files.
 //!
 //! NOTE(canonical): every path nit chooses for itself is an accessor
 //! here, so the daemon and the command line always agree. It is resolved
@@ -24,11 +24,11 @@ pub const SOCKET_ENV: &str = "NIT_SOCKET";
 const CONFIG_ENV: &str = "NIT_CONFIG_DIR";
 const DATA_ENV: &str = "NIT_DATA_DIR";
 
-/// Where nit keeps its own files, as opposed to the account's repos and
+/// Where nit keeps its own files, as opposed to the user's repos and
 /// worktrees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppPaths {
-    /// What the account sets.
+    /// What the user sets.
     config: PathBuf,
     /// What the daemon keeps.
     data: PathBuf,
@@ -121,7 +121,7 @@ impl AppPaths {
 
     // ── config ──
 
-    /// What the account sets.
+    /// What the user sets.
     pub fn config_dir(&self) -> &Path {
         &self.config
     }
@@ -131,7 +131,7 @@ impl AppPaths {
         self.config.join("config.toml")
     }
 
-    /// `prompt.md`: the account's own system prompt for workers, if it
+    /// `prompt.md`: the user's own system prompt for workers, if it
     /// has written one.
     pub fn prompt_file(&self) -> PathBuf {
         self.config.join("prompt.md")
