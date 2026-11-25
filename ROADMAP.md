@@ -455,7 +455,11 @@ check on a timer for as long as it failed, whatever the agent did.
 - **A worker is an agent session**, the harness's own conversation, not
   only a terminal. nit records the harness's session id (Claude Code
   gives it to every hook), so a thread can be delivered by resuming the
-  same conversation when its terminal is gone.
+  same conversation when its terminal is gone, never by starting a fresh
+  agent that lost the context.
+- **Reviews in nit**: a key starts one; comments are held while it is
+  open and sent together when you finish. Outside a review, each comment
+  goes on its own.
 - **Threads need not be on code**: you can start one on a worker, with
   no anchor, delivered to its session like any other. It is the way to
   ask an agent something without dropping into its session.
