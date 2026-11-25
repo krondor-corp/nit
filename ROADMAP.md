@@ -452,6 +452,15 @@ check on a timer for as long as it failed, whatever the agent did.
   never posts to GitHub itself, so nit knows its own comments.
 - **Live work can be commented on**, before any PR, through snapshots
   (below).
+- **A worker is an agent session**, the harness's own conversation, not
+  only a terminal. nit records the harness's session id (Claude Code
+  gives it to every hook), so a thread can be delivered by resuming the
+  same conversation when its terminal is gone.
+- **Threads need not be on code**: you can start one on a worker, with
+  no anchor, delivered to its session like any other. It is the way to
+  ask an agent something without dropping into its session.
+- **No peek.** To see or type into a session, open it (Rex brings it
+  into focus; tmux attaches).
 - **Where you see it**: the terminal UI (moved up from "Later"), whose
   inbox is the only notification for now. Notifications on other
   devices come later.
@@ -533,8 +542,6 @@ propose, a person decides".
 
 - **Notifications elsewhere**: on a phone, another app, for a nit on a
   machine you are not at.
-- **Peek and type**: see a session's screen and send it keys through the
-  server, for any multiplexer.
 - **Isolation**: sandboxing agents beyond a worktree. Needed before
   giving a key to anyone you don't fully trust (see below).
 - **People**: accounts, roles and scoped keys, if the server is ever
