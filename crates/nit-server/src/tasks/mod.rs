@@ -1,8 +1,8 @@
 //! Background jobs, on Apalis over the daemon's own SQLite.
 //!
 //! What is slow, or can fail and be tried again, is a job: setting a
-//! worktree up, moving an issue in Linear, a look for issues to pick up,
-//! pruning the queue. A job is a row in `Jobs`, in the same database as
+//! worktree up, delivering threads, moving an issue in Linear, a look for
+//! issues to pick up, pruning the queue. A job is a row in `Jobs`, in the same database as
 //! everything else, so one that was running when the daemon stopped is
 //! still there when it starts again, and is run again.
 //!
@@ -24,6 +24,7 @@
 mod jobs;
 mod linear;
 mod pickup;
+mod threads;
 mod worktrees;
 
 use std::any::type_name;
@@ -42,6 +43,7 @@ use crate::state::AppState;
 pub use jobs::PruneJobs;
 pub use linear::StartIssue;
 pub use pickup::PickUp;
+pub use threads::DeliverThreads;
 pub use worktrees::SetUpWorktree;
 
 /// How often an idle worker looks for a job at first.
@@ -139,6 +141,7 @@ impl Service for TaskWorker {
         let monitor = SetUpWorktree::register(monitor, state.clone());
         let monitor = StartIssue::register(monitor, state.clone());
         let monitor = PickUp::register(monitor, state.clone());
+        let monitor = DeliverThreads::register(monitor, state.clone());
         let monitor = PruneJobs::register(monitor, state);
         run_monitor(monitor, shutdown_rx).await;
     }

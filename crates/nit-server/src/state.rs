@@ -10,7 +10,7 @@ use uuid::Uuid;
 use nit_core::config::{Config, ConfigError};
 use nit_core::paths::AppPaths;
 
-use nit_api::{agents, linear, repos, server, worktrees};
+use nit_api::{agents, linear, repos, server, threads, worktrees};
 
 use crate::database::Database;
 use crate::environment::Environment;
@@ -25,6 +25,11 @@ use crate::tasks::TaskProducer;
 /// something goes in deliberately, never by default.
 pub const MCP_CATALOGUE: &[&str] = &[
     agents::ls::NAME,
+    threads::get::NAME,
+    threads::reply::NAME,
+    threads::resolve::NAME,
+    threads::ignore::NAME,
+    threads::escalate::NAME,
     linear::issue_get::NAME,
     linear::issue_ls::NAME,
     server::info::NAME,

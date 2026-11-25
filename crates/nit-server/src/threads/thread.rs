@@ -1,0 +1,456 @@
+//! [`Thread`] — feedback for a worker, and its queries.
+//!
+//! A thread is on the worker (no anchor), a file, or lines of a file as
+//! they were in a snapshot, quoted. It is with nit (`pending`), with the
+//! agent (`delivered`), with you (`answered`), or done. Each change of
+//! state is a method here; the agent's and yours are separate, so it is
+//! always known who did what.
+
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+use nit_api::reviews::ReviewState;
+use nit_api::threads::{Author, Outcome, ThreadState};
+use nit_core::names::{Branch, CommitId, RepoName};
+
+use super::delivery::DeliveredBy;
+use super::message::Message;
+use super::review::Review;
+use crate::database::{Database, DbText, DbUuid};
+use crate::worktrees::Worktree;
+
+const COLUMNS: &str = "id, worktree_id, repo, branch, review_id, path, line_start, line_end, \
+                       snapshot, quote, state, addressed_by, unread, created_at, updated_at";
+
+/// States the agent can still act in. The rest are closed: only you
+/// reopen them, by following up.
+const OPEN: [ThreadState; 3] = [
+    ThreadState::Pending,
+    ThreadState::Delivered,
+    ThreadState::Answered,
+];
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Thread {
+    id: DbUuid,
+    worktree_id: Option<DbUuid>,
+    repo: DbText<RepoName>,
+    branch: DbText<Branch>,
+    review_id: Option<DbUuid>,
+    path: Option<String>,
+    line_start: Option<i64>,
+    line_end: Option<i64>,
+    snapshot: Option<DbText<CommitId>>,
+    quote: Option<String>,
+    state: DbText<ThreadState>,
+    addressed_by: Option<DbText<CommitId>>,
+    unread: bool,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ThreadError {
+    #[error("no thread `{0}`")]
+    NotFound(Uuid),
+    #[error("thread `{id}` is {state}: it is reopened by following it up")]
+    Closed { id: Uuid, state: ThreadState },
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+/// What a thread is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Anchor {
+    /// The worker, not its code.
+    Worker,
+    File {
+        path: String,
+    },
+    Lines {
+        path: String,
+        start: u32,
+        end: u32,
+        snapshot: CommitId,
+        /// The lines as they were in the snapshot.
+        quote: String,
+    },
+}
+
+/// A thread to start.
+pub struct NewThread<'a> {
+    pub worktree: &'a Worktree,
+    /// The review it is written in, if one is open.
+    pub review: Option<&'a Review>,
+    pub anchor: Anchor,
+    /// Who started it, and what they said.
+    pub author: Author,
+    pub body: &'a str,
+}
+
+impl Thread {
+    pub fn id(&self) -> Uuid {
+        self.id.into()
+    }
+
+    pub fn worktree(&self) -> Option<Uuid> {
+        self.worktree_id.map(Into::into)
+    }
+
+    pub fn repo(&self) -> &RepoName {
+        &self.repo
+    }
+
+    pub fn branch(&self) -> &Branch {
+        &self.branch
+    }
+
+    pub fn review(&self) -> Option<Uuid> {
+        self.review_id.map(Into::into)
+    }
+
+    pub fn path(&self) -> Option<&str> {
+        self.path.as_deref()
+    }
+
+    /// The lines it is on, first and last.
+    pub fn lines(&self) -> Option<(u32, u32)> {
+        match (self.line_start, self.line_end) {
+            (Some(start), Some(end)) => Some((start as u32, end as u32)),
+            _ => None,
+        }
+    }
+
+    pub fn snapshot(&self) -> Option<&CommitId> {
+        self.snapshot.as_deref()
+    }
+
+    pub fn quote(&self) -> Option<&str> {
+        self.quote.as_deref()
+    }
+
+    pub fn state(&self) -> ThreadState {
+        *self.state
+    }
+
+    pub fn addressed_by(&self) -> Option<&CommitId> {
+        self.addressed_by.as_deref()
+    }
+
+    pub fn unread(&self) -> bool {
+        self.unread
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn updated_at(&self) -> DateTime<Utc> {
+        self.updated_at
+    }
+
+    /// Everything said in it, in order.
+    pub async fn messages(&self, db: &Database) -> Result<Vec<Message>, sqlx::Error> {
+        Message::ls_by_thread(self.id(), db).await
+    }
+
+    /// Start a thread: its first message is what it says.
+    pub async fn create(new: &NewThread<'_>, db: &Database) -> Result<Self, sqlx::Error> {
+        let id = DbUuid::new();
+        let now = Utc::now();
+        let (path, start, end, snapshot, quote) = match &new.anchor {
+            Anchor::Worker => (None, None, None, None, None),
+            Anchor::File { path } => (Some(path.as_str()), None, None, None, None),
+            Anchor::Lines {
+                path,
+                start,
+                end,
+                snapshot,
+                quote,
+            } => (
+                Some(path.as_str()),
+                Some(i64::from(*start)),
+                Some(i64::from(*end)),
+                Some(snapshot.as_str()),
+                Some(quote.as_str()),
+            ),
+        };
+        sqlx::query(&format!(
+            "INSERT INTO threads ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)"
+        ))
+        .bind(id)
+        .bind(DbUuid::from(new.worktree.id()))
+        .bind(new.worktree.repo().as_str())
+        .bind(new.worktree.branch().as_str())
+        .bind(new.review.map(|review| DbUuid::from(review.id())))
+        .bind(path)
+        .bind(start)
+        .bind(end)
+        .bind(snapshot)
+        .bind(quote)
+        .bind(ThreadState::Pending.as_str())
+        .bind(now)
+        .bind(now)
+        .execute(&**db)
+        .await?;
+        Message::create(id.into(), new.author, new.body, db).await?;
+        Self::by_id(id, db).await
+    }
+
+    async fn by_id(id: DbUuid, db: &Database) -> Result<Self, sqlx::Error> {
+        sqlx::query_as(&format!("SELECT {COLUMNS} FROM threads WHERE id = ?"))
+            .bind(id)
+            .fetch_one(&**db)
+            .await
+    }
+
+    pub async fn find_by_id(id: Uuid, db: &Database) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("SELECT {COLUMNS} FROM threads WHERE id = ?"))
+            .bind(DbUuid::from(id))
+            .fetch_optional(&**db)
+            .await
+    }
+
+    /// The thread `id`, which must be there.
+    pub async fn named(id: Uuid, db: &Database) -> Result<Self, ThreadError> {
+        Self::find_by_id(id, db)
+            .await?
+            .ok_or(ThreadError::NotFound(id))
+    }
+
+    /// Every thread, newest first.
+    pub async fn ls(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads ORDER BY created_at DESC, rowid DESC"
+        ))
+        .fetch_all(&**db)
+        .await
+    }
+
+    /// A worker's threads, newest first, whether or not its worktree is
+    /// still tracked.
+    pub async fn ls_by_worker(
+        repo: &RepoName,
+        branch: &Branch,
+        db: &Database,
+    ) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE repo = ? AND branch = ? \
+             ORDER BY created_at DESC, rowid DESC"
+        ))
+        .bind(repo.as_str())
+        .bind(branch.as_str())
+        .fetch_all(&**db)
+        .await
+    }
+
+    /// Threads with something in them you have not seen, newest first.
+    pub async fn ls_unread(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE unread = 1 ORDER BY updated_at DESC, rowid DESC"
+        ))
+        .fetch_all(&**db)
+        .await
+    }
+
+    /// The threads a worker's agent was given and has not answered.
+    pub async fn ls_unanswered(worktree: Uuid, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE worktree_id = ? AND state = ? \
+             ORDER BY created_at, rowid"
+        ))
+        .bind(DbUuid::from(worktree))
+        .bind(ThreadState::Delivered.as_str())
+        .fetch_all(&**db)
+        .await
+    }
+
+    /// Whether a worker has threads waiting to be delivered.
+    pub async fn any_deliverable(worktree: Uuid, db: &Database) -> Result<bool, sqlx::Error> {
+        let (count,): (i64,) =
+            sqlx::query_as(&format!("SELECT COUNT(*) FROM threads t {DELIVERABLE}"))
+                .bind(DbUuid::from(worktree))
+                .bind(ThreadState::Pending.as_str())
+                .bind(ReviewState::Open.as_str())
+                .fetch_one(&**db)
+                .await?;
+        Ok(count > 0)
+    }
+
+    /// Take every thread waiting to be delivered to a worker, as being
+    /// delivered `how`: they are the agent's now. A thread is taken once,
+    /// however many deliveries race for it.
+    pub async fn claim_deliverable(
+        worktree: Uuid,
+        how: DeliveredBy,
+        db: &Database,
+    ) -> Result<Vec<Self>, sqlx::Error> {
+        let mut tx = db.begin().await?;
+        let ids: Vec<(DbUuid,)> = sqlx::query_as(&format!(
+            "SELECT t.id FROM threads t {DELIVERABLE} ORDER BY t.created_at, t.rowid"
+        ))
+        .bind(DbUuid::from(worktree))
+        .bind(ThreadState::Pending.as_str())
+        .bind(ReviewState::Open.as_str())
+        .fetch_all(&mut *tx)
+        .await?;
+        let now = Utc::now();
+        let mut claimed = Vec::new();
+        for (id,) in ids {
+            let taken = sqlx::query(
+                "UPDATE threads SET state = ?, updated_at = ? WHERE id = ? AND state = ?",
+            )
+            .bind(ThreadState::Delivered.as_str())
+            .bind(now)
+            .bind(id)
+            .bind(ThreadState::Pending.as_str())
+            .execute(&mut *tx)
+            .await?;
+            if taken.rows_affected() == 0 {
+                continue;
+            }
+            sqlx::query(
+                "INSERT INTO deliveries (id, thread_id, how, delivered_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(DbUuid::new())
+            .bind(id)
+            .bind(how.as_str())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            claimed.push(id);
+        }
+        tx.commit().await?;
+        let mut threads = Vec::new();
+        for id in claimed {
+            threads.push(Self::by_id(id, db).await?);
+        }
+        Ok(threads)
+    }
+
+    /// A delivery that did not reach the agent: the thread waits again.
+    pub async fn undeliver(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        self.set(ThreadState::Pending, false, db).await
+    }
+
+    /// The agent says something: the thread waits on you.
+    pub async fn reply(&mut self, body: &str, db: &Database) -> Result<(), ThreadError> {
+        self.agent_says(ThreadState::Answered, body, db).await
+    }
+
+    /// The agent says it is done, how, and which commit did it.
+    pub async fn resolve(
+        &mut self,
+        how: &str,
+        commit: Option<&CommitId>,
+        db: &Database,
+    ) -> Result<(), ThreadError> {
+        self.agent_says(ThreadState::Resolved, how, db).await?;
+        if let Some(commit) = commit {
+            sqlx::query("UPDATE threads SET addressed_by = ? WHERE id = ?")
+                .bind(commit.as_str())
+                .bind(self.id)
+                .execute(&**db)
+                .await?;
+            *self = Self::by_id(self.id, db).await?;
+        }
+        Ok(())
+    }
+
+    /// The agent will not act on it, and says why.
+    pub async fn ignore(&mut self, why: &str, db: &Database) -> Result<(), ThreadError> {
+        self.agent_says(ThreadState::Ignored, why, db).await
+    }
+
+    /// Hand it to you to decide: by the agent, or by nit for an agent that
+    /// did not answer.
+    pub async fn escalate(
+        &mut self,
+        by: Author,
+        note: &str,
+        db: &Database,
+    ) -> Result<(), ThreadError> {
+        self.open_or_refused()?;
+        Message::create(self.id(), by, note, db).await?;
+        self.set(ThreadState::Escalated, true, db).await?;
+        Ok(())
+    }
+
+    /// You say more: it goes back to the agent, reopened if it was closed.
+    pub async fn follow_up(&mut self, body: &str, db: &Database) -> Result<(), sqlx::Error> {
+        Message::create(self.id(), Author::You, body, db).await?;
+        self.set(ThreadState::Pending, false, db).await
+    }
+
+    /// You close it, saying why if you want it said.
+    pub async fn close(
+        &mut self,
+        outcome: Outcome,
+        reason: Option<&str>,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        if let Some(reason) = reason {
+            Message::create(self.id(), Author::You, reason, db).await?;
+        }
+        let state = match outcome {
+            Outcome::Resolved => ThreadState::Resolved,
+            Outcome::Ignored => ThreadState::Ignored,
+        };
+        self.set(state, false, db).await
+    }
+
+    /// You have seen what is in it.
+    pub async fn mark_read(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE threads SET unread = 0 WHERE id = ?")
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        *self = Self::by_id(self.id, db).await?;
+        Ok(())
+    }
+
+    async fn agent_says(
+        &mut self,
+        state: ThreadState,
+        body: &str,
+        db: &Database,
+    ) -> Result<(), ThreadError> {
+        self.open_or_refused()?;
+        Message::create(self.id(), Author::Agent, body, db).await?;
+        self.set(state, true, db).await?;
+        Ok(())
+    }
+
+    fn open_or_refused(&self) -> Result<(), ThreadError> {
+        if OPEN.contains(&self.state()) {
+            Ok(())
+        } else {
+            Err(ThreadError::Closed {
+                id: self.id(),
+                state: self.state(),
+            })
+        }
+    }
+
+    async fn set(
+        &mut self,
+        state: ThreadState,
+        unread: bool,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE threads SET state = ?, unread = ?, updated_at = ? WHERE id = ?")
+            .bind(state.as_str())
+            .bind(unread)
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        *self = Self::by_id(self.id, db).await?;
+        Ok(())
+    }
+}
+
+/// The threads a worker can be given now: waiting, and not held in a
+/// review still being written. Binds: the worktree, `pending`, `open`.
+const DELIVERABLE: &str = "LEFT JOIN reviews v ON v.id = t.review_id \
+     WHERE t.worktree_id = ? AND t.state = ? AND (v.id IS NULL OR v.state != ?)";

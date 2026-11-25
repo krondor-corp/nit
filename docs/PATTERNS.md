@@ -189,6 +189,33 @@ Taking issues on without being asked (`pickup.rs`; the rules are
   up, then moves the issue to started.
 - **The cap counts only picked-up workers**; order is Linear's board.
 
+## Threads
+
+Feedback for a worker is a thread (`threads/`): on the worker, a file,
+or lines of a file as they were in a snapshot.
+
+- **nit delivers; it never owns the session.** It hands the agent one
+  line naming the threads; the agent reads and answers them through
+  nit's MCP tools (`thread_get`, `thread_reply`, `thread_resolve`,
+  `thread_ignore`, `thread_escalate`). Nothing is read from the agent's
+  turn or transcript.
+- **How it is delivered depends on the agent** (`Delivery`): as it
+  stops, by the Stop hook keeping it going; typed into its idle session;
+  as the prompt of a new conversation when its session is gone. A
+  working agent gets them when it stops. Delivering is a job
+  (`DeliverThreads`).
+- **Every thread given is answered.** A stop with unanswered threads is
+  held, up to `MAX_HELD` times in a row; then nit escalates them to you.
+- **A thread is kept for good**, with its repo and branch, and quotes the
+  code it is on: removing a worktree only unlinks it.
+- **Yours and the agent's are separate procedures**, so who did what is
+  always known: you comment, follow up, close and read; the agent
+  replies, resolves, ignores and escalates.
+- **A review holds its threads** until it is sent; each is answered on
+  its own.
+- **Snapshots are commits made off to the side** (`Snapshot`), under
+  `refs/nit/snapshots/<worktree>/`, forgotten with the worktree.
+
 ## Jobs
 
 What is slow, or can fail and be tried again, is a job (`tasks/`), on

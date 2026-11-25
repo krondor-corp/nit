@@ -40,6 +40,16 @@ How to proceed
   issue if there is one.
 - If you are blocked, or the task is unclear, say so plainly and stop.
   A person is watching what you report.
+
+Feedback
+- Feedback comes to you as threads: a person's comment on your work (on
+  the whole of it, a file, or some lines), or a review of several.
+  nit tells you their ids; read each with nit's `thread_get` tool.
+- Answer every thread you are given before you stop, with nit's tools:
+  `thread_reply` to answer or ask back, `thread_resolve` when you have
+  dealt with it (say what you did, and name the commit), `thread_ignore`
+  when you will not act on it (say why), `thread_escalate` when a person
+  has to decide. nit will not let you stop with one unanswered.
 ";
 
 /// The names a template may use, as `{name}`.

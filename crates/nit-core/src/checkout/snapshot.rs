@@ -103,6 +103,30 @@ impl Snapshot {
         )?)
     }
 
+    /// Lines `start` to `end` (from 1, both included) of `path` as it was
+    /// in this snapshot: what a line comment quotes. `None` if the file
+    /// was not there or has fewer lines.
+    pub fn lines(
+        &self,
+        worktree: &Path,
+        path: &str,
+        start: u32,
+        end: u32,
+    ) -> Result<Option<String>, SnapshotError> {
+        let spec = format!("{}:{path}", self.commit);
+        let text = match git(worktree, &["show", &spec]) {
+            Ok(text) => text,
+            Err(GitError::Failed { .. }) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        let (from, to) = (start.max(1) as usize - 1, end as usize);
+        if start > end || to > lines.len() {
+            return Ok(None);
+        }
+        Ok(Some(lines[from..to].join("\n")))
+    }
+
     /// Let git collect every snapshot kept under `owner`.
     pub fn forget(repo: &Path, owner: &str) -> Result<(), SnapshotError> {
         let refs = git(

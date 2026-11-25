@@ -293,8 +293,8 @@ impl Checkout {
     }
 
     /// The remote's default branch (`origin/main`, say) when the clone knows
-    /// it, else `HEAD`.
-    fn default_base(&self) -> String {
+    /// it, else `HEAD`: what a new branch forks from when nothing says.
+    pub fn default_base(&self) -> String {
         self.git(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
             .ok()
             .filter(|s| !s.is_empty())

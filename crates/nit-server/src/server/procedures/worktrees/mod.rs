@@ -4,6 +4,7 @@
 pub mod create;
 pub mod ls;
 pub mod rm;
+pub mod snapshot;
 
 use nit_api::worktrees::WorktreeInfo;
 

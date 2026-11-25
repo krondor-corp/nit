@@ -21,7 +21,8 @@ use crate::repos::Repo;
 const SELECT: &str = r#"
     SELECT w.id, r.name AS repo, r.path AS repo_path, w.branch, w.base,
            p.branch AS parent, w.path, w.issue, w.state, w.phase, w.error, w.prompt,
-           w.agent, w.picked_up, w.mux, w.session, w.activity, w.created_at, w.updated_at
+           w.agent, w.picked_up, w.mux, w.session, w.activity, w.stops_held, w.created_at,
+           w.updated_at
     FROM worktrees w
     JOIN repos r ON r.id = w.repo_id
     LEFT JOIN worktrees p ON p.id = w.parent_id
@@ -46,6 +47,7 @@ pub struct Worktree {
     mux: Option<String>,
     session: Option<String>,
     activity: Option<DbText<Activity>>,
+    stops_held: i64,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -165,6 +167,12 @@ impl Worktree {
 
     pub fn session(&self) -> Option<&str> {
         self.session.as_deref()
+    }
+
+    /// How many times in a row its agent was kept from stopping with
+    /// threads it had not answered.
+    pub fn stops_held(&self) -> u32 {
+        self.stops_held as u32
     }
 
     pub fn activity(&self) -> Option<Activity> {
@@ -446,6 +454,27 @@ impl Worktree {
     }
 
     /// Pickup started this one's agent: it counts against the cap.
+    /// Its agent was kept from stopping once more.
+    pub async fn hold_stop(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET stops_held = stops_held + 1 WHERE id = ?")
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
+    /// Its agent stopped with nothing left unanswered.
+    pub async fn release_stops(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        if self.stops_held == 0 {
+            return Ok(());
+        }
+        sqlx::query("UPDATE worktrees SET stops_held = 0 WHERE id = ?")
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
+    }
+
     pub async fn mark_picked_up(&mut self, db: &Database) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE worktrees SET picked_up = 1 WHERE id = ?")
             .bind(self.id)

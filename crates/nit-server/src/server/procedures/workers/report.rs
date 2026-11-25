@@ -5,8 +5,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use nit_api::workers::WorkerReportOutput;
+use nit_api::worktrees::Activity;
 
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
+use crate::threads::Delivery;
 use crate::worktrees::{Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerReport;
@@ -15,7 +17,9 @@ pub use nit_api::workers::WorkerReport;
 impl Procedure for WorkerReport {
     fn description() -> &'static str {
         "Records what a worker's agent is doing: working, idle, or waiting on a person. Called \
-         by the agent's hooks (`nit hook`), not by hand."
+         by the agent's hooks (`nit hook`), not by hand. When the agent is stopping (`idle`) \
+         and has threads it was given and has not answered, or threads are waiting for it, \
+         `hold` says what it is to do first, and the hook keeps it going."
     }
 
     fn input_schema() -> Value {
@@ -30,9 +34,17 @@ impl Procedure for WorkerReport {
         let mut worker = Worktree::find_by_id(id, db)
             .await?
             .ok_or(WorktreeError::UnknownId(id))?;
-        worker.report(self.activity, db).await?;
-        Ok(WorkerReportOutput {
-            activity: self.activity,
-        })
+        // An agent that is stopping is kept going while it has threads to
+        // answer or take up: it is working, not idle.
+        let hold = match self.activity {
+            Activity::Idle => Delivery::at_stop(&mut worker, ctx.state).await?,
+            _ => None,
+        };
+        let activity = match hold {
+            Some(_) => Activity::Working,
+            None => self.activity,
+        };
+        worker.report(activity, db).await?;
+        Ok(WorkerReportOutput { activity, hold })
     }
 }

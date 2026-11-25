@@ -18,6 +18,7 @@ By source file:
 | `crates/nit-core/src/config/`, `crates/nit/src/cli/commands/config/` | PATTERNS.md § Config |
 | `crates/nit-core/src/checkout/` | PATTERNS.md § Worktrees and workers |
 | `crates/nit-server/src/pickup.rs` | PATTERNS.md § Pickup |
+| `crates/nit-server/src/threads/`, `crates/nit-core/src/checkout/snapshot.rs` | PATTERNS.md § Threads |
 | `crates/nit-server/src/{tasks/,scheduler.rs}`, Apalis migrations | PATTERNS.md § Jobs |
 | `crates/nit-server/src/mux/` | PATTERNS.md § Multiplexers |
 | `crates/nit/` | PATTERNS.md § The CLI |

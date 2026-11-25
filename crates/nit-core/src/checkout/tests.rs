@@ -424,6 +424,14 @@ fn a_snapshot_holds_the_worktree_as_it_is_and_changes_nothing_in_it() {
     assert!(since.contains("+fn more() {}"), "{since}");
     assert!(!since.contains("edited"), "{since}");
 
+    // A line comment quotes the lines as they were in it.
+    assert_eq!(
+        first.lines(wt, "README.md", 2, 2).unwrap().as_deref(),
+        Some("edited")
+    );
+    assert_eq!(first.lines(wt, "README.md", 2, 9).unwrap(), None);
+    assert_eq!(first.lines(wt, "gone.rs", 1, 1).unwrap(), None);
+
     // Kept from garbage collection until its owner is forgotten.
     let kept = |root: &Path| git(root, &["for-each-ref", "refs/nit/snapshots/w1/"]).unwrap();
     assert_eq!(kept(repo.root()).lines().count(), 2);

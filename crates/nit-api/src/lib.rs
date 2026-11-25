@@ -6,15 +6,17 @@
 //! depend on one type-checked contract. This crate carries no execution
 //! logic and nothing of the server's state — only data shapes.
 //!
-//! One file per method: `auth/whoami.rs` holds `whoami`'s name, input and
-//! output.
+//! One file per method: `worktrees/rm.rs` holds `worktree_rm`'s name,
+//! input and output.
 
 pub mod agents;
 pub mod linear;
 pub mod pickup;
 pub mod prompt;
 pub mod repos;
+pub mod reviews;
 pub mod server;
+pub mod threads;
 pub mod workers;
 pub mod worktrees;
 

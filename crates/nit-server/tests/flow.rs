@@ -24,6 +24,7 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "agent_ls",
             "config_get",
             "config_set",
+            "inbox",
             "issue_get",
             "issue_ls",
             "linear_connect",
@@ -36,14 +37,27 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "repo_add",
             "repo_ls",
             "repo_rm",
+            "review_send",
+            "review_start",
             "server_info",
             "server_stop",
+            "thread_close",
+            "thread_comment",
+            "thread_escalate",
+            "thread_follow_up",
+            "thread_get",
+            "thread_ignore",
+            "thread_ls",
+            "thread_read",
+            "thread_reply",
+            "thread_resolve",
             "worker_report",
             "worker_send",
             "worker_spawn",
             "worktree_create",
             "worktree_ls",
             "worktree_rm",
+            "worktree_snapshot",
         ])
     );
 
@@ -93,12 +107,22 @@ async fn mcp_offers_the_catalogue_as_tools() {
             "issue_ls",
             "repo_ls",
             "server_info",
+            "thread_escalate",
+            "thread_get",
+            "thread_ignore",
+            "thread_reply",
+            "thread_resolve",
             "worktree_ls"
         ]
     );
     // An agent picks a tool from its schema: the params and what each is
     // for come from the input struct and its doc comments.
-    let workers = &list["result"]["tools"][5];
+    let workers = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "worktree_ls")
+        .unwrap();
     let repo = &workers["inputSchema"]["properties"]["repo"];
     assert!(repo["description"].is_string(), "{workers}");
     assert!(workers["outputSchema"].is_object());

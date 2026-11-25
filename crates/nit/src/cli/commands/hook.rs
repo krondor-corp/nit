@@ -3,16 +3,22 @@
 //!
 //! It must never get in an agent's way: outside a worker's session it
 //! does nothing, and it succeeds whatever the server says.
+//!
+//! When the agent is stopping and the daemon says it may not yet (it has
+//! threads to answer, or new ones to take up), the hook prints the
+//! harness's answer for that on stdout, and the agent carries on.
 
 use std::convert::Infallible;
 use std::env;
+use std::fmt;
 
 use clap::{Args, ValueEnum};
 use nit_api::workers::WorkerReport;
 use nit_api::worktrees::Activity;
 use nit_core::config::WORKER_ENV;
+use serde_json::json;
 
-use crate::cli::op::{NoOutput, Op};
+use crate::cli::op::Op;
 use crate::context::{AppCtx, Ctx};
 
 /// Report what an agent is doing (run by its hooks, not by hand)
@@ -43,10 +49,25 @@ impl From<Reported> for Activity {
     }
 }
 
+/// What the hook says to the harness: nothing, or that the agent is to
+/// carry on, and why.
+#[derive(Debug)]
+pub struct HookOutput(Option<String>);
+
+impl fmt::Display for HookOutput {
+    /// Claude Code's answer to a Stop hook that keeps the agent going.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Some(reason) => write!(f, "{}", json!({ "decision": "block", "reason": reason })),
+            None => Ok(()),
+        }
+    }
+}
+
 impl Op for Hook {
     type Context = Ctx;
     type Error = Infallible;
-    type Output = NoOutput;
+    type Output = HookOutput;
 
     /// A hook never starts a daemon: with none running there is nobody
     /// to tell.
@@ -54,16 +75,16 @@ impl Op for Hook {
         Ok(Ctx::as_is(app))
     }
 
-    fn run(&self, ctx: Ctx) -> Result<NoOutput, Infallible> {
+    fn run(&self, ctx: Ctx) -> Result<HookOutput, Infallible> {
         let Some(worker) = env::var(WORKER_ENV).ok().filter(|w| !w.is_empty()) else {
-            return Ok(NoOutput);
+            return Ok(HookOutput(None));
         };
         // A hook that failed would only be noise in the agent's session;
         // the daemon's own view of the session is the fallback.
-        let _ = ctx.client.call(&WorkerReport {
+        let report = ctx.client.call(&WorkerReport {
             worker,
             activity: self.activity.into(),
         });
-        Ok(NoOutput)
+        Ok(HookOutput(report.ok().and_then(|report| report.hold)))
     }
 }

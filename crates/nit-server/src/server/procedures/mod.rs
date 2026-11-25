@@ -26,8 +26,10 @@ pub mod linear;
 pub mod pickup;
 pub mod prompt;
 pub mod repos;
+pub mod reviews;
 pub mod revision;
 pub mod server;
+pub mod threads;
 pub mod workers;
 pub mod worktrees;
 
@@ -43,7 +45,8 @@ use serde_json::{json, Map, Value};
 pub use nit_api::Method;
 
 use nit_core::names::{
-    AgentNameError, BranchError, ConnectionNameError, IssueIdError, RepoNameError, TeamKeyError,
+    AgentNameError, BranchError, CommitIdError, ConnectionNameError, IssueIdError, RepoNameError,
+    TeamKeyError,
 };
 use tokio::task::spawn_blocking;
 
@@ -124,6 +127,7 @@ macro_rules! caller_s_mistake {
 caller_s_mistake!(
     AgentNameError,
     BranchError,
+    CommitIdError,
     ConnectionNameError,
     IssueIdError,
     RepoNameError,
@@ -292,6 +296,20 @@ pub fn registry() -> ProcedureRegistry {
         .with::<worktrees::rm::WorktreeRm>()
         .with::<workers::send::WorkerSend>()
         .with::<workers::report::WorkerReport>()
+        .with::<worktrees::snapshot::WorktreeSnapshot>()
+        .with::<threads::comment::ThreadComment>()
+        .with::<threads::follow_up::ThreadFollowUp>()
+        .with::<threads::close::ThreadClose>()
+        .with::<threads::read::ThreadRead>()
+        .with::<threads::ls::ThreadLs>()
+        .with::<threads::inbox::Inbox>()
+        .with::<threads::get::ThreadGet>()
+        .with::<threads::reply::ThreadReply>()
+        .with::<threads::resolve::ThreadResolve>()
+        .with::<threads::ignore::ThreadIgnore>()
+        .with::<threads::escalate::ThreadEscalate>()
+        .with::<reviews::start::ReviewStart>()
+        .with::<reviews::send::ReviewSend>()
         .build()
 }
 

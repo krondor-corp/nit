@@ -99,8 +99,16 @@ to the daemon's `/mcp`; every worker gets it on its command line, and
 own sessions, beside the hooks. Checked with Claude Code itself
 (`claude mcp list`: connected).
 
+The thread model (2026-11-24): threads on a worker, a file or lines of
+a snapshot; reviews; delivery as the agent stops (the Stop hook keeps
+it going), typed when it is idle, or as a new conversation when its
+session is gone; the agent's MCP tools to answer; a stop with
+unanswered threads held three times, then escalated; the inbox. Tested
+with the stand-in harness; not yet with a real Claude session.
+
 Not built yet: the service install; moving an issue past started;
-the feedback loop (below).
+the terminal UI and GitHub as a source of threads (see "The feedback
+loop").
 
 ## Next: Linear, then the GitHub loop
 

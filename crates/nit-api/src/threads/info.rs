@@ -1,0 +1,57 @@
+//! What a thread looks like on the wire.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::{Author, ThreadState};
+
+/// A thread: what it is about, where it is, and everything said in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ThreadInfo {
+    pub id: String,
+    /// The repo and branch of the worker it is for. Kept when the
+    /// worktree is removed.
+    pub repo: String,
+    pub branch: String,
+    /// The worktree, while it is tracked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// The review it was written in, if it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    /// The file it is on. None: it is on the worker, not on code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The lines it is on, first and last, counting from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Lines>,
+    /// The snapshot the lines are of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<String>,
+    /// Those lines as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    pub state: ThreadState,
+    /// The commit the agent said dealt with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addressed_by: Option<String>,
+    /// Whether something happened in it that you have not seen.
+    pub unread: bool,
+    pub messages: Vec<MessageInfo>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// A span of lines, counting from 1, both ends included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Lines {
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MessageInfo {
+    pub author: Author,
+    pub body: String,
+    pub created_at: String,
+}

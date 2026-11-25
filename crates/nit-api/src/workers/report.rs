@@ -24,4 +24,9 @@ impl Method for WorkerReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerReportOutput {
     pub activity: Activity,
+    /// Set when the agent may not stop yet: what it is to do first
+    /// (answer threads it was given, or take up new ones). The hook
+    /// gives this to the harness, which keeps the agent going.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<String>,
 }
