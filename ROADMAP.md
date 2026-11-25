@@ -418,7 +418,8 @@ built; see "Built" above. Left:
   project's) are read and put in the agent's context, beside the skills.
   The worker gets Linear's MCP server too, so it can update the spec it
   is working from.
-- GitHub by API, not by shelling out to `gh`: PRs, checks, reviews.
+- GitHub through `gh`, as you, so nit holds no token: PRs, checks,
+  reviews.
 - The PR loop: CI failures, conflicts and review comments reach the
   worker.
 - The polling as jobs on the scheduler (`tasks/`, `scheduler.rs`).
