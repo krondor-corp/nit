@@ -108,6 +108,15 @@ impl Provider {
         }
     }
 
+    /// The `sh` words that give the agent its first prompt, last on its
+    /// command line. Claude Code's `--mcp-config` takes every value that
+    /// follows it, so the prompt comes after `--`, which ends the flags.
+    pub fn prompt_words(self, prompt: &str) -> String {
+        match self {
+            Provider::ClaudeCode => format!("-- {}", sh::quote(prompt)),
+        }
+    }
+
     /// The `sh` words that give one session nit's MCP server, whatever
     /// its harness has installed.
     pub fn mcp_words(self) -> String {

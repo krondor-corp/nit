@@ -92,7 +92,7 @@ impl SessionFiles {
         );
         if let Some(prompt) = prompt {
             line.push(' ');
-            line.push_str(&sh::quote(prompt));
+            line.push_str(&provider.prompt_words(prompt));
         }
         line
     }
@@ -124,7 +124,7 @@ mod tests {
             format!(
                 ". '/data/workers/w.env' && 'claude' '--model' 'x' --session-id 's1' \
                  --append-system-prompt \"$(cat '/data/workers/w.prompt.md')\" {} \
-                 'fix Ada'\\''s bug'",
+                 -- 'fix Ada'\\''s bug'",
                 Provider::ClaudeCode.mcp_words()
             )
         );

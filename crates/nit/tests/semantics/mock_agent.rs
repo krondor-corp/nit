@@ -163,8 +163,30 @@ pub fn main() {
         ..State::default()
     }));
     let mut prompt = None;
-    let mut words = args.iter();
+    let mut words = args.iter().peekable();
     while let Some(word) = words.next() {
+        if word == "--" {
+            prompt = words.last().cloned();
+            break;
+        }
+        // Claude's --mcp-config takes every value up to the next flag, as
+        // config files or JSON: what follows it unflagged is not a prompt.
+        if word == "--mcp-config" {
+            let mut configs = Vec::new();
+            while let Some(value) = words.next_if(|w| !w.starts_with('-')) {
+                configs.push(value.clone());
+            }
+            let parsed: Vec<Value> = configs
+                .iter()
+                .map(|c| serde_json::from_str(c))
+                .collect::<Result<_, _>>()
+                .unwrap_or_else(|_| {
+                    eprintln!("Error: Invalid MCP configuration: {configs:?}");
+                    std::process::exit(1);
+                });
+            state.lock().unwrap().mcp_config = parsed.into_iter().next();
+            continue;
+        }
         if VALUED.contains(&word.as_str()) {
             let value = words.next().cloned().unwrap_or_default();
             let mut s = state.lock().unwrap();
