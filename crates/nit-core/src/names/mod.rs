@@ -8,6 +8,7 @@
 
 mod agent_name;
 mod branch;
+mod commit_id;
 mod connection_name;
 mod harness_name;
 mod issue_id;
@@ -16,6 +17,7 @@ mod team_key;
 
 pub use agent_name::{AgentName, AgentNameError};
 pub use branch::{Branch, BranchError};
+pub use commit_id::{CommitId, CommitIdError};
 pub use connection_name::{ConnectionName, ConnectionNameError};
 pub use harness_name::{HarnessName, HarnessNameError};
 pub use issue_id::{IssueId, IssueIdError};

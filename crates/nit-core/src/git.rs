@@ -1,5 +1,6 @@
 //! Running `git`, and reading what it says.
 
+use std::ffi::OsStr;
 use std::io;
 use std::path::Path;
 use std::process::Command;
@@ -15,8 +16,14 @@ pub enum GitError {
 
 /// Run `git <args>` in `dir`; its stdout, trimmed.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
+    git_with(dir, &[], args)
+}
+
+/// [`git`], with `env` set for it: another index file, say.
+pub fn git_with(dir: &Path, env: &[(&str, &OsStr)], args: &[&str]) -> Result<String, GitError> {
     let output = Command::new("git")
         .current_dir(dir)
+        .envs(env.iter().copied())
         .args(args)
         .output()
         .map_err(GitError::Spawn)?;

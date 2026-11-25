@@ -2,9 +2,11 @@
 //! finding it, its `nit.toml`, and the worktrees nit keeps in it.
 
 mod config;
+mod snapshot;
 mod worktree;
 
 pub use config::{AgentConfig, CheckoutConfig, WorktreeConfig, CONFIG_FILE};
+pub use snapshot::{Snapshot, SnapshotError};
 pub use worktree::{CheckoutError, CreateOptions, Created, GitWorktree, Source};
 
 use std::fs;

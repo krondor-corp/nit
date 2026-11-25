@@ -391,3 +391,43 @@ fn what_setup_leaves_behind_does_not_block_removal_when_it_is_ignored() {
     repo.remove_worktree(&branch("feat"), false).unwrap();
     assert!(!created.path.exists());
 }
+
+#[test]
+fn a_snapshot_holds_the_worktree_as_it_is_and_changes_nothing_in_it() {
+    let (_dir, repo) = repo();
+    let made = repo
+        .add_worktree(&branch("a"), &CreateOptions::default())
+        .unwrap();
+    let wt = &made.path;
+    fs::write(wt.join("README.md"), "hello\nedited\n").unwrap();
+    fs::write(wt.join("new.rs"), "fn new() {}\n").unwrap();
+    git(wt, &["add", "README.md"]).unwrap();
+    let status = git(wt, &["status", "--porcelain"]).unwrap();
+    let head = git(wt, &["rev-parse", "HEAD"]).unwrap();
+
+    let first = Snapshot::take(wt, "w1").unwrap();
+
+    // Nothing anyone else reads has moved.
+    assert_eq!(git(wt, &["status", "--porcelain"]).unwrap(), status);
+    assert_eq!(git(wt, &["rev-parse", "HEAD"]).unwrap(), head);
+    assert_eq!(branch_of(wt), "a");
+
+    // The staged edit and the new, untracked file are both in it.
+    let diff = first.diff_from(wt, "main").unwrap();
+    assert!(diff.contains("+edited"), "{diff}");
+    assert!(diff.contains("+fn new() {}"), "{diff}");
+
+    // A later one shows only what changed since.
+    fs::write(wt.join("new.rs"), "fn new() {}\nfn more() {}\n").unwrap();
+    let second = Snapshot::take(wt, "w1").unwrap();
+    let since = first.diff_to(wt, &second).unwrap();
+    assert!(since.contains("+fn more() {}"), "{since}");
+    assert!(!since.contains("edited"), "{since}");
+
+    // Kept from garbage collection until its owner is forgotten.
+    let kept = |root: &Path| git(root, &["for-each-ref", "refs/nit/snapshots/w1/"]).unwrap();
+    assert_eq!(kept(repo.root()).lines().count(), 2);
+    Snapshot::forget(repo.root(), "w1").unwrap();
+    assert_eq!(kept(repo.root()), "");
+    assert_eq!(Snapshot::of(first.commit().clone()), first);
+}
