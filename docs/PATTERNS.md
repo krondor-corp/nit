@@ -246,9 +246,10 @@ Apalis over the daemon's own SQLite, as in generic.
 ## Multiplexers
 
 nit does not carry terminals. `Multiplexer` (`mux/`) is what it needs
-from one: start a session, type into it, tell if it's alive, end it.
-Rex and tmux implement it; `Memory` remembers what it was asked, for
-tests.
+from one: start a session, type into it, tell if it's alive, end it,
+and say how a person gets into it (`open`, an `Opening`: a command the
+person runs, never nit). Rex and tmux implement it; `Memory` remembers
+what it was asked, for tests.
 
 ## The CLI
 
@@ -295,6 +296,36 @@ impl Op for Create {
 - **Editing is a `Draft`**: what was typed is kept until it is saved.
 - **Tests run the binary against a `Sandbox`** (`tests/common`): its own
   config and data roots, the account's daemon never reached.
+
+## The terminal UI
+
+`nit` alone, in a terminal, is the TUI (`crates/nit/src/tui/`): a client
+like the CLI, over the same `Client`. It shows and does nothing a
+procedure doesn't.
+
+- **The screen never waits on the daemon for what it shows.** `Feed` is
+  read every second on a thread of its own and handed in; the TUI reads
+  it again at once after you change something. Snapshots and actions
+  are calls made as the key is pressed.
+- **`App` is state and keys; `render/` only draws it.** `App::handle`
+  turns an `Action` into calls, and hands back an `Outside` for what
+  can't happen on its screen (your editor, a session that takes the
+  terminal), which the loop runs with the terminal lent (`Screen::lend`).
+- **Keys are one table** (`keys.rs`): `action` maps a key, `HELP` is the
+  same table for the help screen, and a test checks every key on it does
+  something.
+- **A diff is rows** (`diff/`): the worker's own row first, then each
+  file's header, hunks and lines, each line with its old and new
+  numbers. What a comment is on (`Anchor`) comes from the selected rows'
+  new numbers, in the snapshot shown.
+- **Lines belong to their snapshot.** A thread on lines of another
+  snapshot is shown on its file's header, never on whatever code has
+  those numbers now.
+- **Writing is your editor** (`Draft`), with what you write against
+  below git's scissors line. A draft the daemon refuses is kept, and
+  where is said.
+- **Tests draw it**: `render/` tests draw a canned feed into ratatui's
+  `TestBackend` and read the screen.
 
 ## Errors
 

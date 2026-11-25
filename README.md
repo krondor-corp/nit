@@ -136,6 +136,23 @@ on_create = "npm install"  # run in a new worktree, after the copy
 name = "opus"              # which agent works on this repo
 ```
 
+## Reviewing work
+
+`nit` alone opens the terminal UI. On the left are the inbox (threads
+with something you haven't seen, and workers that stopped) and the
+workers. Open a worker (`enter`) to see its diff against its base,
+from a snapshot of its worktree as it is now, uncommitted work
+included. Below the diff is the thread under the cursor.
+
+Select lines with `v` and comment with `c`; `c` on a file's header
+comments on the file, and `C` on the worker. The comment goes to the
+agent when it next stops, or straight away if it is idle. Agents answer
+through nit's MCP tools, and the answer shows up in your inbox. `r`
+replies (and reopens a closed thread), `x` resolves, `i` ignores. `R`
+starts a review: comments are held until `R` sends them together. `s`
+shows only what changed since the snapshot on screen. `o` opens the
+worker's session. `?` lists every key.
+
 ## The prompt
 
 Every worker's agent is told the same things first, added to its system

@@ -17,9 +17,9 @@ use clap::Parser;
 #[derive(Parser, Debug)]
 #[command(
     name = "nit",
-    about = "Worktrees and the agents working in them, for one account",
+    about = "Worktrees and the agents working in them",
     disable_help_subcommand = true,
-    after_help = "Use `nit <command> --help` for more about a command."
+    after_help = "With no command, in a terminal, nit opens its terminal UI.\nUse `nit <command> --help` for more about a command."
 )]
 pub struct Cli {
     /// Print results as JSON
@@ -36,6 +36,7 @@ pub struct Cli {
 
 // What each command is for is the doc comment on its own struct.
 crate::command_enum! {
+    (Tui, commands::Tui),
     #[command(visible_alias = "wt")]
     (Worktree, commands::Worktree),
     (Spawn, commands::Spawn),

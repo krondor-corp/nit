@@ -18,7 +18,7 @@ impl Method for Inbox {
     type Output = InboxOutput;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct InboxOutput {
     pub threads: Vec<ThreadInfo>,
     /// Workers whose session ended or failed.

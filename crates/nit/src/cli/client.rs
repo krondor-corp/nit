@@ -1,6 +1,6 @@
 //! The client for the nit daemon: typed procedure calls over `/rpc`, plus
 //! `/mcp` itself, for checking what an agent would see. It is HTTP over
-//! the account's unix socket.
+//! the daemon's unix socket.
 //!
 //! NOTE(canonical): calls to the daemon go through [`Client::call`] with
 //! a `nit_api::Method`. The method name and the output type both come

@@ -27,6 +27,9 @@ clap = { workspace = true }
 colored = { workspace = true }
 reqwest = { workspace = true, features = ["blocking"] }
 rpassword = "7"
+ratatui = { workspace = true }
+chrono = { workspace = true }
+syntect = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = "2"

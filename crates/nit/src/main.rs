@@ -10,9 +10,10 @@ use clap::{CommandFactory, Parser};
 use nit_core::paths::AppPaths;
 use tracing_subscriber::EnvFilter;
 
+use nit_cli::cli::commands::Tui;
 use nit_cli::cli::op::{LogSink, Op};
 use nit_cli::cli::ui;
-use nit_cli::cli::Cli;
+use nit_cli::cli::{Cli, Command};
 use nit_cli::context::daemon::NO_AUTOSTART_ENV;
 use nit_cli::context::{AppCtx, Flags};
 
@@ -71,7 +72,15 @@ fn run() -> Result<(), Box<dyn Error>> {
     // Process-wide state, in one place, before any thread exists.
     app.set_globals();
 
-    match cli.command {
+    // `nit` alone is the terminal UI, where there is a terminal for it.
+    let command = match cli.command {
+        Some(command) => Some(command),
+        None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
+            Some(Command::Tui(Tui {}))
+        }
+        None => None,
+    };
+    match command {
         None => {
             Cli::command().print_help()?;
             println!();

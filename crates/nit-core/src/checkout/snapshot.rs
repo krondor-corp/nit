@@ -28,6 +28,16 @@ const WHO: [(&str, &str); 4] = [
     ("GIT_COMMITTER_NAME", "nit"),
     ("GIT_COMMITTER_EMAIL", "nit@localhost"),
 ];
+/// How every diff is asked for: the same shape whatever the person's git
+/// config says (`diff.noprefix`, `diff.mnemonicPrefix`, a color or an
+/// external diff tool), since what reads it is a program.
+const DIFF: &[&str] = &[
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum SnapshotError {
@@ -79,13 +89,7 @@ impl Snapshot {
         let fork = git(worktree, &["merge-base", base, self.commit.as_str()])?;
         Ok(git(
             worktree,
-            &[
-                "diff",
-                "--no-color",
-                "--no-ext-diff",
-                &fork,
-                self.commit.as_str(),
-            ],
+            &[DIFF, &[&fork, self.commit.as_str()]].concat(),
         )?)
     }
 
@@ -93,13 +97,7 @@ impl Snapshot {
     pub fn diff_to(&self, worktree: &Path, later: &Snapshot) -> Result<String, SnapshotError> {
         Ok(git(
             worktree,
-            &[
-                "diff",
-                "--no-color",
-                "--no-ext-diff",
-                self.commit.as_str(),
-                later.commit.as_str(),
-            ],
+            &[DIFF, &[self.commit.as_str(), later.commit.as_str()]].concat(),
         )?)
     }
 

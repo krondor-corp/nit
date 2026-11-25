@@ -106,9 +106,22 @@ session is gone; the agent's MCP tools to answer; a stop with
 unanswered threads held three times, then escalated; the inbox. Tested
 with the stand-in harness; not yet with a real Claude session.
 
+The terminal UI, first version (2026-11-24): `nit` alone opens it. The
+inbox and workers; a worker's diff from a snapshot taken when you open
+it, unified and syntax-coloured, with a mark on every line a thread is
+on; the thread under the cursor below it. Vim keys; `v` selects lines,
+`c` comments (on the line, lines, file or worker), `C` on the worker,
+`R` starts and sends a review; reply (reopening a closed thread),
+resolve, ignore, mark read; `s` shows what changed since the snapshot
+on screen; `o` opens the worker's session (Rex focuses it; tmux
+switches to it, or attaches and gives the screen back on detach). It
+reads the daemon every second. Driven end to end with the stand-in
+agent in tmux. A thread on lines of an earlier snapshot is shown on its
+file's header until comments follow code as it moves (not built).
+
 Not built yet: the service install; moving an issue past started;
-the terminal UI and GitHub as a source of threads (see "The feedback
-loop").
+GitHub as a source of threads (see "The feedback loop"); issues and a
+worker's open PR in the TUI.
 
 ## Next: Linear, then the GitHub loop
 

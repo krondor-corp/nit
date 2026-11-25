@@ -59,6 +59,10 @@ colored = "2"
 directories = "5"
 tempfile = "3"
 
+# Terminal UI
+ratatui = "0.30"
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
+
 [profile.release]
 opt-level = 3
 lto = true

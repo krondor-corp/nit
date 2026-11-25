@@ -1,0 +1,72 @@
+//! [`Compose`] — something you are writing in your editor: a comment
+//! that starts a thread, or more in one.
+
+use super::anchor::Anchor;
+
+/// Below this line, what is in the editor is there for you to read, not
+/// sent: git's own scissors.
+const SCISSORS: &str = "# ------------------------ >8 ------------------------";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Compose {
+    /// A new thread for a worker.
+    Comment {
+        repo: String,
+        branch: String,
+        anchor: Anchor,
+        /// The snapshot its lines are of.
+        snapshot: String,
+    },
+    /// More in a thread: a reply, or reopening one that was closed.
+    FollowUp { thread: String },
+}
+
+impl Compose {
+    /// What the editor opens with: room to write, then, below the
+    /// scissors, `context` to write against.
+    pub fn template(heading: &str, context: &str) -> String {
+        let mut text = format!(
+            "\n\n{SCISSORS}\n# Write above the line; nothing from here down is sent.\n# An empty message sends nothing.\n#\n# {heading}\n"
+        );
+        for line in context.lines() {
+            text.push_str("#   ");
+            text.push_str(line);
+            text.push('\n');
+        }
+        text
+    }
+
+    /// What was written, above the scissors. None if that is nothing.
+    pub fn body(written: &str) -> Option<String> {
+        let above = written
+            .split_once(SCISSORS)
+            .map_or(written, |(above, _)| above);
+        let body = above.trim();
+        (!body.is_empty()).then(|| body.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_is_written_above_the_scissors_is_sent() {
+        let template = Compose::template("On src/lib.rs:2", "let x = 1;");
+        assert!(template.contains("#   let x = 1;"));
+        assert_eq!(Compose::body(&template), None);
+        let written = format!("rename x\n\nit's the count{template}");
+        assert_eq!(
+            Compose::body(&written).as_deref(),
+            Some("rename x\n\nit's the count")
+        );
+    }
+
+    #[test]
+    fn a_message_with_its_scissors_removed_is_sent_whole() {
+        assert_eq!(
+            Compose::body("  # a heading, in markdown\n").as_deref(),
+            Some("# a heading, in markdown")
+        );
+    }
+}
