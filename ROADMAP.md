@@ -452,19 +452,34 @@ check on a timer for as long as it failed, whatever the agent did.
   never posts to GitHub itself, so nit knows its own comments.
 - **Live work can be commented on**, before any PR, through snapshots
   (below).
-- **A worker is an agent session**, the harness's own conversation, not
-  only a terminal. nit records the harness's session id (Claude Code
-  gives it to every hook), so a thread can be delivered by resuming the
-  same conversation when its terminal is gone, never by starting a fresh
-  agent that lost the context.
-- **Reviews in nit**: a key starts one; comments are held while it is
-  open and sent together when you finish. Outside a review, each comment
+- **nit delivers; it does not own the session.** It never records,
+  mirrors or exposes an agent's session: you attach through your
+  multiplexer when you want to take over. nit makes sure the worker's
+  session is running and its worktree exists, sends it threads, and sees
+  that each gets a response.
+- **Answers come only through nit's MCP tools.** Nothing is read from
+  an agent's turn or transcript. Any harness that runs nit's MCP server
+  works the same way.
+- **A session that is gone** when a thread is due: by default nit starts
+  a new conversation in the worktree and delivers to it. What it does is
+  to be configurable later (resume the old conversation, say).
+- **How threads start**: a standalone comment; a review; and, later, a
+  plain message with no anchor, for general feedback.
+- **A comment is on** nothing (the worker), a file, or a line or lines.
+  A line comment is written against what you were looking at: a snapshot
+  of the worktree, uncommitted changes included. The comment quotes the
+  code, so it stays readable whatever happens to the branch.
+- **Snapshots are internal.** Each view of a diff is one: a commit object
+  of the worktree made off to the side (as `git stash create` does),
+  held by a ref under `refs/nit/`. The TUI draws from it and diffs it
+  against now; the agent never has to resolve one.
+- **A review is a set of threads** written and delivered together. Each
+  is answered and resolved on its own; a review is done when all of them
+  are. What you say about the review as a whole is a thread in it with
+  no anchor. Reviews are started with a key; outside one, each comment
   goes on its own.
-- **Threads need not be on code**: you can start one on a worker, with
-  no anchor, delivered to its session like any other. It is the way to
-  ask an agent something without dropping into its session.
-- **No peek.** To see or type into a session, open it (Rex brings it
-  into focus; tmux attaches).
+- **The agent can say which commit addressed a thread**, so you can open
+  exactly that change.
 - **Where you see it**: the terminal UI (moved up from "Later"), whose
   inbox is the only notification for now. Notifications on other
   devices come later.
@@ -480,8 +495,7 @@ before building much on top.*
   addressed, resolved; from you, a GitHub reviewer, or a bot.
 - **Delivery**: a comment goes, with its code, into the session of the
   agent that wrote it.
-- **Answers**: captured two ways — the end of the agent's turn (a hook),
-  and an explicit tool for replying to a specific thread.
+- **Answers**: through nit's MCP tools only (see "The feedback loop").
 - **What changed since**: the diff between the snapshot you commented on
   and now.
 - **An inbox**: threads waiting on you, across every worker.
