@@ -119,6 +119,16 @@ reads the daemon every second. Driven end to end with the stand-in
 agent in tmux. A thread on lines of an earlier snapshot is shown on its
 file's header until comments follow code as it moves (not built).
 
+Workers as continued runs, and a semantics suite (2026-11-25): a
+worker records the agent and harness it was started with and the
+session id nit started it under (`--session-id`); an agent that exited
+is resumed in that session (`--resume`), never replaced, whatever the
+config says now. The MCP bridge says which worker's session it is in,
+and an agent answers only its own worker's threads. `cargo test -p nit
+--test semantics` drives all of it through procedures against a real
+daemon, real tmux and the real hooks and MCP bridge, with a mock agent
+in place of Claude Code. Not yet checked with a real Claude session.
+
 Not built yet: the service install; moving an issue past started;
 GitHub as a source of threads (see "The feedback loop"); issues and a
 worker's open PR in the TUI.
@@ -244,6 +254,7 @@ Settled. Reopen one by changing this section, not by drifting.
 | Coordination | One coordinating agent owns a piece of work end to end. Whatever it fans out to reports back to it. |
 | Terminals | Not carried by nit. No full-terminal relay. Rex is the main multiplexer; others can host sessions. |
 | Name | `nit` for now. The intent is to take over the `pack` name. |
+| Workers | (2026-11-25) A worker is one continued agent run: its worktree, its harness as it was when it started (name, provider, program, config dir), and its session id, which nit makes and starts the harness with. A worktree has at most one: no agent clobbers another's work. It lasts until it is removed; a session that ended is resumed, never replaced. The agent config is a recipe for starting one, so changing it affects only workers started after. Reviewing another agent's work runs elsewhere (a copy, or the repo's root), later. `/clear` in a worker's session is not supported. |
 
 ## Built
 
@@ -489,9 +500,14 @@ check on a timer for as long as it failed, whatever the agent did.
 - **Answers come only through nit's MCP tools.** Nothing is read from
   an agent's turn or transcript. Any harness that runs nit's MCP server
   works the same way.
-- **A session that is gone** when a thread is due: by default nit starts
-  a new conversation in the worktree and delivers to it. What it does is
-  to be configurable later (resume the old conversation, say).
+- **A session that is gone** when a thread is due: nit resumes the
+  worker's session (decided 2026-11-25, see "Workers"), with the threads
+  as its prompt. The agent keeps its context.
+- **An agent answers only its own worker's threads.** The MCP bridge
+  says which worker's session it is in; a thread tool on another
+  worker's thread is refused. A session nit didn't start (no worker) can
+  read threads and not answer them. This keeps agents in their lane; it
+  is not a wall: the socket is the boundary.
 - **How threads start**: a standalone comment; a review; and, later, a
   plain message with no anchor, for general feedback.
 - **A comment is on** nothing (the worker), a file, or a line or lines.

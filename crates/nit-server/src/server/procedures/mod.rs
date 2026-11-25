@@ -49,15 +49,28 @@ use nit_core::names::{
     TeamKeyError,
 };
 use tokio::task::spawn_blocking;
+use uuid::Uuid;
 
 use crate::state::AppState;
 
-/// Per-call context: the shared state. Procedures depend on this, not
-/// on the transport. There is no caller in it: the daemon is reached
-/// only over a socket its user can open, so every call is the
-/// user's.
+/// Per-call context: the shared state, and who is calling. Procedures
+/// depend on this, not on the transport.
 pub struct Ctx<'a> {
     pub state: &'a AppState,
+    pub caller: Caller,
+}
+
+/// Who a call comes from. Every call is the user's (the daemon is reached
+/// only over a socket they can open); this is which part of them, so an
+/// agent keeps to its own worker. It is a lane, not a wall: anything on
+/// the socket can say anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Caller {
+    /// Over `/rpc`: you, through the CLI or the TUI; nit's hooks; nit.
+    Person,
+    /// Over `/mcp`: an agent, in a worker's session (that worker), or in
+    /// a session nit didn't start (none).
+    Agent(Option<Uuid>),
 }
 
 /// Error from a procedure. `code()` maps to JSON-RPC error codes at the

@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use nit_api::threads::{Lines, MessageInfo, ThreadInfo};
 
-use super::{timestamp, Ctx, ProcedureError};
+use super::{timestamp, Caller, Ctx, ProcedureError};
 use crate::database::Database;
 use crate::tasks::DeliverThreads;
 use crate::threads::{DeliveryError, ReviewError, Thread, ThreadError};
@@ -46,6 +46,22 @@ impl From<ReviewError> for ProcedureError {
 impl From<DeliveryError> for ProcedureError {
     fn from(e: DeliveryError) -> Self {
         ProcedureError::failed(e)
+    }
+}
+
+/// Whether the caller may answer `thread`: an agent answers only its own
+/// worker's threads, and one in a session nit didn't start answers none.
+fn answerable(thread: &Thread, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
+    match ctx.caller {
+        Caller::Person => Ok(()),
+        Caller::Agent(Some(worker)) if thread.worktree() == Some(worker) => Ok(()),
+        Caller::Agent(Some(_)) => Err(ProcedureError::Failed(format!(
+            "thread {} is another worker's: answer only the threads you were given",
+            thread.id()
+        ))),
+        Caller::Agent(None) => Err(ProcedureError::Failed(
+            "this session is not a nit worker's: it can read threads, not answer them".to_string(),
+        )),
     }
 }
 

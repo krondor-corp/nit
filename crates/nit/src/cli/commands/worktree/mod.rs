@@ -172,6 +172,8 @@ mod tests {
             issue: None,
             picked_up: false,
             agent: None,
+            harness: None,
+            harness_session: None,
             state,
             phase,
             activity,

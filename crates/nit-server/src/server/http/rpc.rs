@@ -10,7 +10,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 
 use super::jsonrpc::{JsonRpcRequest, JsonRpcResponse, METHOD_NOT_FOUND};
-use crate::server::procedures::Ctx;
+use crate::server::procedures::{Caller, Ctx};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -22,7 +22,10 @@ async fn handler(
     Json(req): Json<JsonRpcRequest>,
 ) -> Json<JsonRpcResponse> {
     let id = req.id.clone();
-    let ctx = Ctx { state: &state };
+    let ctx = Ctx {
+        state: &state,
+        caller: Caller::Person,
+    };
     let response = match state.procedures.get(&req.method) {
         Some(procedure) => match procedure.invoke(&ctx, req.params).await {
             Ok(result) => JsonRpcResponse::ok(id, result),

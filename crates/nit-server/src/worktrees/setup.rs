@@ -12,9 +12,11 @@ use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
 use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Snapshot, WORKTREES_DIR};
-use nit_core::config::{Config, Provider};
-use nit_core::names::{AgentName, Branch};
+use nit_core::config::{Config, Provider, Session};
+use nit_core::names::{AgentName, Branch, HarnessName};
+use uuid::Uuid;
 
+use super::run::AgentRun;
 use super::session::SessionFiles;
 use super::worktree::Worktree;
 use crate::mux::Launch;
@@ -43,11 +45,14 @@ pub enum RemoveError {
     Database(#[from] sqlx::Error),
 }
 
-/// An agent chosen for a worker: its name, and the line that starts it.
+/// An agent chosen for a worker: its name, its harness, and the line
+/// that starts it.
 struct Chosen {
     name: AgentName,
+    harness: HarnessName,
     line: String,
     provider: Provider,
+    config_dir: Option<PathBuf>,
 }
 
 impl Chosen {
@@ -72,6 +77,8 @@ impl Chosen {
         Ok(Self {
             line: agents.line(agent),
             provider: harness.provider(),
+            config_dir: harness.config_dir().map(Path::to_path_buf),
+            harness: agent.harness().clone(),
             name,
         })
     }
@@ -182,31 +189,58 @@ impl Worktree {
         }
     }
 
-    /// The session phase: choose the agent, write what its session
-    /// reads, and start it in the worktree.
+    /// The session phase: the worker's agent, as it was started if it has
+    /// been (resumed in its session), else chosen now (in a new one); then
+    /// what its session reads, and the session, in the worktree.
     async fn start_agent(&mut self, state: &AppState) -> Result<(), sqlx::Error> {
         let db = &state.db;
         self.enter(Phase::Session, db).await?;
         let Some(cwd) = self.path().map(Path::to_path_buf) else {
             return self.fail("there is no worktree to start it in", db).await;
         };
-        let config = state.paths.config_file();
-        let root = self.repo_path().to_path_buf();
-        let named = self.agent().cloned();
-        let chosen = spawn_blocking(move || Chosen::choose(&config, &root, named.as_ref()))
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
-        let chosen = match chosen {
-            Ok(chosen) => chosen,
-            Err(error) => return self.fail(&error, db).await,
+        let (run, session) = match (self.run(), self.harness_session()) {
+            (Some(run), Some(id)) => {
+                let id = id.to_string();
+                // A session told nothing yet was never written: it is
+                // started again, under the same id.
+                let session = match run
+                    .provider
+                    .has_session(run.config_dir.as_deref(), &cwd, &id)
+                {
+                    true => Session::Resume(id),
+                    false => Session::New(id),
+                };
+                (run, session)
+            }
+            _ => {
+                let config = state.paths.config_file();
+                let root = self.repo_path().to_path_buf();
+                let named = self.agent().cloned();
+                let chosen = spawn_blocking(move || Chosen::choose(&config, &root, named.as_ref()))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                let chosen = match chosen {
+                    Ok(chosen) => chosen,
+                    Err(error) => return self.fail(&error, db).await,
+                };
+                let run = AgentRun {
+                    agent: chosen.name.to_string(),
+                    harness: chosen.harness.to_string(),
+                    provider: chosen.provider,
+                    config_dir: chosen.config_dir,
+                    line: chosen.line,
+                };
+                let id = Uuid::new_v4();
+                self.record_run(&run, id, db).await?;
+                (run, Session::New(id.to_string()))
+            }
         };
-        self.choose_agent(&chosen.name, db).await?;
 
         let files = SessionFiles::of(self, state);
         if let Err(error) = files.write(self, &cwd, state) {
             return self.fail(&error, db).await;
         }
-        let line = files.line(&chosen.line, chosen.provider, self.prompt());
+        let line = files.line(&run.line, run.provider, &session, self.prompt());
         let launch = Launch {
             group: &self.group(),
             label: self.branch().as_str(),

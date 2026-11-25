@@ -31,14 +31,17 @@ async fn with_repo() -> Server {
 }
 
 /// Whether a session's command starts the agent as `started` (its
-/// variables, program and arguments) and ends by giving it `prompt`.
-/// Between the two is the system prompt, which has its own tests.
+/// variables, program and arguments), in a new session of its own, and
+/// ends by giving it `prompt`. Between the two is the system prompt,
+/// which has its own tests.
 fn runs(command: &str, started: &str, prompt: &str) -> bool {
     let Some(at) = command.find(started) else {
         return false;
     };
     let rest = &command[at + started.len()..];
-    rest.starts_with(" --append-system-prompt ") && command.ends_with(prompt)
+    rest.starts_with(" --session-id '")
+        && rest.contains("' --append-system-prompt ")
+        && command.ends_with(prompt)
 }
 
 fn spawn(branch: &str) -> Value {

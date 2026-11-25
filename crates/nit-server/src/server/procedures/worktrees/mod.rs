@@ -22,6 +22,8 @@ impl From<&Worktree> for WorktreeInfo {
             issue: worktree.issue().map(ToString::to_string),
             picked_up: worktree.picked_up(),
             agent: worktree.agent().map(ToString::to_string),
+            harness: worktree.run().map(|run| run.harness),
+            harness_session: worktree.harness_session().map(|id| id.to_string()),
             state: worktree.state(),
             phase: worktree.phase(),
             activity: worktree.activity(),

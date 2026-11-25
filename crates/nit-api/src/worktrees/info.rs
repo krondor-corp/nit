@@ -33,6 +33,13 @@ pub struct WorktreeInfo {
     /// or until one is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// The harness its agent was started in, as it was then. A worker is
+    /// resumed in it whatever the config says now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    /// The agent's session in that harness: what resuming it continues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_session: Option<String>,
     pub state: WorktreeState,
     /// While starting, the step under way; once failed, the step that
     /// failed.

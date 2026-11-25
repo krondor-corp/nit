@@ -11,8 +11,8 @@
 //! * **Stopping**: the Stop hook is told to keep it going with the line
 //!   ([`Delivery::at_stop`]). Nothing is typed.
 //! * **Idle**: the line is typed into its session.
-//! * **Gone**: a new conversation is started in the worktree with the
-//!   line as its prompt.
+//! * **Gone**: the worker's session is resumed with the line as its
+//!   prompt. The agent keeps what it knew.
 //! * **Working, or being set up**: nothing yet; it is given them when it
 //!   stops.
 //!
@@ -41,7 +41,7 @@ pub enum DeliveredBy {
     Stop,
     /// Typed into its idle session.
     Typed,
-    /// The prompt of a new conversation.
+    /// The prompt its session was resumed with.
     Started,
 }
 
@@ -118,8 +118,8 @@ impl Delivery {
     }
 
     /// Deliver whatever is waiting for a worker, as its agent can take it
-    /// now: typed if it is idle, as a new conversation if its session is
-    /// gone. A working agent is given it when it stops.
+    /// now: typed if it is idle, by resuming its session if that has
+    /// ended. A working agent is given it when it stops.
     pub async fn now(worktree: Uuid, state: &AppState) -> Result<(), DeliveryError> {
         let db = &state.db;
         let Some(mut worktree) = Worktree::find_by_id(worktree, db).await? else {
@@ -138,7 +138,7 @@ impl Delivery {
             }
             (WorktreeState::Exited | WorktreeState::Ready, _)
             | (WorktreeState::Failed, Some(Phase::Session)) => {
-                Self::start_conversation(&mut worktree, state).await
+                Self::resume(&mut worktree, state).await
             }
             // Being set up, or its worktree failed to be made: it is
             // given them when an agent there stops.
@@ -164,13 +164,10 @@ impl Delivery {
         Ok(())
     }
 
-    /// A new conversation in the worktree, by the agent it had, with the
-    /// line as its prompt. The old conversation's context is not carried
-    /// over: that is the safe default.
-    async fn start_conversation(
-        worktree: &mut Worktree,
-        state: &AppState,
-    ) -> Result<(), DeliveryError> {
+    /// The worker's session, resumed in the harness it was started in,
+    /// with the line as its prompt. (A worktree with no worker yet gets
+    /// one, started as a spawn would.)
+    async fn resume(worktree: &mut Worktree, state: &AppState) -> Result<(), DeliveryError> {
         let db = &state.db;
         let mut given = Thread::claim_deliverable(worktree.id(), DeliveredBy::Started, db).await?;
         if given.is_empty() {

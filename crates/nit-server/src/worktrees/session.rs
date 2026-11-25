@@ -9,8 +9,8 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use nit_core::config::Provider;
 use nit_core::config::WORKER_ENV;
+use nit_core::config::{Provider, Session};
 use nit_core::paths::SOCKET_ENV;
 use nit_core::sh;
 
@@ -74,12 +74,19 @@ impl SessionFiles {
     }
 
     /// The `sh` line the session runs: its environment, then the agent
-    /// (`agent` is the line that starts it) with the system prompt and
-    /// nit's MCP server, and `prompt` as its last argument.
-    pub(super) fn line(&self, agent: &str, provider: Provider, prompt: Option<&str>) -> String {
+    /// (`agent` is the line that starts it) in `session`, with the system
+    /// prompt and nit's MCP server, and `prompt` as its last argument.
+    pub(super) fn line(
+        &self,
+        agent: &str,
+        provider: Provider,
+        session: &Session,
+        prompt: Option<&str>,
+    ) -> String {
         let mut line = format!(
-            ". {} && {agent} {} {}",
+            ". {} && {agent} {} {} {}",
             sh::quote(&self.env.to_string_lossy()),
+            provider.session_words(session),
             provider.system_prompt_words(&self.system_prompt),
             provider.mcp_words(),
         );
@@ -109,18 +116,25 @@ mod tests {
         let line = files.line(
             "'claude' '--model' 'x'",
             Provider::ClaudeCode,
+            &Session::New("s1".into()),
             Some("fix Ada's bug"),
         );
         assert_eq!(
             line,
             format!(
-                ". '/data/workers/w.env' && 'claude' '--model' 'x' \
+                ". '/data/workers/w.env' && 'claude' '--model' 'x' --session-id 's1' \
                  --append-system-prompt \"$(cat '/data/workers/w.prompt.md')\" {} \
                  'fix Ada'\\''s bug'",
                 Provider::ClaudeCode.mcp_words()
             )
         );
-        let bare = files.line("'claude'", Provider::ClaudeCode, None);
+        let bare = files.line(
+            "'claude'",
+            Provider::ClaudeCode,
+            &Session::Resume("s1".into()),
+            None,
+        );
+        assert!(bare.contains("--resume 's1'"), "{bare}");
         assert!(bare.ends_with(&Provider::ClaudeCode.mcp_words()), "{bare}");
     }
 }

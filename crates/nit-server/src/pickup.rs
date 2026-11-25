@@ -20,7 +20,7 @@ use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
 use crate::linear::{Connection, Issue, IssueFilter};
 use crate::repos::Repo;
-use crate::server::procedures::{Ctx, Procedure};
+use crate::server::procedures::{Caller, Ctx, Procedure};
 use crate::state::AppState;
 use crate::tasks::StartIssue;
 use crate::worktrees::Worktree;
@@ -217,7 +217,13 @@ impl Survey {
             agent: Some(agent.to_string()),
             ..WorkerSpawn::default()
         };
-        let spawned = spawn.run(&Ctx { state }).await.map_err(|e| e.to_string())?;
+        let spawned = spawn
+            .run(&Ctx {
+                state,
+                caller: Caller::Person,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
         if let Ok(id) = Uuid::parse_str(&spawned.id) {
             match Worktree::find_by_id(id, &state.db).await {
                 Ok(Some(mut worktree)) => {

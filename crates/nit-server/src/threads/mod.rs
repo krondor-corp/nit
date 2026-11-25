@@ -7,7 +7,7 @@
 //! * [`Review`] is a set of threads held while written and delivered
 //!   together.
 //! * [`delivery`] is handing threads to an agent: as it stops, typed into
-//!   its idle session, or as the prompt of a new conversation.
+//!   its idle session, or as the prompt its ended session is resumed with.
 
 pub mod delivery;
 mod message;

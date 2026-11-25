@@ -1,0 +1,467 @@
+//! nit's semantics, end to end: a real daemon, real tmux sessions, the
+//! real hooks and MCP bridge, and a mock agent in place of Claude Code
+//! ([`mock_agent`]) that the test tells what to do. Everything here is
+//! what you or an agent can do through procedures; the TUI is left out.
+//!
+//! The test binary is also the mock agent: run with `NIT_MOCK_AGENT`
+//! set, it is that instead (so `harness = false`, and this `main`).
+//!
+//!   cargo test -p nit --test semantics            # all of them
+//!   cargo test -p nit --test semantics -- review  # those whose name has `review`
+
+mod mock_agent;
+mod world;
+
+use std::env;
+use std::panic;
+use std::process::{Command, ExitCode};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::json;
+
+use world::{eventually, Agent, World};
+
+fn main() -> ExitCode {
+    if env::var_os("NIT_MOCK_AGENT").is_some() {
+        mock_agent::main();
+        return ExitCode::SUCCESS;
+    }
+    let tmux = Command::new("tmux").arg("-V").output();
+    if !tmux.is_ok_and(|out| out.status.success()) {
+        eprintln!("semantics: skipped, there is no tmux");
+        return ExitCode::SUCCESS;
+    }
+    let filters: Vec<String> = env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let chosen: Vec<&(&str, fn())> = TESTS
+        .iter()
+        .filter(|(name, _)| filters.is_empty() || filters.iter().any(|f| name.contains(f.as_str())))
+        .collect();
+    println!("running {} semantics tests", chosen.len());
+    let results: Vec<(&str, bool)> = thread::scope(|scope| {
+        let running: Vec<_> = chosen
+            .iter()
+            .map(|(name, test)| {
+                (
+                    *name,
+                    scope.spawn(move || panic::catch_unwind(test).is_ok()),
+                )
+            })
+            .collect();
+        running
+            .into_iter()
+            .map(|(name, handle)| (name, handle.join().unwrap_or(false)))
+            .collect()
+    });
+    let failed: Vec<&str> = results
+        .iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(n, _)| *n)
+        .collect();
+    for (name, ok) in &results {
+        println!("test {name} ... {}", if *ok { "ok" } else { "FAILED" });
+    }
+    if failed.is_empty() {
+        println!("semantics: {} passed", results.len());
+        ExitCode::SUCCESS
+    } else {
+        println!("semantics: {} failed: {}", failed.len(), failed.join(", "));
+        ExitCode::FAILURE
+    }
+}
+
+macro_rules! tests {
+    ($($name:ident),* $(,)?) => {
+        const TESTS: &[(&str, fn())] = &[$((stringify!($name), $name)),*];
+    };
+}
+
+tests![
+    a_spawned_agent_is_told_its_task_and_where_it_is_and_reports_its_turn,
+    the_agent_reaches_nit_s_tools_through_the_mcp_server_it_was_started_with,
+    a_comment_on_a_working_agent_waits_until_it_stops_and_then_keeps_it_going,
+    a_comment_on_an_idle_agent_is_typed_into_its_session,
+    an_answer_waits_on_you_in_the_inbox_and_your_reply_goes_back_to_the_agent,
+    an_agent_that_stops_without_answering_is_held_then_its_thread_goes_to_you,
+    a_resolution_names_the_commit_that_did_it,
+    a_worker_records_the_harness_and_session_it_was_started_in,
+    a_comment_for_a_worker_whose_agent_exited_resumes_its_session,
+    a_spawn_on_a_worker_whose_agent_exited_resumes_it_with_the_new_prompt,
+    a_worker_told_nothing_yet_is_started_again_in_the_same_session,
+    changing_an_agent_s_harness_changes_new_workers_not_one_already_started,
+    a_spawn_cannot_give_a_worker_another_agent,
+    a_session_nit_did_not_start_can_read_threads_but_not_answer_them,
+    comments_in_a_review_are_held_until_it_is_sent_then_given_together,
+    a_permission_prompt_is_waiting_on_you_until_a_tool_runs,
+    an_agent_cannot_answer_another_worker_s_thread,
+];
+
+/// The notice an agent got names `thread`.
+fn names(prompt: &serde_json::Value, thread: &str) -> bool {
+    prompt["text"].as_str().is_some_and(|t| t.contains(thread))
+}
+
+/// Long enough for nit to have done something it should not have.
+fn a_moment() {
+    thread::sleep(Duration::from_millis(1500));
+}
+
+fn a_spawned_agent_is_told_its_task_and_where_it_is_and_reports_its_turn() {
+    let world = World::new();
+    let agent = world.spawn("feat", "rename two");
+    let look = agent.look();
+    assert_eq!(
+        look["prompts"][0],
+        json!({ "via": "start", "text": "rename two" })
+    );
+    let system = look["system_prompt"].as_str().unwrap();
+    assert!(system.contains("feat"), "{system}");
+    assert_eq!(look["env"]["NIT_WORKER"], json!(agent.worker));
+    assert_eq!(
+        look["cwd"].as_str().map(Into::into),
+        Some(world.worktree(&agent))
+    );
+    world.activity_is(&agent, "working");
+    assert_eq!(agent.stop(), None);
+    world.activity_is(&agent, "idle");
+}
+
+fn the_agent_reaches_nit_s_tools_through_the_mcp_server_it_was_started_with() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let tools = agent.tools();
+    for tool in [
+        "thread_get",
+        "thread_reply",
+        "thread_resolve",
+        "thread_ignore",
+        "thread_escalate",
+    ] {
+        assert!(tools.iter().any(|t| t == tool), "{tool} not in {tools:?}");
+    }
+    let config = &agent.look()["mcp_config"];
+    assert_eq!(
+        config["mcpServers"]["nit"]["args"],
+        json!(["mcp", "serve"]),
+        "{config}"
+    );
+}
+
+fn a_comment_on_a_working_agent_waits_until_it_stops_and_then_keeps_it_going() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    world.activity_is(&agent, "working");
+    let thread = world.comment(&agent, "why two?");
+    a_moment();
+    assert_eq!(agent.prompts().len(), 1, "typed into a working agent");
+    assert_eq!(world.thread(&thread)["state"], "pending");
+
+    let held = agent.stop().expect("held at its stop");
+    assert!(held.contains(&thread), "{held}");
+    world.activity_is(&agent, "working");
+    assert_eq!(world.thread(&thread)["state"], "delivered");
+
+    let read = agent
+        .call("thread_get", json!({ "thread": thread }))
+        .unwrap();
+    assert!(read.to_string().contains("why two?"), "{read}");
+    agent
+        .call(
+            "thread_reply",
+            json!({ "thread": thread, "body": "it was one too few" }),
+        )
+        .unwrap();
+    assert_eq!(world.thread(&thread)["state"], "answered");
+    assert_eq!(agent.stop(), None);
+    world.activity_is(&agent, "idle");
+}
+
+fn a_comment_on_an_idle_agent_is_typed_into_its_session() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    agent.stop();
+    world.activity_is(&agent, "idle");
+    let thread = world.comment(&agent, "why two?");
+    let typed = agent.prompt(2);
+    assert_eq!(typed["via"], "typed", "{typed}");
+    assert!(names(&typed, &thread), "{typed}");
+    world.activity_is(&agent, "working");
+    assert_eq!(world.thread(&thread)["state"], "delivered");
+}
+
+fn an_answer_waits_on_you_in_the_inbox_and_your_reply_goes_back_to_the_agent() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    agent.stop();
+    world.activity_is(&agent, "idle");
+    let thread = world.comment(&agent, "why two?");
+    agent.prompt(2);
+    agent
+        .call(
+            "thread_reply",
+            json!({ "thread": thread, "body": "should it be deux?" }),
+        )
+        .unwrap();
+    assert_eq!(agent.stop(), None);
+    let inbox = world.rpc("inbox", json!({}));
+    assert!(inbox["threads"].to_string().contains(&thread), "{inbox}");
+
+    world.rpc("thread_read", json!({ "thread": thread }));
+    let inbox = world.rpc("inbox", json!({}));
+    assert!(!inbox["threads"].to_string().contains(&thread), "{inbox}");
+
+    world.rpc(
+        "thread_follow_up",
+        json!({ "thread": thread, "body": "yes, deux" }),
+    );
+    let again = agent.prompt(3);
+    assert!(names(&again, &thread), "{again}");
+    let read = agent
+        .call("thread_get", json!({ "thread": thread }))
+        .unwrap();
+    assert!(read.to_string().contains("yes, deux"), "{read}");
+}
+
+fn an_agent_that_stops_without_answering_is_held_then_its_thread_goes_to_you() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    world.activity_is(&agent, "working");
+    let thread = world.comment(&agent, "why two?");
+    assert!(
+        agent.stop().is_some_and(|r| r.contains(&thread)),
+        "not given it"
+    );
+    for held in 1..=3 {
+        let reason = agent
+            .stop()
+            .unwrap_or_else(|| panic!("not held at stop {held}"));
+        assert!(
+            reason.contains("not answered") && reason.contains(&thread),
+            "{reason}"
+        );
+    }
+    assert_eq!(agent.stop(), None, "held a fourth time");
+    world.activity_is(&agent, "idle");
+    let thread = world.thread(&thread);
+    assert_eq!(thread["state"], "escalated", "{thread}");
+    assert_eq!(
+        thread["messages"].as_array().unwrap().last().unwrap()["author"],
+        "nit"
+    );
+}
+
+fn a_resolution_names_the_commit_that_did_it() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    agent.stop();
+    let thread = world.comment(&agent, "rename two to deux");
+    agent.prompt(2);
+    agent.sh("sed -i '' s/two/deux/ src/lib.rs");
+    agent.sh("git -c user.name=a -c user.email=a@a -c commit.gpgsign=false commit -qam deux");
+    let commit = agent.sh("git rev-parse HEAD").trim().to_string();
+    agent
+        .call(
+            "thread_resolve",
+            json!({ "thread": thread, "how": "renamed it", "commit": commit }),
+        )
+        .unwrap();
+    let thread = world.thread(&thread);
+    assert_eq!(thread["state"], "resolved", "{thread}");
+    assert_eq!(thread["addressed_by"], json!(commit), "{thread}");
+}
+
+/// The agent exits, ending its session, and nit has seen it.
+fn exited(world: &World, agent: &Agent) {
+    agent.exit();
+    eventually("the worker is seen as exited", || {
+        (world.worker(&agent.worker)["state"] == "exited").then_some(())
+    });
+}
+
+fn a_worker_records_the_harness_and_session_it_was_started_in() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let worker = world.worker(&agent.worker);
+    assert_eq!(worker["harness"], "mock", "{worker}");
+    let look = agent.look();
+    assert_eq!(look["session"], worker["harness_session"], "{look}");
+    assert_eq!(look["resumed"], false);
+    // Its hooks report from that session.
+    let hooks = look["hooks"].as_array().unwrap();
+    assert!(!hooks.is_empty());
+}
+
+fn a_comment_for_a_worker_whose_agent_exited_resumes_its_session() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let before = agent.look();
+    agent.stop();
+    exited(&world, &agent);
+    let thread = world.comment(&agent, "one more thing");
+    let resumed = agent.prompt(2);
+    assert_eq!(resumed["via"], "resume", "{resumed}");
+    assert!(names(&resumed, &thread), "{resumed}");
+    let look = agent.look();
+    assert_ne!(look["pid"], before["pid"]);
+    assert_eq!(look["session"], before["session"]);
+    assert_eq!(look["resumed"], true);
+    // It still knows what it was first told.
+    assert_eq!(look["prompts"][0]["text"], "go", "{look}");
+    world.activity_is(&agent, "working");
+    agent
+        .call("thread_reply", json!({ "thread": thread, "body": "on it" }))
+        .unwrap();
+}
+
+fn a_spawn_on_a_worker_whose_agent_exited_resumes_it_with_the_new_prompt() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let session = agent.look()["session"].clone();
+    exited(&world, &agent);
+    let again = world.spawn("feat", "and then this");
+    assert_eq!(again.worker, agent.worker);
+    let look = again.look();
+    assert_eq!(look["session"], session);
+    assert_eq!(
+        look["prompts"][1],
+        json!({ "via": "resume", "text": "and then this" })
+    );
+}
+
+fn a_worker_told_nothing_yet_is_started_again_in_the_same_session() {
+    let world = World::new();
+    let worker = world.rpc("worker_spawn", json!({ "repo": "app", "branch": "feat" }));
+    let agent = world.agent(worker["id"].as_str().unwrap());
+    let session = agent.look()["session"].clone();
+    // Nothing was said, so there is nothing to resume.
+    exited(&world, &agent);
+    world.comment(&agent, "now something");
+    let look = agent.look();
+    assert_eq!(look["resumed"], false, "{look}");
+    assert_eq!(look["session"], session, "{look}");
+    assert_eq!(agent.prompt(1)["via"], "start");
+}
+
+fn changing_an_agent_s_harness_changes_new_workers_not_one_already_started() {
+    let world = World::new();
+    let first = world.spawn("one", "go");
+    let cc = first.look()["env"]["CLAUDE_CONFIG_DIR"].clone();
+    assert_eq!(first.look()["flavor"], "a");
+    world.switch_harness();
+
+    exited(&world, &first);
+    world.comment(&first, "carry on");
+    first.prompt(2);
+    let look = first.look();
+    assert_eq!(look["resumed"], true, "{look}");
+    assert_eq!(look["flavor"], "a", "resumed in another harness: {look}");
+    assert_eq!(look["env"]["CLAUDE_CONFIG_DIR"], cc);
+    assert_eq!(world.worker(&first.worker)["harness"], "mock");
+
+    let second = world.spawn("two", "go");
+    let look = second.look();
+    assert_eq!(look["flavor"], "b", "{look}");
+    assert_eq!(world.worker(&second.worker)["harness"], "other");
+}
+
+fn a_spawn_cannot_give_a_worker_another_agent() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    exited(&world, &agent);
+    world.add_agent("sonnet");
+    let refused = world
+        .try_rpc(
+            "worker_spawn",
+            json!({ "repo": "app", "branch": "feat", "agent": "sonnet" }),
+        )
+        .unwrap_err();
+    assert!(
+        refused.contains("runs `mock` and is resumed in it"),
+        "{refused}"
+    );
+    // The same agent, or none named, is the worker resumed.
+    world.rpc(
+        "worker_spawn",
+        json!({ "repo": "app", "branch": "feat", "agent": "mock", "prompt": "more" }),
+    );
+    assert_eq!(agent.prompt(2)["via"], "resume");
+}
+
+fn a_session_nit_did_not_start_can_read_threads_but_not_answer_them() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let thread = world.comment(&agent, "why two?");
+    let call = |id: u64, tool: &str, args: serde_json::Value| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": { "name": tool, "arguments": args } })
+    };
+    let answers = world.mcp_outside_a_worker(&[
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        call(2, "thread_get", json!({ "thread": thread })),
+        call(
+            3,
+            "thread_reply",
+            json!({ "thread": thread, "body": "me!" }),
+        ),
+    ]);
+    assert!(
+        answers[1].to_string().contains("why two?"),
+        "{}",
+        answers[1]
+    );
+    let refused = answers[2].to_string();
+    assert!(refused.contains("not a nit worker"), "{refused}");
+    assert_eq!(world.thread(&thread)["state"], "pending");
+}
+
+fn comments_in_a_review_are_held_until_it_is_sent_then_given_together() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    agent.stop();
+    world.activity_is(&agent, "idle");
+    let review = world.rpc("review_start", json!({ "repo": "app", "branch": "feat" }));
+    let one = world.comment(&agent, "first");
+    let two = world.comment(&agent, "second");
+    a_moment();
+    assert_eq!(
+        agent.prompts().len(),
+        1,
+        "given a comment of a review not sent"
+    );
+    assert_eq!(agent.stop(), None, "held for a review not sent");
+
+    world.rpc("review_send", json!({ "review": review["id"] }));
+    let given = agent.prompt(2);
+    assert!(names(&given, &one) && names(&given, &two), "{given}");
+    assert_eq!(agent.prompts().len(), 2, "given them apart");
+}
+
+fn a_permission_prompt_is_waiting_on_you_until_a_tool_runs() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    world.activity_is(&agent, "working");
+    agent.notify("permission_prompt");
+    world.activity_is(&agent, "waiting");
+    agent.notify("idle_prompt");
+    a_moment();
+    assert_eq!(
+        world.worker(&agent.worker)["activity"],
+        "waiting",
+        "a notification nit doesn't install for"
+    );
+    agent.sh("true");
+    world.activity_is(&agent, "working");
+}
+
+fn an_agent_cannot_answer_another_worker_s_thread() {
+    let world = World::new();
+    let one = world.spawn("one", "go");
+    let two = world.spawn("two", "go");
+    let thread = world.comment(&one, "for one");
+    let answered = two.call("thread_reply", json!({ "thread": thread, "body": "me!" }));
+    assert!(answered.is_err(), "two answered one's thread: {answered:?}");
+    assert_eq!(world.thread(&thread)["state"], "pending");
+}

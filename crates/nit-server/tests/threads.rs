@@ -242,8 +242,10 @@ async fn a_review_is_held_until_sent_then_given_whole_and_each_thread_answered_o
 }
 
 #[tokio::test]
-async fn a_thread_for_a_worker_whose_session_is_gone_starts_a_new_conversation() {
+async fn a_thread_for_a_worker_whose_session_ended_starts_it_again_in_the_same_session() {
     let (server, _worker) = worker().await;
+    let before = server.settled("app", "a").await;
+    let harness_session = before["harness_session"].as_str().unwrap().to_string();
     let session = server.mux.sessions()[0].id.clone();
     server.mux.end(&session);
 
@@ -258,6 +260,14 @@ async fn a_thread_for_a_worker_whose_session_is_gone_starts_a_new_conversation()
         let sessions = server.mux.sessions();
         if let Some(new) = sessions.get(1) {
             assert!(new.command.contains(&thread_id), "{}", new.command);
+            // The stand-in never writes its session, so it is started
+            // again under the same id: still the same worker.
+            assert!(
+                new.command
+                    .contains(&format!("--session-id '{harness_session}'")),
+                "{}",
+                new.command
+            );
             assert_eq!(thread(&server, &thread_id).await["state"], "delivered");
             let now = server.settled("app", "a").await;
             assert_eq!(now["state"], "running", "{now}");
@@ -265,7 +275,7 @@ async fn a_thread_for_a_worker_whose_session_is_gone_starts_a_new_conversation()
         }
         sleep(Duration::from_millis(25)).await;
     }
-    panic!("no new conversation was started");
+    panic!("the worker was not started again");
 }
 
 #[tokio::test]

@@ -22,7 +22,9 @@ impl Procedure for WorkerSpawn {
          not already track one for the branch. With `issue`, the agent is given that Linear \
          issue and the documents it links to, and `branch` may be left out. Returns at once with the worker \
          `starting`; setup carries on in the background, so use worker_ls to see it reach \
-         `running` or `failed`. A branch has at most one worker. \
+         `running` or `failed`. A branch has at most one worker, which lasts until it is \
+         removed: a spawn on a branch whose worker's session ended resumes that session, \
+         with `prompt`. \
          `agent` picks one of the agents configured on the server's machine."
     }
 
@@ -91,7 +93,21 @@ impl Procedure for WorkerSpawn {
         // setup is not run again.
         let tracked = Worktree::find_by_branch(repo.name(), &branch, db).await?;
         let (mut worktree, from) = match tracked {
-            Some(tracked) => (tracked, Phase::Session),
+            Some(tracked) => {
+                // Its worker continues as it was started.
+                if let (Some(run), Some(name)) = (tracked.run(), &agent) {
+                    if run.agent != name.as_str() {
+                        return Err(ProcedureError::Failed(format!(
+                            "{}/{}'s worker runs `{}` and is resumed in it; to start one that \
+                             runs `{name}`, remove it first",
+                            tracked.repo(),
+                            tracked.branch(),
+                            run.agent
+                        )));
+                    }
+                }
+                (tracked, Phase::Session)
+            }
             None => {
                 let new = NewWorktree {
                     repo: &repo,

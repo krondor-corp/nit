@@ -22,5 +22,6 @@ By source file:
 | `crates/nit-server/src/{tasks/,scheduler.rs}`, Apalis migrations | PATTERNS.md § Jobs |
 | `crates/nit-server/src/mux/` | PATTERNS.md § Multiplexers |
 | `crates/nit/src/tui/` | PATTERNS.md § The terminal UI |
+| `crates/nit/tests/semantics/` | PATTERNS.md § Tests |
 | `crates/nit/` | PATTERNS.md § The CLI |
 | anything | PATTERNS.md § Operations live on the type, § Errors, § Code conventions |

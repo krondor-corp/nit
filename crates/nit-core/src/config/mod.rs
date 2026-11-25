@@ -50,7 +50,7 @@ use crate::names::{AgentName, HarnessName, RepoName};
 use crate::sh;
 
 pub use agent::Agent;
-pub use harness::{Harness, HarnessError, Provider, Version};
+pub use harness::{Harness, HarnessError, Provider, Session, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
 pub use pickup::{

@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use nit_api::workers::WORKER_HEADER;
 use nit_api::Method;
 use reqwest::blocking::{Client as Http, Response};
 use reqwest::StatusCode;
@@ -72,15 +73,19 @@ impl Client {
         self.jsonrpc("/mcp", method, params)
     }
 
-    /// Hand one MCP message, as an agent sent it, to the daemon's `/mcp`:
-    /// its answer, or `None` for a notification, which has none.
-    pub fn mcp_message(&self, message: &Value) -> Result<Option<Value>, ClientError> {
-        let response = self
-            .http
-            .post(format!("{BASE}/mcp"))
-            .json(message)
-            .send()
-            .map_err(|error| self.transport(error))?;
+    /// Hand one MCP message, as an agent sent it, to the daemon's `/mcp`,
+    /// saying which worker's session it is from (if any): its answer, or
+    /// `None` for a notification, which has none.
+    pub fn mcp_message(
+        &self,
+        message: &Value,
+        worker: Option<&str>,
+    ) -> Result<Option<Value>, ClientError> {
+        let mut request = self.http.post(format!("{BASE}/mcp")).json(message);
+        if let Some(worker) = worker {
+            request = request.header(WORKER_HEADER, worker);
+        }
+        let response = request.send().map_err(|error| self.transport(error))?;
         let response = self.checked(response)?;
         if response.status() == StatusCode::ACCEPTED {
             return Ok(None);

@@ -21,6 +21,15 @@ pub const NIT: &str = "nit";
 /// The name nit's MCP server is installed under.
 pub const MCP_SERVER: &str = "nit";
 
+/// Which session of its harness a worker's agent runs in, by its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Session {
+    /// A new one, under an id nit made: the worker's from then on.
+    New(String),
+    /// The one it had: the worker continues.
+    Resume(String),
+}
+
 /// A command line nit knows. Claude Code is the one so far.
 ///
 /// NOTE(canonical): everything nit knows about a harness's command line
@@ -90,6 +99,15 @@ impl Provider {
         }
     }
 
+    /// The `sh` words that run a worker's agent in its session: a new
+    /// one under the id nit gave it, or the one it had, resumed.
+    pub fn session_words(self, session: &Session) -> String {
+        match (self, session) {
+            (Provider::ClaudeCode, Session::New(id)) => format!("--session-id {}", sh::quote(id)),
+            (Provider::ClaudeCode, Session::Resume(id)) => format!("--resume {}", sh::quote(id)),
+        }
+    }
+
     /// The `sh` words that give one session nit's MCP server, whatever
     /// its harness has installed.
     pub fn mcp_words(self) -> String {
@@ -114,6 +132,38 @@ impl Provider {
                         .map(|home| PathBuf::from(home).join(".claude.json")),
                 },
             },
+        }
+    }
+
+    /// Whether the harness has session `id`, made in `cwd`, under a
+    /// config directory (`None`: the user's own): whether it can be
+    /// resumed. Claude Code writes a session once it has been told
+    /// something, under its directory's name with every character that is
+    /// not a letter or digit as `-`, and resumes it only from there.
+    pub fn has_session(self, config_dir: Option<&Path>, cwd: &Path, id: &str) -> bool {
+        match self {
+            Provider::ClaudeCode => {
+                let home = match config_dir {
+                    Some(dir) => Some(dir.to_path_buf()),
+                    None => match env::var_os(self.config_env()).filter(|v| !v.is_empty()) {
+                        Some(dir) => Some(PathBuf::from(dir)),
+                        None => env::var_os("HOME")
+                            .filter(|v| !v.is_empty())
+                            .map(|home| PathBuf::from(home).join(".claude")),
+                    },
+                };
+                let named: String = cwd
+                    .to_string_lossy()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect();
+                home.is_some_and(|home| {
+                    home.join("projects")
+                        .join(named)
+                        .join(format!("{id}.jsonl"))
+                        .is_file()
+                })
+            }
         }
     }
 

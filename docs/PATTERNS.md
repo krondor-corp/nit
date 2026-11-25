@@ -121,8 +121,21 @@ Every operation a command or an agent can ask the daemon for is a
 
 ## Worktrees and workers
 
-What nit tracks is a worktree it made, in a registered repo. An agent's
-session is something a worktree may have; one that has is a **worker**.
+What nit tracks is a worktree it made, in a registered repo. A
+worktree may have a **worker**: one continued agent run, at most one at
+a time, lasting until it is removed. The worker is the worktree, its
+`AgentRun` (the agent and harness it was started with, as they were
+then) and its session in the harness.
+
+- **A worker is resumed, never replaced.** Its first start mints the
+  session id and passes it (`Provider::session_words`, `--session-id`);
+  every later start resumes it (`--resume`) in the `AgentRun`'s line,
+  whatever the config says now. A session the harness never wrote (an
+  agent told nothing) is started again under the same id
+  (`Provider::has_session`).
+- **The config is a recipe for starting workers.** Changing an agent's
+  harness affects workers started after; a spawn that names another
+  agent for an existing worker is refused.
 
 - **State is the row.** Nothing is inferred by scanning a repo, and a
   worktree made by hand is not nit's.
@@ -201,7 +214,7 @@ or lines of a file as they were in a snapshot.
   turn or transcript.
 - **How it is delivered depends on the agent** (`Delivery`): as it
   stops, by the Stop hook keeping it going; typed into its idle session;
-  as the prompt of a new conversation when its session is gone. A
+  as the prompt its session is resumed with when that has ended. A
   working agent gets them when it stops. Delivering is a job
   (`DeliverThreads`).
 - **Every thread given is answered.** A stop with unanswered threads is
@@ -358,5 +371,15 @@ procedure doesn't.
   temporary directory (`tests/common`), with real git repos, a stand-in
   harness, a stand-in Linear and the remembering multiplexer.
 - **`nit`**: the binary, run against a `Sandbox` of its own.
+- **`nit`'s semantics** (`tests/semantics/`, `harness = false`): a real
+  `nit serve`, a private tmux server, nit's hooks installed by `nit
+  config agent setup`, and a **mock agent** in place of Claude Code.
+  The mock is the test binary itself (run with `NIT_MOCK_AGENT`): it
+  runs the installed hooks when Claude would, calls tools through the
+  `nit mcp serve` its `--mcp-config` names, takes typed lines as
+  prompts, and keeps sessions as Claude does. It decides nothing; the
+  test tells it what to do over a socket. Everything is driven through
+  procedures; the TUI is not. Add a test there for any change to how
+  workers, delivery or the agent's tools behave.
 - **Nothing a test touches is the user's own**: its daemon, its
   harness settings, its multiplexer.

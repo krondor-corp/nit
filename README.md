@@ -117,8 +117,12 @@ nit worker rm app fix/login        # ends the session, removes the worktree, kee
 ```
 
 A spawn starts the agent in the worktree nit tracks for the branch,
-making one first if there is none. An agent that has exited can be
-spawned again in the same worktree. In Rex each repo is a session, `nit-<repo>`, and each
+making one first if there is none. A worktree has one worker, which
+lasts until you remove it: if its agent exits, the next spawn on the
+branch (or a comment for it) resumes the same session, so the agent
+keeps what it knew. A worker keeps the agent and harness it was started
+with; changing them in the config changes the workers you start after.
+In Rex each repo is a session, `nit-<repo>`, and each
 worker a window in it named for its branch; with `NIT_MUX=tmux` each
 worker is a session, `nit-<repo>-<branch>`. Attach to one with the
 multiplexer itself. A setup that fails is recorded on the worker with
@@ -147,7 +151,8 @@ included. Below the diff is the thread under the cursor.
 Select lines with `v` and comment with `c`; `c` on a file's header
 comments on the file, and `C` on the worker. The comment goes to the
 agent when it next stops, or straight away if it is idle. Agents answer
-through nit's MCP tools, and the answer shows up in your inbox. `r`
+through nit's MCP tools, each only its own worker's threads, and the
+answer shows up in your inbox. `r`
 replies (and reopens a closed thread), `x` resolves, `i` ignores. `R`
 starts a review: comments are held until `R` sends them together. `s`
 shows only what changed since the snapshot on screen. `o` opens the

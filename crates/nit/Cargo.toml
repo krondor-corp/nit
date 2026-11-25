@@ -31,6 +31,13 @@ ratatui = { workspace = true }
 chrono = { workspace = true }
 syntect = { workspace = true }
 
+# nit's semantics end to end, with a mock agent (tests/semantics/). The
+# test binary is also the mock agent, so it has its own main.
+[[test]]
+name = "semantics"
+path = "tests/semantics/main.rs"
+harness = false
+
 [dev-dependencies]
 assert_cmd = "2"
 tempfile = { workspace = true }

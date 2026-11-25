@@ -1,7 +1,8 @@
-//! Worker wire contracts. A worker is a tracked worktree with an agent
-//! in a multiplexer session there: these start one, type into it, say
-//! how to open it, and take its reports. Listing and removing are the
-//! worktree's ([`crate::worktrees`]).
+//! Worker wire contracts. A worker is one continued agent run in a
+//! tracked worktree (at most one per worktree), in a multiplexer session
+//! there: these start one, type into it, say how to open it, and take its
+//! reports. Listing and removing are the worktree's
+//! ([`crate::worktrees`]).
 
 pub mod open;
 pub mod report;
@@ -12,3 +13,7 @@ pub use open::{WorkerOpen, WorkerOpenOutput};
 pub use report::{WorkerReport, WorkerReportOutput};
 pub use send::{WorkerSend, WorkerSendOutput};
 pub use spawn::WorkerSpawn;
+
+/// The header a worker's MCP bridge (`nit mcp serve`) sends its worker's
+/// id in, so the daemon knows whose session a tool call comes from.
+pub const WORKER_HEADER: &str = "x-nit-worker";

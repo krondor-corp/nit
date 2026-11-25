@@ -9,7 +9,7 @@ use nit_api::threads::ThreadInfo;
 use nit_core::git::git;
 use nit_core::names::CommitId;
 
-use super::{info, thread_id};
+use super::{answerable, info, thread_id};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::threads::Thread;
 use crate::worktrees::Worktree;
@@ -30,6 +30,7 @@ impl Procedure for ThreadResolve {
     async fn run(self, ctx: &Ctx<'_>) -> Result<ThreadInfo, ProcedureError> {
         let db = &ctx.state.db;
         let mut thread = Thread::named(thread_id(&self.thread)?, db).await?;
+        answerable(&thread, ctx)?;
         let commit = match &self.commit {
             Some(raw) => Some(full_id(&thread, raw, ctx).await?),
             None => None,

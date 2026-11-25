@@ -12,6 +12,7 @@ use uuid::Uuid;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
+use super::run::AgentRun;
 use crate::database::{Database, DbText, DbUuid};
 use crate::mux::Multiplexer;
 use crate::repos::Repo;
@@ -21,7 +22,7 @@ use crate::repos::Repo;
 const SELECT: &str = r#"
     SELECT w.id, r.name AS repo, r.path AS repo_path, w.branch, w.base,
            p.branch AS parent, w.path, w.issue, w.state, w.phase, w.error, w.prompt,
-           w.agent, w.picked_up, w.mux, w.session, w.activity, w.stops_held, w.created_at,
+           w.agent, w.run, w.harness_session, w.picked_up, w.mux, w.session, w.activity, w.stops_held, w.created_at,
            w.updated_at
     FROM worktrees w
     JOIN repos r ON r.id = w.repo_id
@@ -43,6 +44,9 @@ pub struct Worktree {
     error: Option<String>,
     prompt: Option<String>,
     agent: Option<DbText<AgentName>>,
+    /// JSON: [`AgentRun`].
+    run: Option<String>,
+    harness_session: Option<String>,
     picked_up: bool,
     mux: Option<String>,
     session: Option<String>,
@@ -153,6 +157,21 @@ impl Worktree {
     /// reached the session, the one that was chosen for it.
     pub fn agent(&self) -> Option<&AgentName> {
         self.agent.as_deref()
+    }
+
+    /// What its agent was started with, once it has been.
+    pub fn run(&self) -> Option<AgentRun> {
+        self.run
+            .as_deref()
+            .and_then(|run| serde_json::from_str(run).ok())
+    }
+
+    /// Its agent's session in the harness, once it has been started:
+    /// what resuming the worker continues.
+    pub fn harness_session(&self) -> Option<Uuid> {
+        self.harness_session
+            .as_deref()
+            .and_then(|id| Uuid::parse_str(id).ok())
     }
 
     /// Whether pickup started its agent, by a rule, and not a person.
@@ -427,18 +446,25 @@ impl Worktree {
         Ok(self.reload(db).await?)
     }
 
-    /// The agent that was chosen for it.
-    pub async fn choose_agent(
+    /// Its agent is started, for the first time: with `run`, in `session`.
+    pub async fn record_run(
         &mut self,
-        agent: &AgentName,
+        run: &AgentRun,
+        session: Uuid,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE worktrees SET agent = ?, updated_at = ? WHERE id = ?")
-            .bind(agent.as_str())
-            .bind(Utc::now())
-            .bind(self.id)
-            .execute(&**db)
-            .await?;
+        let run_json = serde_json::to_string(run).expect("an AgentRun is JSON");
+        sqlx::query(
+            "UPDATE worktrees SET run = ?, harness_session = ?, agent = ?, updated_at = ? \
+             WHERE id = ?",
+        )
+        .bind(run_json)
+        .bind(session.to_string())
+        .bind(&run.agent)
+        .bind(Utc::now())
+        .bind(self.id)
+        .execute(&**db)
+        .await?;
         self.reload(db).await
     }
 
