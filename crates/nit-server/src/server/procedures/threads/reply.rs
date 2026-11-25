@@ -14,7 +14,7 @@ pub use nit_api::threads::ThreadReply;
 #[async_trait]
 impl Procedure for ThreadReply {
     fn description() -> &'static str {
-        "Answers a thread you were given, or asks something back. It then waits on the person. \\
+        "Answers a thread you were given, or asks something back. It then waits on the person. \
          Use thread_resolve instead when you have dealt with it."
     }
 

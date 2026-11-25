@@ -360,6 +360,22 @@ mod tests {
     }
 
     #[test]
+    fn every_description_reads_as_one_line_of_prose() {
+        // A description is what an agent reads. A line ended with `\\`
+        // instead of `\` in the source leaves a backslash, a newline and
+        // the next line's indent in it.
+        for procedure in registry().list() {
+            let name = &procedure["name"];
+            let description = procedure["description"].as_str().unwrap_or_default();
+            assert!(
+                !description.contains(['\\', '\n']),
+                "{name}: {description:?}"
+            );
+            assert!(!description.contains("  "), "{name}: {description:?}");
+        }
+    }
+
+    #[test]
     fn every_catalogued_tool_is_a_registered_procedure() {
         // A typo in the catalogue would silently hide a tool.
         let registry = registry();

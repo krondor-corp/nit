@@ -14,8 +14,8 @@ pub use nit_api::threads::ThreadIgnore;
 #[async_trait]
 impl Procedure for ThreadIgnore {
     fn description() -> &'static str {
-        "Says you will not act on a thread you were given, and why: a check that failed for a \\
-         reason that is not your change (flaky, or broken elsewhere), say. The person can \\
+        "Says you will not act on a thread you were given, and why: a check that failed for a \
+         reason that is not your change (flaky, or broken elsewhere), say. The person can \
          reopen it."
     }
 

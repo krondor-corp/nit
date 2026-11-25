@@ -15,7 +15,7 @@ pub use nit_api::threads::ThreadEscalate;
 #[async_trait]
 impl Procedure for ThreadEscalate {
     fn description() -> &'static str {
-        "Hands a thread you were given to the person to decide, with a note on what is needed: \\
+        "Hands a thread you were given to the person to decide, with a note on what is needed: \
          when it is not yours to settle."
     }
 

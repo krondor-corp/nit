@@ -16,7 +16,7 @@ pub use nit_api::reviews::ReviewStart;
 #[async_trait]
 impl Procedure for ReviewStart {
     fn description() -> &'static str {
-        "Starts a review of a worker: until it is sent, the threads started for that worker are \\
+        "Starts a review of a worker: until it is sent, the threads started for that worker are \
          held in it. Gives back the worker's open review if it has one."
     }
 

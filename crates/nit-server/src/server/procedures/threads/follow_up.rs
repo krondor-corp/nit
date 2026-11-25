@@ -14,7 +14,7 @@ pub use nit_api::threads::ThreadFollowUp;
 #[async_trait]
 impl Procedure for ThreadFollowUp {
     fn description() -> &'static str {
-        "Says more in a thread, in whatever state it is: it goes back to the agent, delivered \\
+        "Says more in a thread, in whatever state it is: it goes back to the agent, delivered \
          when it next stops. On a closed thread this reopens it."
     }
 

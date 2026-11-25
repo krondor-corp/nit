@@ -20,9 +20,9 @@ pub use nit_api::threads::ThreadComment;
 #[async_trait]
 impl Procedure for ThreadComment {
     fn description() -> &'static str {
-        "Starts a thread for a worker: on the worker (no `path`), on a file, or on `lines` of a \\
-         file as they were in a `snapshot` (from worktree_snapshot), which are quoted. It is \\
-         delivered when the agent next stops, or held in the worker's open review until that \\
+        "Starts a thread for a worker: on the worker (no `path`), on a file, or on `lines` of a \
+         file as they were in a `snapshot` (from worktree_snapshot), which are quoted. It is \
+         delivered when the agent next stops, or held in the worker's open review until that \
          is sent."
     }
 

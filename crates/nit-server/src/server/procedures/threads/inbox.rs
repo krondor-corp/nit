@@ -16,7 +16,7 @@ pub use nit_api::threads::Inbox;
 #[async_trait]
 impl Procedure for Inbox {
     fn description() -> &'static str {
-        "What is waiting on the person: threads with something they have not seen (answers, \\
+        "What is waiting on the person: threads with something they have not seen (answers, \
          escalations, things an agent ignored), and workers whose session ended or failed."
     }
 

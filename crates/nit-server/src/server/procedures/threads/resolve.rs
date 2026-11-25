@@ -19,7 +19,7 @@ pub use nit_api::threads::ThreadResolve;
 #[async_trait]
 impl Procedure for ThreadResolve {
     fn description() -> &'static str {
-        "Says a thread you were given is dealt with: what you did, and the commit that did it \\
+        "Says a thread you were given is dealt with: what you did, and the commit that did it \
          when one did (a short id is fine)."
     }
 
