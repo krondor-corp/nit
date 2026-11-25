@@ -515,6 +515,25 @@ async fn a_worker_whose_session_ended_is_seen_as_exited_when_it_is_next_read() {
         )
         .await;
     assert!(typed.contains("it is exited"), "{typed}");
+    let opened = server
+        .refused("worker_open", json!({ "repo": "app", "branch": "a" }))
+        .await;
+    assert!(opened.contains("it is exited"), "{opened}");
+}
+
+#[tokio::test]
+async fn a_running_worker_s_session_is_opened_by_a_command_you_run() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    let worker = server.settled("app", "a").await;
+    let opening = server
+        .ok("worker_open", json!({ "repo": "app", "branch": "a" }))
+        .await;
+    assert_eq!(
+        opening["command"],
+        json!(["memory", "open", worker["session"]])
+    );
+    assert_eq!(opening["takes_terminal"], false);
 }
 
 #[tokio::test]

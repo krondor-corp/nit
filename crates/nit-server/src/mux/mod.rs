@@ -1,15 +1,16 @@
 //! The multiplexer contract: start a session, type into it, tell if it's
-//! alive, end it.
+//! alive, end it, and say how a person gets into it.
 //!
 //! nit does not carry terminals. A worker's agent runs in a session of a
 //! multiplexer that is already good at being reached from elsewhere; nit
-//! only needs these four things from it.
+//! only needs these five things from it.
 //!
 //! NOTE(canonical): everything nit asks of a multiplexer is a method on
 //! [`Multiplexer`]. Supporting another one is another impl, chosen in
 //! [`from_config`].
 
 pub mod memory;
+mod opening;
 pub mod rex;
 pub mod tmux;
 
@@ -22,6 +23,7 @@ use async_trait::async_trait;
 use tokio::process::Command;
 
 pub use memory::Memory;
+pub use opening::Opening;
 pub use rex::Rex;
 pub use tmux::Tmux;
 
@@ -73,6 +75,10 @@ pub trait Multiplexer: Send + Sync {
 
     /// End the session. Ending one that is already gone is not an error.
     async fn kill(&self, session: &str) -> Result<(), MuxError>;
+
+    /// How a person on this machine gets into the session: `in_tmux`
+    /// when they are inside tmux already.
+    fn open(&self, session: &str, in_tmux: bool) -> Opening;
 }
 
 /// The multiplexer the server was configured with: `kind` is `NIT_MUX`,

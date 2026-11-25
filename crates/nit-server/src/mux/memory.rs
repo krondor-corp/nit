@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
-use super::{Launch, Multiplexer, MuxError};
+use super::{Launch, Multiplexer, MuxError, Opening};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
@@ -101,5 +101,9 @@ impl Multiplexer for Memory {
     async fn kill(&self, session: &str) -> Result<(), MuxError> {
         self.end(session);
         Ok(())
+    }
+
+    fn open(&self, session: &str, _in_tmux: bool) -> Opening {
+        Opening::new(&["memory", "open", session], false)
     }
 }

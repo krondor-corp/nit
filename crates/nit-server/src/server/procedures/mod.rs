@@ -295,6 +295,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<worktrees::ls::WorktreeLs>()
         .with::<worktrees::rm::WorktreeRm>()
         .with::<workers::send::WorkerSend>()
+        .with::<workers::open::WorkerOpen>()
         .with::<workers::report::WorkerReport>()
         .with::<worktrees::snapshot::WorktreeSnapshot>()
         .with::<threads::comment::ThreadComment>()
@@ -309,6 +310,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<threads::ignore::ThreadIgnore>()
         .with::<threads::escalate::ThreadEscalate>()
         .with::<reviews::start::ReviewStart>()
+        .with::<reviews::find::ReviewFind>()
         .with::<reviews::send::ReviewSend>()
         .build()
 }

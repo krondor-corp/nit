@@ -8,7 +8,7 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::time::sleep;
 
-use super::{run, Launch, Multiplexer, MuxError};
+use super::{run, Launch, Multiplexer, MuxError, Opening};
 
 const PROGRAM: &str = "rex";
 /// Between typing and Enter: an agent's input box can swallow an Enter
@@ -179,11 +179,38 @@ impl Multiplexer for Rex {
         }
         Ok(())
     }
+
+    /// Rex shows the window in its own client, wherever that is; the
+    /// terminal asking is left as it was.
+    fn open(&self, session: &str, _in_tmux: bool) -> Opening {
+        match &self.server {
+            Some(server) => Opening::new(
+                &[PROGRAM, "--server", server, "window", "focus", session],
+                false,
+            ),
+            None => Opening::new(&[PROGRAM, "window", "focus", session], false),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_opened_by_focusing_it_in_rex_s_own_client() {
+        assert_eq!(
+            Rex::new(None).open("window:01a1", true),
+            Opening::new(&["rex", "window", "focus", "window:01a1"], false)
+        );
+        assert_eq!(
+            Rex::new(Some("box".to_string())).open("window:01a1", false),
+            Opening::new(
+                &["rex", "--server", "box", "window", "focus", "window:01a1"],
+                false
+            )
+        );
+    }
 
     #[test]
     fn the_new_window_s_id_is_read_from_rex_s_json() {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::time::sleep;
 
-use super::{run, Launch, Multiplexer, MuxError};
+use super::{run, Launch, Multiplexer, MuxError, Opening};
 
 const PROGRAM: &str = "tmux";
 /// Between typing and Enter: an agent's input box can swallow an Enter
@@ -83,11 +83,52 @@ impl Multiplexer for Tmux {
             .await?;
         Ok(())
     }
+
+    /// Inside tmux, on the server nit uses, the session is switched to.
+    /// Anywhere else it is attached to, which holds the terminal: inside
+    /// another tmux server, that is a tmux inside a tmux.
+    fn open(&self, session: &str, in_tmux: bool) -> Opening {
+        let target = format!("={session}");
+        match &self.socket {
+            None if in_tmux => Opening::new(&[PROGRAM, "switch-client", "-t", &target], false),
+            None => Opening::new(&[PROGRAM, "attach-session", "-t", &target], true),
+            Some(socket) => Opening::new(
+                &[PROGRAM, "-L", socket, "attach-session", "-t", &target],
+                true,
+            ),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inside_tmux_a_session_is_switched_to_and_outside_attached() {
+        let tmux = Tmux::new(None);
+        assert_eq!(
+            tmux.open("nit-a", true),
+            Opening::new(&["tmux", "switch-client", "-t", "=nit-a"], false)
+        );
+        assert_eq!(
+            tmux.open("nit-a", false),
+            Opening::new(&["tmux", "attach-session", "-t", "=nit-a"], true)
+        );
+    }
+
+    #[test]
+    fn a_session_on_nit_s_own_tmux_server_is_always_attached() {
+        // A client of the person's tmux can't switch to another server.
+        let tmux = Tmux::new(Some("nit".to_string()));
+        assert_eq!(
+            tmux.open("nit-a", true),
+            Opening::new(
+                &["tmux", "-L", "nit", "attach-session", "-t", "=nit-a"],
+                true
+            )
+        );
+    }
 
     #[test]
     fn a_label_becomes_a_name_tmux_wont_misread() {

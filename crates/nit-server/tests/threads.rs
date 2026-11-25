@@ -178,14 +178,16 @@ async fn an_agent_that_will_not_answer_is_held_a_few_times_then_nit_hands_it_to_
 async fn a_review_is_held_until_sent_then_given_whole_and_each_thread_answered_on_its_own() {
     let (server, worker) = worker().await;
     let dir = Path::new(worker["path"].as_str().unwrap()).to_path_buf();
-    let review = server
-        .ok("review_start", json!({ "repo": "app", "branch": "a" }))
-        .await;
+    let worker_s = json!({ "repo": "app", "branch": "a" });
+    assert!(server.ok("review_find", worker_s.clone()).await["review"].is_null());
+    let review = server.ok("review_start", worker_s.clone()).await;
     let comment =
         |body: &str| json!({ "repo": "app", "branch": "a", "body": body, "path": "README.md" });
     let first = server.ok("thread_comment", comment("say hi")).await;
     let second = server.ok("thread_comment", comment("and bye")).await;
     assert_eq!(first["review"], review["id"]);
+    let found = server.ok("review_find", worker_s.clone()).await;
+    assert_eq!(found["review"]["id"], review["id"]);
 
     // Held while it is written.
     assert!(stop(&server, &worker).await["hold"].is_null());
@@ -195,6 +197,7 @@ async fn a_review_is_held_until_sent_then_given_whole_and_each_thread_answered_o
         .await;
     assert_eq!(sent["state"], "sent");
     assert_eq!(sent["threads"], json!([first["id"], second["id"]]));
+    assert!(server.ok("review_find", worker_s).await["review"].is_null());
     let given = stop(&server, &worker).await;
     assert!(hold(&given).contains("2 threads"), "{given}");
     assert!(hold(&given).contains(id(&first)) && hold(&given).contains(id(&second)));
