@@ -22,6 +22,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
+use nit_core::config::{Config, Hooks};
 use nit_core::paths::AppPaths;
 use nit_server::database::Database;
 use nit_server::environment::Environment;
@@ -159,9 +160,27 @@ impl Server {
         path.to_string_lossy().to_string()
     }
 
-    /// Replace the user's `config.toml`.
+    /// Replace the user's `config.toml`, and install nit's hooks in each
+    /// of its harnesses' settings, as `nit config agent setup` would: a
+    /// worker starts only with them. Every harness must have a config
+    /// directory under the test's own, never the user's.
     pub fn agents(&self, text: &str) {
-        fs::write(self.state.paths.config_file(), text).unwrap();
+        let file = self.state.paths.config_file();
+        fs::write(&file, text).unwrap();
+        let Ok(config) = Config::load_from(&file) else {
+            return; // A test of a broken config.
+        };
+        let mine = self.dir.path().canonicalize().unwrap();
+        for (name, harness) in config.harnesses() {
+            let mut hooks = Hooks::load(harness).unwrap();
+            assert!(
+                hooks.path().starts_with(&mine),
+                "harness `{name}`'s settings are not the test's: {}",
+                hooks.path().display()
+            );
+            hooks.install().unwrap();
+            hooks.save().unwrap();
+        }
     }
 
     /// A git repository with one commit, under the test's directory. Its

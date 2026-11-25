@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeInfo};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
@@ -10,7 +11,7 @@ use crate::linear::{Document, Issue};
 use crate::repos::Repo;
 use crate::server::procedures::linear::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::worktrees::{NewAgent, NewWorktree, Want, Worktree, WorktreeError};
+use crate::worktrees::{check_start, NewAgent, NewWorktree, Want, Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerSpawn;
 
@@ -92,6 +93,16 @@ impl Procedure for WorkerSpawn {
         // A worktree nit already tracks for the branch is used; its
         // setup is not run again.
         let tracked = Worktree::find_by_branch(repo.name(), &branch, db).await?;
+        // What would start is checked before anything changes: no worker
+        // starts in a harness without nit's hooks.
+        let config = ctx.state.paths.config_file();
+        let root = repo.path().to_path_buf();
+        let run = tracked.as_ref().and_then(Worktree::run);
+        let named = agent.clone();
+        spawn_blocking(move || check_start(&config, &root, run.as_ref(), named.as_ref()))
+            .await
+            .map_err(ProcedureError::internal)?
+            .map_err(ProcedureError::Failed)?;
         let (mut worktree, from) = match tracked {
             Some(tracked) => {
                 // Its worker continues as it was started.

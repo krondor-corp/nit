@@ -93,6 +93,7 @@ tests![
     a_worker_told_nothing_yet_is_started_again_in_the_same_session,
     changing_an_agent_s_harness_changes_new_workers_not_one_already_started,
     a_spawn_cannot_give_a_worker_another_agent,
+    no_worker_starts_or_resumes_without_nit_s_hooks,
     a_session_nit_did_not_start_can_read_threads_but_not_answer_them,
     comments_in_a_review_are_held_until_it_is_sent_then_given_together,
     a_permission_prompt_is_waiting_on_you_until_a_tool_runs,
@@ -388,6 +389,42 @@ fn a_spawn_cannot_give_a_worker_another_agent() {
         json!({ "repo": "app", "branch": "feat", "agent": "mock", "prompt": "more" }),
     );
     assert_eq!(agent.prompt(2)["via"], "resume");
+}
+
+fn no_worker_starts_or_resumes_without_nit_s_hooks() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    exited(&world, &agent);
+    world.remove_hooks();
+
+    let refused = world
+        .try_rpc(
+            "worker_spawn",
+            json!({ "repo": "app", "branch": "new", "prompt": "go" }),
+        )
+        .unwrap_err();
+    assert!(refused.contains("nit's hooks are missing"), "{refused}");
+    let refused = world
+        .try_rpc(
+            "worker_spawn",
+            json!({ "repo": "app", "branch": "feat", "prompt": "go" }),
+        )
+        .unwrap_err();
+    assert!(refused.contains("nit's hooks are missing"), "{refused}");
+
+    // A comment would resume it: it fails, saying why, and is not started.
+    world.comment(&agent, "come back");
+    let worker = eventually("the worker fails", || {
+        let worker = world.worker(&agent.worker);
+        (worker["state"] == "failed").then_some(worker)
+    });
+    assert!(
+        worker["error"]
+            .as_str()
+            .unwrap()
+            .contains("nit's hooks are missing"),
+        "{worker}"
+    );
 }
 
 fn a_session_nit_did_not_start_can_read_threads_but_not_answer_them() {

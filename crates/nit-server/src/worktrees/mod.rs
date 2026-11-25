@@ -15,5 +15,5 @@ pub mod setup;
 mod worktree;
 
 pub use run::AgentRun;
-pub use setup::{RemoveError, Want};
+pub use setup::{check_start, RemoveError, Want};
 pub use worktree::{NewAgent, NewWorktree, Worktree, WorktreeError};

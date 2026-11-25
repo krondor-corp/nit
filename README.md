@@ -100,7 +100,9 @@ nit config agent status           # current | outdated | missing, per settings f
 ```
 
 The hooks are how a worker reports what it is doing; they do nothing in
-a session nit didn't start. The file is read at each spawn, so an edit
+a session nit didn't start. No worker starts or resumes without them: a
+spawn in a harness whose hooks are missing or outdated is refused,
+saying to run `nit config agent setup`. The file is read at each spawn, so an edit
 needs no restart. A worker runs the agent its spawn names (`--agent`),
 else the repo's (`nit.toml`), else the default; a harness that isn't
 installed, or is older than nit can work with, fails the spawn saying

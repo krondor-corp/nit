@@ -12,7 +12,7 @@ use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
 use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Snapshot, WORKTREES_DIR};
-use nit_core::config::{Config, Provider, Session};
+use nit_core::config::{Config, Harness, Hooks, Provider, Session};
 use nit_core::names::{AgentName, Branch, HarnessName};
 use uuid::Uuid;
 
@@ -52,6 +52,8 @@ struct Chosen {
     harness: HarnessName,
     line: String,
     provider: Provider,
+    bin: String,
+    config_dir: Option<PathBuf>,
 }
 
 impl Chosen {
@@ -70,15 +72,37 @@ impl Chosen {
         };
         let agent = agents.get(&name).map_err(|e| e.to_string())?;
         let harness = agents.harness_of(agent);
-        harness
-            .check()
-            .map_err(|e| format!("agent `{name}`: {e}"))?;
+        startable(harness).map_err(|e| format!("agent `{name}`: {e}"))?;
         Ok(Self {
             line: agents.line(agent),
             provider: harness.provider(),
+            bin: harness.bin().to_string(),
+            config_dir: harness.config_dir().map(Path::to_path_buf),
             harness: agent.harness().clone(),
             name,
         })
+    }
+}
+
+/// That an agent can be started in `harness`: it is installed, new
+/// enough, and has nit's hooks as this nit writes them. Runs the program.
+fn startable(harness: &Harness) -> Result<(), String> {
+    harness.check().map_err(|e| e.to_string())?;
+    Hooks::require_current(harness).map_err(|e| e.to_string())
+}
+
+/// That a worker could be started now: the one it was started as, if it
+/// has been, else the agent it would get. Blocking. What a spawn asks
+/// before it makes anything.
+pub fn check_start(
+    config: &Path,
+    repo: &Path,
+    run: Option<&AgentRun>,
+    named: Option<&AgentName>,
+) -> Result<(), String> {
+    match run {
+        Some(run) => startable(&run.harness()).map_err(|e| format!("agent `{}`: {e}", run.agent)),
+        None => Chosen::choose(config, repo, named).map(|_| ()),
     }
 }
 
@@ -198,6 +222,15 @@ impl Worktree {
         };
         let (run, session) = match (self.run(), self.harness_session()) {
             (Some(run), Some(id)) => {
+                let harness = run.harness();
+                let ready = spawn_blocking(move || startable(&harness))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                if let Err(error) = ready {
+                    return self
+                        .fail(&format!("agent `{}`: {error}", run.agent), db)
+                        .await;
+                }
                 let id = id.to_string();
                 // A session never used was never the harness's: it is
                 // started again, under the same id.
@@ -222,6 +255,8 @@ impl Worktree {
                     agent: chosen.name.to_string(),
                     harness: chosen.harness.to_string(),
                     provider: chosen.provider,
+                    bin: chosen.bin,
+                    config_dir: chosen.config_dir,
                     line: chosen.line,
                 };
                 let id = Uuid::new_v4();

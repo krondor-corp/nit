@@ -232,6 +232,16 @@ impl Harness {
         }
     }
 
+    /// A harness as it was recorded: a provider, its program, its config
+    /// directory (`None` for the user's own).
+    pub fn new(provider: Provider, bin: String, config_dir: Option<PathBuf>) -> Self {
+        Self {
+            provider,
+            bin,
+            config_dir,
+        }
+    }
+
     pub fn provider(&self) -> Provider {
         self.provider
     }

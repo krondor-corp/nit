@@ -48,6 +48,14 @@ pub enum HooksError {
     Io { path: PathBuf, error: io::Error },
     #[error("{path} is not JSON nit can edit ({msg}); it was left as it is")]
     Unreadable { path: PathBuf, msg: String },
+    #[error(
+        "nit's hooks are {installed} in {path}: a worker can't report without them. \
+         Run `nit config agent setup`"
+    )]
+    NotCurrent {
+        path: PathBuf,
+        installed: &'static str,
+    },
 }
 
 /// Seconds an agent waits for a hook before going on without it.
@@ -135,6 +143,20 @@ impl Hooks {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// That nit's hooks are in `harness`'s settings as this nit writes
+    /// them: no worker starts without them, since it could not say what
+    /// its agent is doing nor be held at a stop.
+    pub fn require_current(harness: &Harness) -> Result<(), HooksError> {
+        let hooks = Self::load(harness)?;
+        match hooks.installed() {
+            Installed::Current => Ok(()),
+            other => Err(HooksError::NotCurrent {
+                path: hooks.path,
+                installed: other.word(),
+            }),
+        }
     }
 
     /// Whether nit's hooks are in these settings.

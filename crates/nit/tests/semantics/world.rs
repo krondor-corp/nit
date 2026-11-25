@@ -110,6 +110,11 @@ impl World {
         self.nit(&["config", "agent", "setup"]);
     }
 
+    /// nit's hooks are taken out of the harness's settings.
+    pub fn remove_hooks(&self) {
+        fs::remove_file(self.root.join("cc/settings.json")).unwrap();
+    }
+
     /// Another agent, `name`, in the same harness.
     pub fn add_agent(&self, name: &str) {
         let file = self.root.join("cfg/config.toml");

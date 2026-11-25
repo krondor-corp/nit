@@ -27,7 +27,9 @@ async fn the_harnesses_and_agents_on_the_machine_are_listed_with_what_is_wrong()
     let standin = harness(&listed, "agent");
     assert_eq!(standin["provider"], "claude-code");
     assert_eq!(standin["version"], "9.9.9");
-    assert_eq!(standin["hooks"], "missing");
+    // The test's server installs nit's hooks, as setup would; its MCP
+    // server is not installed.
+    assert_eq!(standin["hooks"], "current");
     assert_eq!(standin["mcp"], "missing");
     assert!(standin.get("problem").is_none(), "{standin}");
     assert_eq!(listed["agents"][0]["name"], "agent");

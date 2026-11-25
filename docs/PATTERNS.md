@@ -134,6 +134,9 @@ then) and its session in the harness.
   reported from it: the agent was told nothing, so the harness never
   kept it) is started again under the same id. nit's table decides,
   never the harness's own files, whose layout is theirs to change.
+- **No worker starts without nit's hooks, current** (`Hooks::require_current`):
+  a spawn checks what would start before it makes anything
+  (`check_start`), and every start checks again, a resume included.
 - **The config is a recipe for starting workers.** Changing an agent's
   harness affects workers started after; a spawn that names another
   agent for an existing worker is refused.

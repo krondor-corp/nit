@@ -110,7 +110,9 @@ async fn a_repo_that_is_not_one_is_refused_with_the_reason() {
 
 /// Two harnesses of the stand-in program and an agent on each, with
 /// `opus` the default.
-fn two_agents(bin: &str) -> String {
+fn two_agents(server: &Server, bin: &str) -> String {
+    let own = server.claude_dir();
+    let work = format!("{own}-work");
     format!(
         r#"
 default = "opus"
@@ -118,11 +120,12 @@ default = "opus"
 [harnesses.own]
 provider = "claude-code"
 bin = "{bin}"
+config_dir = "{own}"
 
 [harnesses.work]
 provider = "claude-code"
 bin = "{bin}"
-config_dir = "/home/ada/.claude-work"
+config_dir = "{work}"
 
 [agents.plain]
 harness = "own"
@@ -147,14 +150,15 @@ async fn a_spawn_that_names_no_agent_gets_the_machine_s_default() {
     assert!(runs(command, &format!(" '{bin}'"), " 'hi'"), "{command}");
 
     // The file is read at each spawn: no restart.
-    server.agents(&two_agents(&bin));
+    server.agents(&two_agents(&server, &bin));
     let mut second = bare;
     second["branch"] = json!("b");
     server.ok("worker_spawn", second).await;
     let worker = server.settled("app", "b").await;
     assert_eq!(worker["agent"], "opus", "{worker}");
     let command = &server.mux.sessions()[1].command;
-    let started = format!("&& CLAUDE_CONFIG_DIR='/home/ada/.claude-work' '{bin}' '--model' 'opus'");
+    let work = format!("{}-work", server.claude_dir());
+    let started = format!("&& CLAUDE_CONFIG_DIR='{work}' '{bin}' '--model' 'opus'");
     assert!(runs(command, &started, " 'hi'"), "{command}");
 }
 
@@ -162,7 +166,7 @@ async fn a_spawn_that_names_no_agent_gets_the_machine_s_default() {
 async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     let server = with_repo().await;
     let bin = server.harness("agent", "9.9.9");
-    server.agents(&two_agents(&bin));
+    server.agents(&two_agents(&server, &bin));
 
     let named = json!({ "repo": "app", "branch": "a", "agent": "plain" });
     let spawned = server.ok("worker_spawn", named).await;
@@ -171,7 +175,8 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     let command = &server.mux.sessions()[0].command;
     // No prompt: the line ends with what every worker is given.
     let ending = Provider::ClaudeCode.mcp_words();
-    assert!(runs(command, &format!("&& '{bin}'"), &ending), "{command}");
+    let started = format!("&& CLAUDE_CONFIG_DIR='{}' '{bin}'", server.claude_dir());
+    assert!(runs(command, &started, &ending), "{command}");
 
     let unknown = json!({ "repo": "app", "branch": "b", "agent": "codex" });
     let refused = server.refused("worker_spawn", unknown).await;
@@ -186,7 +191,7 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
 async fn a_repo_can_name_the_agent_its_workers_run() {
     let server = with_repo().await;
     let bin = server.harness("agent", "9.9.9");
-    server.agents(&two_agents(&bin));
+    server.agents(&two_agents(&server, &bin));
     let repo = server.dir.path().canonicalize().unwrap().join("app");
     fs::write(repo.join("nit.toml"), "[agent]\nname = \"plain\"\n").unwrap();
 
@@ -201,43 +206,64 @@ async fn a_repo_can_name_the_agent_its_workers_run() {
 }
 
 #[tokio::test]
-async fn a_harness_that_is_missing_or_too_old_fails_the_spawn_saying_so() {
+async fn a_harness_that_is_missing_or_too_old_refuses_the_spawn_saying_so() {
     let server = with_repo().await;
     let old = server.harness("old", "1.4.2");
+    let dir = server.claude_dir();
     server.agents(&format!(
         "default = \"old\"\n\
-         [harnesses.old]\nprovider = \"claude-code\"\nbin = \"{old}\"\n\
-         [harnesses.gone]\nprovider = \"claude-code\"\nbin = \"/no/such/claude\"\n"
+         [harnesses.old]\nprovider = \"claude-code\"\nbin = \"{old}\"\nconfig_dir = \"{dir}\"\n\
+         [harnesses.gone]\nprovider = \"claude-code\"\nbin = \"/no/such/claude\"\n\
+         config_dir = \"{dir}\"\n"
     ));
 
-    server.ok("worker_spawn", spawn("a")).await;
-    let worker = server.settled("app", "a").await;
-    assert_eq!(worker["state"], "failed");
-    assert_eq!(worker["phase"], "session");
-    let error = worker["error"].as_str().unwrap();
+    let error = server.refused("worker_spawn", spawn("a")).await;
     assert!(error.contains("claude-code 1.4.2"), "{error}");
     assert!(error.contains("needs 2.0.0 or newer"), "{error}");
 
     let mut gone = spawn("b");
     gone["agent"] = json!("gone");
-    server.ok("worker_spawn", gone).await;
-    let worker = server.settled("app", "b").await;
-    assert_eq!(worker["state"], "failed");
-    let error = worker["error"].as_str().unwrap();
+    let error = server.refused("worker_spawn", gone).await;
     assert!(error.contains("could not run `/no/such/claude`"), "{error}");
+    // Nothing was made for either.
     assert!(server.mux.sessions().is_empty());
+    let listed = server.ok("worktree_ls", json!({})).await;
+    assert!(
+        listed["worktrees"].as_array().unwrap().is_empty(),
+        "{listed}"
+    );
 }
 
 #[tokio::test]
-async fn a_broken_config_file_fails_the_spawn_saying_why() {
+async fn a_harness_without_nit_s_hooks_as_this_nit_writes_them_refuses_the_spawn() {
+    let server = with_repo().await;
+    let settings = Path::new(&server.claude_dir()).join("settings.json");
+    fs::remove_file(&settings).unwrap();
+    let error = server.refused("worker_spawn", spawn("a")).await;
+    assert!(error.contains("nit's hooks are missing"), "{error}");
+    assert!(error.contains("nit config agent setup"), "{error}");
+
+    // Another nit's hooks are not this one's.
+    fs::write(
+        &settings,
+        r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"nit hook idle --old"}]}]}}"#,
+    )
+    .unwrap();
+    let error = server.refused("worker_spawn", spawn("a")).await;
+    assert!(error.contains("nit's hooks are outdated"), "{error}");
+    let listed = server.ok("worktree_ls", json!({})).await;
+    assert!(
+        listed["worktrees"].as_array().unwrap().is_empty(),
+        "{listed}"
+    );
+}
+
+#[tokio::test]
+async fn a_broken_config_file_refuses_the_spawn_saying_why() {
     let server = with_repo().await;
     server.agents("[agents.work]\nharnes = \"claude\"\n");
 
-    server.ok("worker_spawn", spawn("a")).await;
-    let worker = server.settled("app", "a").await;
-    assert_eq!(worker["state"], "failed");
-    assert_eq!(worker["phase"], "session");
-    let error = worker["error"].as_str().unwrap();
+    let error = server.refused("worker_spawn", spawn("a")).await;
     assert!(error.contains("config.toml"), "{error}");
     assert!(server.mux.sessions().is_empty());
 }
