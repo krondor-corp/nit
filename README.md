@@ -268,4 +268,15 @@ make install    # nit into ~/.cargo/bin, and restarts a running daemon
 make dev        # the daemon in the foreground, restarted on change
 ```
 
+For a personal end-to-end run with a real Claude (and Linear), on an
+instance of its own that leaves your own nit alone:
+
+```bash
+bin/e2e-init           # once: e2e.local/ (git-ignored), a sandbox repo, hooks
+source bin/e2e-env     # this shell's nit is the e2e one; e2e-off undoes it
+claude /login          # once, into the e2e Claude config
+nit spawn sandbox try/one "add a subtract function, with a test"
+nit                    # the TUI; e2e-watch attaches to the sessions
+```
+
 Conventions are in [docs/PATTERNS.md](docs/PATTERNS.md).
