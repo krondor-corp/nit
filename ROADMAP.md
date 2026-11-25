@@ -480,6 +480,14 @@ check on a timer for as long as it failed, whatever the agent did.
   goes on its own.
 - **The agent can say which commit addressed a thread**, so you can open
   exactly that change.
+- **The terminal UI** (decided 2026-11-24): `nit` with no command opens
+  it. The first version is workers, diffs, threads and the inbox; issues
+  and each worker's open PR come next. Unified diffs, syntax-highlighted
+  (ratatui, crossterm and syntect, as octorus); vim keys. A worker's
+  diff is against its base, from a snapshot taken when it is opened.
+  The inbox holds answered threads, escalations, ignored items and
+  workers that stopped. A key opens a worker's session in its
+  multiplexer. It sees this user's nit only.
 - **Where you see it**: the terminal UI (moved up from "Later"), whose
   inbox is the only notification for now. Notifications on other
   devices come later.
