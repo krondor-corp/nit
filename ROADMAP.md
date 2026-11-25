@@ -457,7 +457,14 @@ check on a timer for as long as it failed, whatever the agent did.
   delivered again with your note. You can resolve or ignore too.
 - **GitHub threads stay GitHub threads**: the agent's reply is posted
   back there, and the thread resolved there when nit's is. The agent
-  never posts to GitHub itself, so nit knows its own comments.
+  never posts to GitHub itself, so nit knows its own comments. On the
+  PR: a reply is a reply in that review thread; resolving replies with
+  the commit that addressed it and marks the conversation resolved;
+  ignoring replies with the reason and leaves it open, so you can
+  overrule it; escalating posts nothing. A new comment on the PR thread
+  reopens nit's and is delivered. nit posts through `gh`, so as you, and
+  every post carries a marker ("*(agent, via nit)*") so reviewers can
+  tell it is not you typing. (Decided 2026-11-24.)
 - **Live work can be commented on**, before any PR, through snapshots
   (below).
 - **nit delivers; it does not own the session.** It never records,
