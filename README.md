@@ -271,6 +271,6 @@ make dev        # the daemon in the foreground, restarted on change
 Trying nit by hand, with a real Claude, a real GitHub remote and
 Linear, is done in [nit-playground](https://github.com/krondor-corp/nit-playground)
 (private), on an instance of its own that leaves your own nit alone. Point
-it at this checkout with `source bin/env …/target/debug/nit`.
+it at this checkout in its `.env.target`, then `make dev`.
 
 Conventions are in [docs/PATTERNS.md](docs/PATTERNS.md).
