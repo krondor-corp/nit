@@ -13,9 +13,15 @@ use ratatui::Frame;
 use super::palette;
 use super::threads::on;
 use super::when::when;
-use crate::tui::app::{Conversation, Step};
+use crate::tui::app::{Conversation, Doing, Step};
 
-pub fn draw(frame: &mut Frame, area: Rect, conversation: &Conversation, thread: &ThreadInfo) {
+pub fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    conversation: &Conversation,
+    thread: &ThreadInfo,
+    doing: Doing,
+) {
     let mut lines: Vec<Line> = Vec::new();
     // Where the cursor's message starts, to keep it on screen.
     let mut cursor_at = 0;
@@ -51,10 +57,7 @@ pub fn draw(frame: &mut Frame, area: Rect, conversation: &Conversation, thread: 
         here,
     ));
 
-    let title = Span::styled(
-        format!(" {} · {} ", on(thread), thread.state),
-        palette::thread(thread.state),
-    );
+    let title = Span::styled(format!(" {} · {doing} ", on(thread)), palette::doing(doing));
     let block = Block::bordered()
         .title(title)
         .title_bottom(" enter its changes · c reply · x resolve · i ignore · esc back ")

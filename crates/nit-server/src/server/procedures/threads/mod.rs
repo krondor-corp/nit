@@ -20,14 +20,15 @@ use std::path::Path;
 
 use uuid::Uuid;
 
-use nit_api::threads::{Lines, MessageInfo, ThreadInfo};
+use nit_api::reviews::ReviewState;
+use nit_api::threads::{Lines, MessageInfo, ThreadInfo, ThreadState};
 use nit_core::checkout::Snapshot;
 use nit_core::names::CommitId;
 
 use super::{timestamp, Caller, Ctx, ProcedureError};
 use crate::database::Database;
 use crate::tasks::DeliverThreads;
-use crate::threads::{Anchor, DeliveryError, ReviewError, Thread, ThreadError};
+use crate::threads::{Anchor, DeliveryError, Review, ReviewError, Thread, ThreadError};
 use crate::worktrees::Worktree;
 
 impl From<ThreadError> for ProcedureError {
@@ -173,6 +174,13 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
             created_at: timestamp(&message.created_at()),
         })
         .collect();
+    // Waiting in a review you have not sent: not to be delivered yet.
+    let held = match thread.review() {
+        Some(review) if thread.state() == ThreadState::Pending => {
+            Review::named(review, db).await?.state() == ReviewState::Open
+        }
+        _ => false,
+    };
     Ok(ThreadInfo {
         id: thread.id().to_string(),
         repo: thread.repo().to_string(),
@@ -187,6 +195,8 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
         addressed_by: thread.addressed_by().map(ToString::to_string),
         unread: thread.unread(),
         task: thread.task(),
+        held,
+        agent_read_at: thread.agent_read_at().map(|at| timestamp(&at)),
         messages,
         created_at: timestamp(&thread.created_at()),
         updated_at: timestamp(&thread.updated_at()),

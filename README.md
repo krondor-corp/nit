@@ -150,8 +150,13 @@ the top line counts what waits in the others. Also on the top line are
 the repo's workers, as tabs in the order they were started: `tab` and
 `shift-tab` move between them, `1`-`9` jump.
 
-For the worker you are on, you see its threads, those waiting on you
-first (`s` sorts by most recent instead). `enter` opens one: its
+For the worker you are on, you see its threads, each saying where it
+is: **held** in your review, **queued** for the agent (given at its
+next stop, or at once if it is idle), **given** to it but not read yet,
+**on it** (read, unanswered, while the agent works), **answered** (back
+with you), escalated, resolved or ignored. Below the list is what the
+agent is on and how much waits where. Those waiting on you come first
+(`s` sorts by most recent instead). `enter` opens one: its
 messages in order, and under each what had changed in the worktree by
 then (every message keeps a snapshot of it); last, what changed since,
 up to now. `enter` on a message opens its changes as a diff; `esc` goes

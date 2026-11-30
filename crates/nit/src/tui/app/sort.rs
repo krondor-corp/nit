@@ -6,8 +6,9 @@ use nit_api::threads::{ThreadInfo, ThreadState};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Sort {
-    /// Whose move it is: yours (escalated, answered), the agent's, then
-    /// closed; the latest first within each.
+    /// Whose move it is: yours (escalated, answered); then what the agent
+    /// has read, has been given, and is queued for it; held in your
+    /// review; then closed. The latest first within each.
     #[default]
     State,
     /// The latest first.
@@ -26,21 +27,24 @@ impl Sort {
         threads.sort_by(|a, b| {
             let latest = b.updated_at.cmp(&a.updated_at);
             match self {
-                Sort::State => rank(a.state).cmp(&rank(b.state)).then(latest),
+                Sort::State => rank(a).cmp(&rank(b)).then(latest),
                 Sort::Recent => latest,
             }
         });
     }
 }
 
-/// How soon a thread in `state` wants you.
-fn rank(state: ThreadState) -> u8 {
-    match state {
+/// How soon a thread wants you, then how near the agent is to it.
+fn rank(thread: &ThreadInfo) -> u8 {
+    match thread.state {
         ThreadState::Escalated => 0,
         ThreadState::Answered => 1,
-        ThreadState::Pending | ThreadState::Delivered => 2,
-        ThreadState::Resolved => 3,
-        ThreadState::Ignored => 4,
+        ThreadState::Delivered if thread.agent_read_at.is_some() => 2,
+        ThreadState::Delivered => 3,
+        ThreadState::Pending if !thread.held => 4,
+        ThreadState::Pending => 5,
+        ThreadState::Resolved => 6,
+        ThreadState::Ignored => 7,
     }
 }
 

@@ -14,6 +14,7 @@
 mod anchor;
 mod compose;
 mod conversation;
+mod doing;
 mod new_work;
 mod outside;
 mod picker;
@@ -39,6 +40,7 @@ use nit_api::worktrees::{WorktreeInfo, WorktreeSnapshot};
 pub use anchor::{Anchor, AnchorError};
 pub use compose::Compose;
 pub use conversation::{Conversation, Step};
+pub use doing::Doing;
 pub use new_work::{NewWork, Pick};
 pub use outside::Outside;
 pub use picker::Picker;

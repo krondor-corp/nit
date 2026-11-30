@@ -41,6 +41,14 @@ pub struct ThreadInfo {
     /// agent was told, and where nudges go.
     #[serde(default)]
     pub task: bool,
+    /// Waiting in a review you have not sent: it is delivered when you
+    /// send it.
+    #[serde(default)]
+    pub held: bool,
+    /// When the agent read it since it was last given it (RFC 3339):
+    /// read and unanswered while its worker works is what it is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_read_at: Option<String>,
     pub messages: Vec<MessageInfo>,
     pub created_at: String,
     pub updated_at: String,

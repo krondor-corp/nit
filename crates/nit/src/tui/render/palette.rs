@@ -4,6 +4,8 @@ use nit_api::threads::ThreadState;
 use nit_api::worktrees::WorktreeState;
 use ratatui::style::Color;
 
+use crate::tui::app::Doing;
+
 pub const ADDED_BG: Color = Color::Rgb(18, 48, 28);
 pub const REMOVED_BG: Color = Color::Rgb(58, 20, 26);
 pub const FILE_BG: Color = Color::Rgb(36, 40, 52);
@@ -26,6 +28,19 @@ pub fn thread(state: ThreadState) -> Color {
         ThreadState::Escalated => Color::LightRed,
         // Done.
         ThreadState::Resolved | ThreadState::Ignored => Color::DarkGray,
+    }
+}
+
+/// Where a thread is, by whose move it is: yours, being worked on, with
+/// the agent or nit, or done.
+pub fn doing(doing: Doing) -> Color {
+    match doing {
+        Doing::Answered => Color::LightGreen,
+        Doing::Escalated => Color::LightRed,
+        Doing::OnIt => Color::LightCyan,
+        Doing::Given | Doing::Read | Doing::Queued => Color::Yellow,
+        Doing::Held => Color::LightBlue,
+        Doing::Resolved | Doing::Ignored => Color::DarkGray,
     }
 }
 

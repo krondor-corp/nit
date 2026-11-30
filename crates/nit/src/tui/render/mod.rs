@@ -18,7 +18,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use ratatui::Frame;
 
-use crate::tui::app::{App, DiffOf, Page};
+use crate::tui::app::{App, DiffOf, Doing, Page};
 use crate::tui::keys::HELP;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
@@ -37,7 +37,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Page::Threads => threads::draw(frame, body, app),
             Page::Thread(conversation) => {
                 if let Some(thread) = app.feed.thread(&conversation.thread) {
-                    conversation::draw(frame, body, conversation, thread);
+                    let doing = Doing::of(thread, app.worker());
+                    conversation::draw(frame, body, conversation, thread, doing);
                 }
             }
             Page::Diff(_) => diff::draw(frame, body, app),

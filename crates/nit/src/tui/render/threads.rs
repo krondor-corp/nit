@@ -1,6 +1,7 @@
 //! A worker's threads: one line each, sorted, with whose move it is.
 
 use nit_api::threads::{Author, ThreadInfo, ThreadState};
+use nit_api::worktrees::WorktreeInfo;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -9,11 +10,15 @@ use ratatui::Frame;
 
 use super::palette;
 use super::when::when;
-use crate::tui::app::App;
+use crate::tui::app::{App, Doing};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let threads = app.threads();
-    let mut items: Vec<ListItem> = threads.iter().map(|t| ListItem::new(line(t))).collect();
+    let worker = app.worker();
+    let mut items: Vec<ListItem> = threads
+        .iter()
+        .map(|t| ListItem::new(line(t, Doing::of(t, worker))))
+        .collect();
     if items.is_empty() {
         items.push(ListItem::new(Span::styled(
             "  no threads: c starts one on the worker, d shows its diff",
@@ -38,6 +43,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         .block(
             Block::bordered()
                 .title(title)
+                .title_bottom(summary(&threads, worker))
                 .border_style(Style::new().fg(palette::FOCUSED)),
         )
         .highlight_style(
@@ -63,7 +69,45 @@ pub fn on(thread: &ThreadInfo) -> String {
     }
 }
 
-fn line(thread: &ThreadInfo) -> Line<'_> {
+/// What the agent is on, and how much waits where: `on it: task,
+/// src/lib.rs:8 · given 1 · queued 2 · yours 1`.
+fn summary(threads: &[&ThreadInfo], worker: Option<&WorktreeInfo>) -> Line<'static> {
+    let doing: Vec<(Doing, &ThreadInfo)> =
+        threads.iter().map(|t| (Doing::of(t, worker), *t)).collect();
+    let on: Vec<String> = doing
+        .iter()
+        .filter(|(d, _)| *d == Doing::OnIt)
+        .map(|(_, t)| on(t))
+        .collect();
+    let count = |which: &[Doing]| doing.iter().filter(|(d, _)| which.contains(d)).count();
+    let mut spans = vec![Span::raw(" ")];
+    if on.is_empty() {
+        spans.push(Span::styled("on nothing of yours", palette::DIM));
+    } else {
+        spans.push(Span::styled(
+            format!("on it: {}", on.join(", ")),
+            palette::doing(Doing::OnIt),
+        ));
+    }
+    for (label, which) in [
+        ("given", &[Doing::Given, Doing::Read][..]),
+        ("queued", &[Doing::Queued][..]),
+        ("held", &[Doing::Held][..]),
+        ("yours", &[Doing::Answered, Doing::Escalated][..]),
+    ] {
+        let n = count(which);
+        if n > 0 {
+            spans.push(Span::styled(
+                format!(" · {label} {n}"),
+                palette::doing(which[0]),
+            ));
+        }
+    }
+    spans.push(Span::raw(" "));
+    Line::from(spans)
+}
+
+fn line(thread: &ThreadInfo, doing: Doing) -> Line<'_> {
     let last = thread.messages.last();
     let who = match last.map(|m| m.author) {
         Some(Author::You) => "you",
@@ -79,10 +123,7 @@ fn line(thread: &ThreadInfo) -> Line<'_> {
         (false, false) => Style::new(),
     };
     Line::from(vec![
-        Span::styled(
-            format!("● {:<10}", thread.state.as_str()),
-            palette::thread(thread.state),
-        ),
+        Span::styled(format!("● {:<10}", doing.as_str()), palette::doing(doing)),
         Span::styled(format!("{:<22} ", on(thread)), palette::DIM),
         Span::styled(format!("{who}: "), palette::DIM),
         Span::styled(said.to_string(), text),

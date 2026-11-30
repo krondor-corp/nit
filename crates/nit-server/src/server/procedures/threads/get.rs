@@ -6,7 +6,7 @@ use serde_json::Value;
 use nit_api::threads::ThreadInfo;
 
 use super::{info, thread_id};
-use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
+use crate::server::procedures::{input_schema_of, Caller, Ctx, Procedure, ProcedureError};
 use crate::threads::Thread;
 
 pub use nit_api::threads::ThreadGet;
@@ -24,7 +24,14 @@ impl Procedure for ThreadGet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<ThreadInfo, ProcedureError> {
-        let thread = Thread::named(thread_id(&self.thread)?, &ctx.state.db).await?;
-        info(&thread, &ctx.state.db).await
+        let db = &ctx.state.db;
+        let mut thread = Thread::named(thread_id(&self.thread)?, db).await?;
+        // Its own agent reading it is what says it is on it.
+        if let Caller::Agent(Some(worker)) = ctx.caller {
+            if thread.worktree() == Some(worker) {
+                thread.read_by_agent(db).await?;
+            }
+        }
+        info(&thread, db).await
     }
 }

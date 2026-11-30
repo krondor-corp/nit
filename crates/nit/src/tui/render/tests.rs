@@ -22,7 +22,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 
 fn worker(id: &str, repo: &str, branch: &str, state: &str) -> serde_json::Value {
     json!({
-        "id": id, "repo": repo, "branch": branch, "state": state, "activity": "idle",
+        "id": id, "repo": repo, "branch": branch, "state": state, "activity": "working",
         "agent": "claude", "path": format!("/tmp/{branch}"),
         "created_at": format!("2026-11-30T0{}:00:00Z", id.len()), "updated_at": "",
     })
@@ -52,6 +52,18 @@ fn app() -> App {
         "unread": false, "created_at": "", "updated_at": "2026-11-24T11:00:00Z",
         "messages": [{ "author": "agent", "body": "done", "created_at": "" }],
     });
+    let on_it = json!({
+        "id": "t3", "repo": "app", "branch": "a", "worktree": "w1", "task": true,
+        "state": "delivered", "agent_read_at": "2026-11-24T12:00:00Z", "unread": false,
+        "messages": [{ "author": "you", "body": "add subtract", "created_at": "" }],
+        "created_at": "", "updated_at": "2026-11-24T12:00:00Z",
+    });
+    let queued = json!({
+        "id": "t4", "repo": "app", "branch": "a", "worktree": "w1", "path": "src/lib.rs",
+        "state": "pending", "unread": false,
+        "messages": [{ "author": "you", "body": "and negatives", "created_at": "" }],
+        "created_at": "", "updated_at": "2026-11-24T13:00:00Z",
+    });
     let stopped = worker("w33", "zim", "z", "exited");
     let repo =
         |name: &str| json!({ "name": name, "path": format!("/code/{name}"), "created_at": "" });
@@ -65,7 +77,7 @@ fn app() -> App {
         .unwrap(),
         inbox: serde_json::from_value(json!({ "threads": [lines.clone()], "stopped": [stopped] }))
             .unwrap(),
-        threads: serde_json::from_value(json!([closed, lines])).unwrap(),
+        threads: serde_json::from_value(json!([closed, lines, on_it, queued])).unwrap(),
     };
     // Nothing is called: a client of no daemon will do.
     let mut app = App::new(Client::new("/nowhere".as_ref()), feed);
@@ -107,16 +119,26 @@ fn the_top_line_is_the_repo_s_workers_as_numbered_tabs_and_what_waits_elsewhere(
 }
 
 #[test]
-fn a_worker_s_threads_are_listed_with_what_waits_on_you_first() {
+fn a_worker_s_threads_say_what_the_agent_is_on_and_what_waits_where() {
     let shown = screen(&mut app());
     assert!(
-        shown.contains("a · running · idle · claude · threads by state (s)"),
+        shown.contains("a · running · working · claude · threads by state (s)"),
         "{shown}"
     );
     let answered = shown.find("answered  src/lib.rs:2").expect(&shown);
+    let on_it = shown.find("on it     task").expect(&shown);
+    let queued = shown.find("queued    src/lib.rs").expect(&shown);
     let resolved = shown.find("resolved  the worker").expect(&shown);
-    assert!(answered < resolved, "{shown}");
+    assert!(
+        answered < on_it && on_it < queued && queued < resolved,
+        "{shown}"
+    );
     assert!(shown.contains("you: call it two"), "{shown}");
+    // What it is on, and how much waits where.
+    assert!(
+        shown.contains("on it: task · queued 1 · yours 1"),
+        "{shown}"
+    );
 }
 
 #[test]

@@ -203,11 +203,15 @@ fn a_comment_on_a_working_agent_waits_until_it_stops_and_then_keeps_it_going() {
     assert!(held.contains(&thread), "{held}");
     world.activity_is(&agent, "working");
     assert_eq!(world.thread(&thread)["state"], "delivered");
+    // You reading it is not the agent reading it.
+    assert_eq!(world.thread(&thread)["agent_read_at"], json!(null));
 
     let read = agent
         .call("thread_get", json!({ "thread": thread }))
         .unwrap();
     assert!(read.to_string().contains("why two?"), "{read}");
+    // Read and unanswered, while it works: what it is on.
+    assert!(world.thread(&thread)["agent_read_at"].is_string());
     agent
         .call(
             "thread_reply",
@@ -260,6 +264,8 @@ fn an_answer_waits_on_you_in_the_inbox_and_your_reply_goes_back_to_the_agent() {
         json!({ "thread": thread, "body": "yes, deux" }),
     );
     let again = agent.prompt(3);
+    // Given again: not read yet, whatever it read before.
+    assert_eq!(world.thread(&thread)["agent_read_at"], json!(null));
     assert!(names(&again, &thread), "{again}");
     let read = agent
         .call("thread_get", json!({ "thread": thread }))
