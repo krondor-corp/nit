@@ -53,8 +53,8 @@ impl Delivery {
     pub fn notice(threads: &[Thread]) -> String {
         format!(
             "nit: {} for you ({}). Read each with nit's thread_get tool, then answer each \
-             before you stop: thread_reply (an answer, or a question back), thread_resolve \
-             (say what you did, and the commit that did it), thread_ignore (say why not), or \
+             before you stop: thread_say (an answer, or a question back), thread_close \
+             (resolved: what you did, and the commit that did it; ignored: why not), or \
              thread_escalate (when a person has to decide).",
             count(threads.len()),
             ids(threads),
@@ -74,8 +74,8 @@ impl Delivery {
             if worktree.stops_held() < MAX_HELD {
                 worktree.hold_stop(db).await?;
                 return Ok(Some(format!(
-                    "nit: you have not answered {} ({}). Answer each with thread_reply, \
-                     thread_resolve, thread_ignore or thread_escalate before you stop.",
+                    "nit: you have not answered {} ({}). Answer each with thread_say, \
+                     thread_close or thread_escalate before you stop.",
                     count(unanswered.len()),
                     ids(&unanswered),
                 )));

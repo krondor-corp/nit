@@ -11,12 +11,14 @@ pub const NAME: &str = "worktree_diff";
 pub struct WorktreeDiff {
     pub repo: String,
     pub branch: String,
-    /// A snapshot (a message's, or from worktree_snapshot). Omit for
+    /// A snapshot (a message's, or an earlier diff's `to`). Omit for
     /// where the branch forked from its base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    /// A later snapshot.
-    pub to: String,
+    /// A later snapshot. Omit for the worktree as it is now: a snapshot
+    /// of it is taken, without touching it, uncommitted work included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 impl Method for WorktreeDiff {
@@ -28,6 +30,8 @@ impl Method for WorktreeDiff {
 pub struct WorktreeDiffOutput {
     /// What it is from: the snapshot, or the base.
     pub from: String,
+    /// The snapshot it is to: what lines in it are numbered by, and what
+    /// a comment on them is written against.
     pub to: String,
     /// Unified.
     pub diff: String,

@@ -21,7 +21,7 @@ pub struct ThreadComment {
     /// The lines, which need `path` and `snapshot`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<Lines>,
-    /// The snapshot (from `worktree_snapshot`) the lines are of.
+    /// The snapshot the lines are of: a `worktree_diff`'s `to`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<String>,
 }

@@ -125,7 +125,7 @@ fn task(world: &World, agent: &Agent) -> String {
 fn answer_task(world: &World, agent: &Agent) -> String {
     let task = task(world, agent);
     agent
-        .call("thread_reply", json!({ "thread": task, "body": "done" }))
+        .call("thread_say", json!({ "thread": task, "body": "done" }))
         .unwrap();
     task
 }
@@ -174,9 +174,8 @@ fn the_agent_reaches_nit_s_tools_through_the_mcp_server_it_was_started_with() {
     let tools = agent.tools();
     for tool in [
         "thread_get",
-        "thread_reply",
-        "thread_resolve",
-        "thread_ignore",
+        "thread_say",
+        "thread_close",
         "thread_escalate",
     ] {
         assert!(tools.iter().any(|t| t == tool), "{tool} not in {tools:?}");
@@ -214,7 +213,7 @@ fn a_comment_on_a_working_agent_waits_until_it_stops_and_then_keeps_it_going() {
     assert!(world.thread(&thread)["agent_read_at"].is_string());
     agent
         .call(
-            "thread_reply",
+            "thread_say",
             json!({ "thread": thread, "body": "it was one too few" }),
         )
         .unwrap();
@@ -247,7 +246,7 @@ fn an_answer_waits_on_you_in_the_inbox_and_your_reply_goes_back_to_the_agent() {
     agent.prompt(2);
     agent
         .call(
-            "thread_reply",
+            "thread_say",
             json!({ "thread": thread, "body": "should it be deux?" }),
         )
         .unwrap();
@@ -255,12 +254,12 @@ fn an_answer_waits_on_you_in_the_inbox_and_your_reply_goes_back_to_the_agent() {
     let inbox = world.rpc("inbox", json!({}));
     assert!(inbox["threads"].to_string().contains(&thread), "{inbox}");
 
-    world.rpc("thread_read", json!({ "thread": thread }));
+    world.rpc("thread_seen", json!({ "thread": thread }));
     let inbox = world.rpc("inbox", json!({}));
     assert!(!inbox["threads"].to_string().contains(&thread), "{inbox}");
 
     world.rpc(
-        "thread_follow_up",
+        "thread_say",
         json!({ "thread": thread, "body": "yes, deux" }),
     );
     let again = agent.prompt(3);
@@ -314,8 +313,10 @@ fn a_resolution_names_the_commit_that_did_it() {
     let commit = agent.sh("git rev-parse HEAD").trim().to_string();
     agent
         .call(
-            "thread_resolve",
-            json!({ "thread": thread, "how": "renamed it", "commit": commit }),
+            "thread_close",
+            json!({
+                "thread": thread, "outcome": "resolved", "reason": "renamed it", "commit": commit,
+            }),
         )
         .unwrap();
     let thread = world.thread(&thread);
@@ -363,7 +364,7 @@ fn a_comment_for_a_worker_whose_agent_exited_resumes_its_session() {
     assert!(told(&look["prompts"][0], "start", "go"), "{look}");
     world.activity_is(&agent, "working");
     agent
-        .call("thread_reply", json!({ "thread": thread, "body": "on it" }))
+        .call("thread_say", json!({ "thread": thread, "body": "on it" }))
         .unwrap();
 }
 
@@ -497,11 +498,7 @@ fn a_session_nit_did_not_start_can_read_threads_but_not_answer_them() {
     let answers = world.mcp_outside_a_worker(&[
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
         call(2, "thread_get", json!({ "thread": thread })),
-        call(
-            3,
-            "thread_reply",
-            json!({ "thread": thread, "body": "me!" }),
-        ),
+        call(3, "thread_say", json!({ "thread": thread, "body": "me!" })),
     ]);
     assert!(
         answers[1].to_string().contains("why two?"),
@@ -558,7 +555,7 @@ fn an_agent_cannot_answer_another_worker_s_thread() {
     let one = world.spawn("one", "go");
     let two = world.spawn("two", "go");
     let thread = world.comment(&one, "for one");
-    let answered = two.call("thread_reply", json!({ "thread": thread, "body": "me!" }));
+    let answered = two.call("thread_say", json!({ "thread": thread, "body": "me!" }));
     assert!(answered.is_err(), "two answered one's thread: {answered:?}");
     assert_eq!(world.thread(&thread)["state"], "pending");
 }
@@ -581,7 +578,7 @@ fn a_nudge_is_the_next_message_in_the_task_and_is_answered_there() {
     let held = agent.stop().expect("let stop with the nudge unanswered");
     assert!(held.contains(&task), "{held}");
     agent
-        .call("thread_reply", json!({ "thread": task, "body": "handled" }))
+        .call("thread_say", json!({ "thread": task, "body": "handled" }))
         .unwrap();
     assert_eq!(agent.stop(), None);
     let messages = world.thread(&task)["messages"].clone();

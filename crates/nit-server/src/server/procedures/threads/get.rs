@@ -16,7 +16,7 @@ impl Procedure for ThreadGet {
     fn description() -> &'static str {
         "Reads a thread you were given: what it is on (the worker, a file, or lines of a file, \
          quoted as they were when it was written), and everything said in it, in order. \
-         Answer it with thread_reply, thread_resolve, thread_ignore or thread_escalate."
+         Answer it with thread_say, thread_close or thread_escalate."
     }
 
     fn input_schema() -> Value {

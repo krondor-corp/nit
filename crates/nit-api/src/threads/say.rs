@@ -1,4 +1,4 @@
-//! `thread_follow_up` wire contract: method name, input, and output.
+//! `thread_say` wire contract: method name, input, and output.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -6,11 +6,13 @@ use serde::{Deserialize, Serialize};
 use super::{Lines, ThreadInfo};
 use crate::Method;
 
-pub const NAME: &str = "thread_follow_up";
+pub const NAME: &str = "thread_say";
 
-/// Say more in a thread, whatever state it is in: it goes back to the agent. On a closed thread this reopens it.
+/// The next message in a thread. Who says it is the caller: from you,
+/// it goes to the agent (reopening a closed thread); from the agent, in
+/// its own worker's session, it is its answer, and waits on you.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct ThreadFollowUp {
+pub struct ThreadSay {
     /// The thread's id.
     pub thread: String,
     pub body: String,
@@ -24,7 +26,7 @@ pub struct ThreadFollowUp {
     pub snapshot: Option<String>,
 }
 
-impl Method for ThreadFollowUp {
+impl Method for ThreadSay {
     const NAME: &'static str = NAME;
     type Output = ThreadInfo;
 }

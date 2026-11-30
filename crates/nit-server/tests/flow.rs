@@ -43,13 +43,10 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "thread_close",
             "thread_comment",
             "thread_escalate",
-            "thread_follow_up",
             "thread_get",
-            "thread_ignore",
             "thread_ls",
-            "thread_read",
-            "thread_reply",
-            "thread_resolve",
+            "thread_say",
+            "thread_seen",
             "worker_open",
             "worker_report",
             "worker_send",
@@ -58,7 +55,6 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "worktree_diff",
             "worktree_ls",
             "worktree_rm",
-            "worktree_snapshot",
         ])
     );
 
@@ -108,11 +104,10 @@ async fn mcp_offers_the_catalogue_as_tools() {
             "issue_ls",
             "repo_ls",
             "server_info",
+            "thread_close",
             "thread_escalate",
             "thread_get",
-            "thread_ignore",
-            "thread_reply",
-            "thread_resolve",
+            "thread_say",
             "worktree_ls"
         ]
     );

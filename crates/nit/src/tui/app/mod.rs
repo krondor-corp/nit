@@ -32,10 +32,10 @@ use nit_api::agents::AgentLs;
 use nit_api::repos::RepoIssues;
 use nit_api::reviews::{ReviewFind, ReviewInfo, ReviewSend, ReviewStart};
 use nit_api::threads::{
-    Outcome, ThreadClose, ThreadComment, ThreadFollowUp, ThreadInfo, ThreadRead, ThreadState,
+    Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
 use nit_api::workers::{WorkerOpen, WorkerSpawn};
-use nit_api::worktrees::{WorktreeInfo, WorktreeSnapshot};
+use nit_api::worktrees::{WorktreeDiff, WorktreeInfo};
 
 pub use anchor::{Anchor, AnchorError};
 pub use compose::Compose;
@@ -416,7 +416,7 @@ impl App {
                     return self.say("no thread here: c starts one on the worker");
                 };
                 let conversation = Conversation::load(&self.client, &thread);
-                if let Err(error) = self.client.call(&ThreadRead { thread: thread.id }) {
+                if let Err(error) = self.client.call(&ThreadSeen { thread: thread.id }) {
                     self.fail(error.to_string());
                 }
                 self.page = Page::Thread(conversation);
@@ -491,21 +491,17 @@ impl App {
         if worker.path.is_none() {
             return self.say(format!("`{}` has no worktree yet", worker.branch));
         }
-        let snapshot = self.client.call(&WorktreeSnapshot {
+        let now = self.client.call(&WorktreeDiff {
             repo: worker.repo.clone(),
             branch: worker.branch.clone(),
-            since: None,
+            from: None,
+            to: None,
         });
-        let snapshot = match snapshot {
-            Ok(snapshot) => snapshot,
+        let now = match now {
+            Ok(now) => now,
             Err(error) => return self.fail(error.to_string()),
         };
-        let mut view = DiffView::new(
-            snapshot.snapshot,
-            snapshot.from,
-            &snapshot.diff,
-            &self.highlighter,
-        );
+        let mut view = DiffView::new(now.to, now.from, &now.diff, &self.highlighter);
         if let Some(was) = self.diff().filter(|page| matches!(page.of, DiffOf::Worker)) {
             view.keep_place(&was.view);
         }
@@ -638,7 +634,7 @@ impl App {
                     ),
                     None => (None, None, None),
                 };
-                self.client.call(&ThreadFollowUp {
+                self.client.call(&ThreadSay {
                     thread,
                     body,
                     path,
@@ -698,6 +694,7 @@ impl App {
             thread,
             outcome,
             reason: None,
+            commit: None,
         });
         match closed {
             Ok(thread) => {

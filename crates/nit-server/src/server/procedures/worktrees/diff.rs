@@ -18,8 +18,10 @@ pub use nit_api::worktrees::WorktreeDiff;
 #[async_trait]
 impl Procedure for WorktreeDiff {
     fn description() -> &'static str {
-        "Gives the unified diff between two snapshots of a worktree (`from` and `to`), or from \
-         where its branch forked from its base to `to`. A thread's messages each have a \
+        "Gives a worktree's unified diff: from `from` (a snapshot; omit for where its branch \
+         forked from its base) to `to` (a later snapshot; omit for the worktree as it is now, \
+         snapshotted without touching it, uncommitted work included). The output's `to` is \
+         what a comment on lines is written against. A thread's messages each have a \
          snapshot: the diff between two is what changed between them."
     }
 
@@ -31,7 +33,7 @@ impl Procedure for WorktreeDiff {
         let repo = RepoName::parse(&self.repo)?;
         let branch = Branch::parse(&self.branch)?;
         let from = self.from.as_deref().map(CommitId::parse).transpose()?;
-        let to = CommitId::parse(&self.to)?;
+        let to = self.to.as_deref().map(CommitId::parse).transpose()?;
         let worktree = Worktree::tracked(&repo, &branch, &ctx.state.db).await?;
         let Some(dir) = worktree.path().map(Path::to_path_buf) else {
             return Err(ProcedureError::failed(format!(
@@ -40,8 +42,12 @@ impl Procedure for WorktreeDiff {
         };
         let root = worktree.repo_path().to_path_buf();
         let base = worktree.asked_base(ctx.state).await;
+        let owner = worktree.id().to_string();
         ProcedureError::blocking(move || {
-            let later = Snapshot::of(to.clone());
+            let later = match to {
+                Some(to) => Snapshot::of(to),
+                None => Snapshot::take(&dir, &owner).map_err(ProcedureError::failed)?,
+            };
             let (from, diff) = match from {
                 Some(earlier) => {
                     let diff = Snapshot::of(earlier.clone())
@@ -61,7 +67,7 @@ impl Procedure for WorktreeDiff {
             };
             Ok(WorktreeDiffOutput {
                 from,
-                to: to.to_string(),
+                to: later.commit().to_string(),
                 diff,
             })
         })

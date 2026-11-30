@@ -22,6 +22,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 use tower::ServiceExt;
 
+use nit_api::workers::WORKER_HEADER;
 use nit_core::config::{Config, Hooks};
 use nit_core::paths::AppPaths;
 use nit_server::database::Database;
@@ -296,6 +297,29 @@ impl Server {
         }
         self.send(request.body(Body::from(body.to_string())).unwrap())
             .await
+    }
+
+    /// A tool call by the agent of `worker`, through `/mcp` with its
+    /// worker header, as the MCP bridge in its session makes it: what the
+    /// tool gave back, or what it refused with.
+    pub async fn as_agent(&self, worker: &str, tool: &str, args: Value) -> Result<Value, String> {
+        let call = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": tool, "arguments": args },
+        });
+        let reply = self
+            .post("/mcp", call, &[(WORKER_HEADER, worker)])
+            .await
+            .json();
+        if let Some(message) = reply["error"]["message"].as_str() {
+            return Err(message.to_string());
+        }
+        let result = &reply["result"];
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        match result["isError"] == true {
+            true => Err(text.to_string()),
+            false => Ok(serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {reply}"))),
+        }
     }
 
     /// One JSON-RPC call to `path`.

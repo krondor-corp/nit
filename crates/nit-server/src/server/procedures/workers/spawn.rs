@@ -203,7 +203,8 @@ async fn task(
 fn task_line(thread: &Thread) -> String {
     format!(
         "nit: this task is thread {}. Answer it before you stop, as you would any thread: \
-         thread_reply with what you did, or a question; thread_resolve when it is done.",
+         thread_say with what you did, or a question; thread_close (resolved) when it is \
+         done.",
         thread.id()
     )
 }

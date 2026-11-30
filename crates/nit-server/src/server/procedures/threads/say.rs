@@ -1,24 +1,26 @@
-//! `thread_follow_up` — you say more in a thread.
+//! `thread_say` — the next message in a thread, by whoever calls: you, or
+//! the agent of the thread's own worker.
 
 use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::threads::{Author, ThreadInfo};
 
-use super::{anchor, deliver, info, snapshot_now, thread_id};
-use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
+use super::{anchor, answerable, deliver, info, snapshot_now, thread_id};
+use crate::server::procedures::{input_schema_of, Caller, Ctx, Procedure, ProcedureError};
 use crate::threads::{Anchor, Said, Thread};
 use crate::worktrees::Worktree;
 
-pub use nit_api::threads::ThreadFollowUp;
+pub use nit_api::threads::ThreadSay;
 
 #[async_trait]
-impl Procedure for ThreadFollowUp {
+impl Procedure for ThreadSay {
     fn description() -> &'static str {
-        "Says more in a thread, in whatever state it is: it goes back to the agent, delivered \
-         when it next stops. It may quote `lines` of a file as they were in a `snapshot`, to \
-         be about code without starting a thread of its own. On a closed thread this reopens \
-         it."
+        "Says the next message in a thread, as whoever calls. From the agent (only in its own \
+         worker's threads): an answer, or a question back; the thread then waits on the \
+         person. From a person: it goes to the agent, delivered when it next stops (or typed \
+         in if it is idle), and reopens a closed thread. It may quote `lines` of a file as \
+         they were in a `snapshot`, to be about code without starting a thread of its own."
     }
 
     fn input_schema() -> Value {
@@ -28,6 +30,13 @@ impl Procedure for ThreadFollowUp {
     async fn run(self, ctx: &Ctx<'_>) -> Result<ThreadInfo, ProcedureError> {
         let db = &ctx.state.db;
         let mut thread = Thread::named(thread_id(&self.thread)?, db).await?;
+        let author = match ctx.caller {
+            Caller::Person => Author::You,
+            Caller::Agent(_) => {
+                answerable(&thread, ctx)?;
+                Author::Agent
+            }
+        };
         let on = match (&self.path, thread.worktree()) {
             (None, _) => None,
             (Some(_), None) => {
@@ -46,14 +55,19 @@ impl Procedure for ThreadFollowUp {
         };
         let snapshot = snapshot_now(thread.worktree(), ctx).await;
         let said = Said {
-            author: Author::You,
+            author,
             body: &self.body,
             snapshot: snapshot.as_ref(),
             on: on.as_ref().filter(|on| !matches!(on, Anchor::Worker)),
         };
-        thread.follow_up(&said, db).await?;
-        if let Some(worktree) = thread.worktree() {
-            deliver(worktree, ctx).await?;
+        match author {
+            Author::Agent => thread.answer(&said, db).await?,
+            _ => {
+                thread.follow_up(&said, db).await?;
+                if let Some(worktree) = thread.worktree() {
+                    deliver(worktree, ctx).await?;
+                }
+            }
         }
         info(&thread, db).await
     }

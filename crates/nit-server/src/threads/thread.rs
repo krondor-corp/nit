@@ -381,16 +381,13 @@ impl Thread {
         self.set(ThreadState::Pending, false, db).await
     }
 
-    /// The agent says something: the thread waits on you. `snapshot` is
-    /// its worktree as it said it, here and in the agent's other answers.
-    pub async fn reply(
-        &mut self,
-        body: &str,
-        snapshot: Option<&CommitId>,
-        db: &Database,
-    ) -> Result<(), ThreadError> {
-        self.agent_says(ThreadState::Answered, body, snapshot, db)
-            .await
+    /// The agent says something (an answer, a question back, perhaps
+    /// quoting code): the thread waits on you.
+    pub async fn answer(&mut self, said: &Said<'_>, db: &Database) -> Result<(), ThreadError> {
+        self.open_or_refused()?;
+        Message::create(self.id(), said, db).await?;
+        self.set(ThreadState::Answered, true, db).await?;
+        Ok(())
     }
 
     /// The agent says it is done, how, and which commit did it.

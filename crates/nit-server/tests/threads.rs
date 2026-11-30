@@ -75,7 +75,7 @@ async fn each_message_keeps_the_worktree_as_it_was_so_what_changed_between_two_c
     let dir = Path::new(worker["path"].as_str().unwrap()).to_path_buf();
     fs::write(dir.join("src.rs"), "fn sub() {}\n").unwrap();
     let snap = server
-        .ok("worktree_snapshot", json!({ "repo": "app", "branch": "a" }))
+        .ok("worktree_diff", json!({ "repo": "app", "branch": "a" }))
         .await;
     let made = server
         .ok(
@@ -83,22 +83,24 @@ async fn each_message_keeps_the_worktree_as_it_was_so_what_changed_between_two_c
             json!({
                 "repo": "app", "branch": "a", "body": "reuse add?",
                 "path": "src.rs", "lines": { "start": 1, "end": 1 },
-                "snapshot": snap["snapshot"],
+                "snapshot": snap["to"],
             }),
         )
         .await;
     let thread = id(&made).to_string();
     // The first message is the code you were looking at.
-    assert_eq!(made["messages"][0]["snapshot"], snap["snapshot"]);
+    assert_eq!(made["messages"][0]["snapshot"], snap["to"]);
 
     // The agent changes the code, then answers.
     fs::write(dir.join("src.rs"), "fn sub() { add() }\n").unwrap();
     let answered = server
-        .ok(
-            "thread_reply",
+        .as_agent(
+            id(&worker),
+            "thread_say",
             json!({ "thread": thread, "body": "it does now" }),
         )
-        .await;
+        .await
+        .unwrap();
     let (asked, said) = (
         answered["messages"][0]["snapshot"].as_str().unwrap(),
         answered["messages"][1]["snapshot"].as_str().unwrap(),
@@ -127,7 +129,7 @@ async fn each_message_keeps_the_worktree_as_it_was_so_what_changed_between_two_c
     // You reply about the line it changed, quoting it: the same thread.
     let followed = server
         .ok(
-            "thread_follow_up",
+            "thread_say",
             json!({
                 "thread": thread, "body": "call it with -b",
                 "path": "src.rs", "lines": { "start": 1, "end": 1 }, "snapshot": said,
@@ -153,7 +155,7 @@ async fn a_worker_s_diff_includes_what_it_committed_from_where_its_branch_forked
     fs::write(dir.join("loose.rs"), "fn two() {}\n").unwrap();
 
     let snap = server
-        .ok("worktree_snapshot", json!({ "repo": "app", "branch": "a" }))
+        .ok("worktree_diff", json!({ "repo": "app", "branch": "a" }))
         .await;
     assert_eq!(snap["from"], "main");
     let diff = snap["diff"].as_str().unwrap();
@@ -168,7 +170,7 @@ async fn a_comment_on_lines_is_quoted_given_to_the_agent_as_it_stops_and_answere
     fs::write(dir.join("src.rs"), "one\ntwo\nthree\n").unwrap();
 
     let snap = server
-        .ok("worktree_snapshot", json!({ "repo": "app", "branch": "a" }))
+        .ok("worktree_diff", json!({ "repo": "app", "branch": "a" }))
         .await;
     assert!(snap["diff"].as_str().unwrap().contains("+two"), "{snap}");
     let made = server
@@ -177,7 +179,7 @@ async fn a_comment_on_lines_is_quoted_given_to_the_agent_as_it_stops_and_answere
             json!({
                 "repo": "app", "branch": "a", "body": "why two?",
                 "path": "src.rs", "lines": { "start": 2, "end": 2 },
-                "snapshot": snap["snapshot"],
+                "snapshot": snap["to"],
             }),
         )
         .await;
@@ -197,11 +199,13 @@ async fn a_comment_on_lines_is_quoted_given_to_the_agent_as_it_stops_and_answere
     assert!(hold(&again).contains("not answered"), "{again}");
 
     let answered = server
-        .ok(
-            "thread_reply",
+        .as_agent(
+            id(&worker),
+            "thread_say",
             json!({ "thread": thread_id, "body": "two is the one that changed" }),
         )
-        .await;
+        .await
+        .unwrap();
     assert_eq!(answered["state"], "answered");
     assert_eq!(answered["messages"][1]["author"], "agent");
     let inbox = server.ok("inbox", json!({})).await;
@@ -212,7 +216,7 @@ async fn a_comment_on_lines_is_quoted_given_to_the_agent_as_it_stops_and_answere
     assert!(done["hold"].is_null(), "{done}");
     assert_eq!(done["activity"], "idle");
     server
-        .ok("thread_read", json!({ "thread": thread_id }))
+        .ok("thread_seen", json!({ "thread": thread_id }))
         .await;
     let inbox = server.ok("inbox", json!({})).await;
     assert_eq!(inbox["threads"], json!([]));
@@ -298,34 +302,39 @@ async fn a_review_is_held_until_sent_then_given_whole_and_each_thread_answered_o
     // short id, the other not acted on.
     fs::write(dir.join("README.md"), "hi\n").unwrap();
     let full = commit_in(&dir, "say hi");
+    let close = |thread: &str, outcome: &str, reason: &str| json!({ "thread": thread, "outcome": outcome, "reason": reason });
+    let mut resolving = close(id(&first), "resolved", "it says hi");
+    resolving["commit"] = json!(&full[..7]);
     let resolved = server
-        .ok(
-            "thread_resolve",
-            json!({ "thread": id(&first), "how": "it says hi", "commit": &full[..7] }),
-        )
-        .await;
+        .as_agent(id(&worker), "thread_close", resolving)
+        .await
+        .unwrap();
     assert_eq!(resolved["state"], "resolved");
     assert_eq!(resolved["addressed_by"], full.as_str());
     let ignored = server
-        .ok(
-            "thread_ignore",
-            json!({ "thread": id(&second), "why": "bye is for later" }),
+        .as_agent(
+            id(&worker),
+            "thread_close",
+            close(id(&second), "ignored", "bye is for later"),
         )
-        .await;
+        .await
+        .unwrap();
     assert_eq!(ignored["state"], "ignored");
     assert!(stop(&server, &worker).await["hold"].is_null());
 
     // A closed thread is yours to reopen, not the agent's to answer again.
     let refused = server
-        .refused(
-            "thread_reply",
+        .as_agent(
+            id(&worker),
+            "thread_say",
             json!({ "thread": id(&second), "body": "more" }),
         )
-        .await;
+        .await
+        .unwrap_err();
     assert!(refused.contains("ignored"), "{refused}");
     let reopened = server
         .ok(
-            "thread_follow_up",
+            "thread_say",
             json!({ "thread": id(&second), "body": "no, do it now" }),
         )
         .await;
@@ -412,14 +421,14 @@ async fn a_comment_on_lines_needs_a_snapshot_with_those_lines_in_it() {
         .await;
     assert!(refused.contains("snapshot"), "{refused}");
     let snap = server
-        .ok("worktree_snapshot", json!({ "repo": "app", "branch": "a" }))
+        .ok("worktree_diff", json!({ "repo": "app", "branch": "a" }))
         .await;
     let refused = server
         .refused(
             "thread_comment",
             on(json!({
                 "path": "README.md", "lines": { "start": 5, "end": 9 },
-                "snapshot": snap["snapshot"],
+                "snapshot": snap["to"],
             })),
         )
         .await;
@@ -428,4 +437,50 @@ async fn a_comment_on_lines_needs_a_snapshot_with_those_lines_in_it() {
         .refused("thread_comment", on(json!({ "path": "../elsewhere" })))
         .await;
     assert!(refused.contains("not a path inside"), "{refused}");
+}
+
+#[tokio::test]
+async fn who_calls_decides_who_said_it_and_the_agent_must_say_why_it_closes() {
+    let (server, worker) = worker().await;
+    let made = server
+        .ok(
+            "thread_comment",
+            json!({ "repo": "app", "branch": "a", "body": "why?" }),
+        )
+        .await;
+    let thread = id(&made).to_string();
+
+    // The same procedure: from the agent, its answer; from you, yours.
+    let answered = server
+        .as_agent(
+            id(&worker),
+            "thread_say",
+            json!({ "thread": thread, "body": "because" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answered["messages"][1]["author"], "agent");
+    assert_eq!(answered["state"], "answered");
+    let said = server
+        .ok("thread_say", json!({ "thread": thread, "body": "fine" }))
+        .await;
+    assert_eq!(said["messages"][2]["author"], "you");
+
+    let silent = json!({ "thread": thread, "outcome": "resolved" });
+    let refused = server
+        .as_agent(id(&worker), "thread_close", silent.clone())
+        .await
+        .unwrap_err();
+    assert!(refused.contains("reason"), "{refused}");
+    let mut named = silent;
+    named["commit"] = json!("abc1234");
+    let refused = server.refused("thread_close", named).await;
+    assert!(refused.contains("agent's to name"), "{refused}");
+    let closed = server
+        .ok(
+            "thread_close",
+            json!({ "thread": thread, "outcome": "ignored" }),
+        )
+        .await;
+    assert_eq!(closed["state"], "ignored");
 }

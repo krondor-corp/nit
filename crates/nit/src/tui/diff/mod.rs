@@ -1,4 +1,4 @@
-//! A unified diff, as the daemon's `worktree_snapshot` gives it, read
+//! A unified diff, as the daemon's `worktree_diff` gives it, read
 //! into the rows the diff pane shows.
 //!
 //! Each file is a header row, then its hunks; every code row knows its

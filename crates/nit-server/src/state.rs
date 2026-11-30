@@ -28,9 +28,8 @@ use crate::tasks::TaskProducer;
 pub const MCP_CATALOGUE: &[&str] = &[
     agents::ls::NAME,
     threads::get::NAME,
-    threads::reply::NAME,
-    threads::resolve::NAME,
-    threads::ignore::NAME,
+    threads::say::NAME,
+    threads::close::NAME,
     threads::escalate::NAME,
     linear::issue_get::NAME,
     linear::issue_ls::NAME,

@@ -1,20 +1,17 @@
-//! Thread procedures. Yours: start one (`thread_comment`), say more or
-//! reopen it (`thread_follow_up`), close it, mark it read, list them, and
-//! the inbox. The agent's, offered over MCP: read one (`thread_get`) and
-//! answer it (`thread_reply`, `thread_resolve`, `thread_ignore`,
-//! `thread_escalate`).
+//! Thread procedures. Yours: start one (`thread_comment`), mark it seen,
+//! list them, and the inbox. Both yours and the agent's, by who calls:
+//! read one (`thread_get`), say something in it (`thread_say`), close it
+//! (`thread_close`). The agent's alone: hand it to you
+//! (`thread_escalate`). The agent's come over MCP.
 
 pub mod close;
 pub mod comment;
 pub mod escalate;
-pub mod follow_up;
 pub mod get;
-pub mod ignore;
 pub mod inbox;
 pub mod ls;
-pub mod read;
-pub mod reply;
-pub mod resolve;
+pub mod say;
+pub mod seen;
 
 use std::path::Path;
 
@@ -121,7 +118,7 @@ async fn anchor(
     };
     let Some(raw) = snapshot else {
         return Err(ProcedureError::InvalidParams(
-            "lines need the `snapshot` they are of: take one with worktree_snapshot".to_string(),
+            "lines need the `snapshot` they are of: the `to` of a worktree_diff".to_string(),
         ));
     };
     let snapshot = CommitId::parse(raw)?;

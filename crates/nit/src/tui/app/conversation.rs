@@ -7,7 +7,7 @@
 //! comes what changed since, up to now.
 
 use nit_api::threads::ThreadInfo;
-use nit_api::worktrees::{WorktreeDiff, WorktreeSnapshot};
+use nit_api::worktrees::WorktreeDiff;
 
 use crate::cli::client::Client;
 use crate::tui::diff::Diff;
@@ -64,7 +64,7 @@ impl Conversation {
                 repo: thread.repo.clone(),
                 branch: thread.branch.clone(),
                 from: before.clone(),
-                to: to.clone(),
+                to: Some(to.clone()),
             });
             steps.push(
                 read.ok()
@@ -72,14 +72,13 @@ impl Conversation {
             );
             before = Some(to);
         }
-        let read = client.call(&WorktreeSnapshot {
+        let read = client.call(&WorktreeDiff {
             repo: thread.repo.clone(),
             branch: thread.branch.clone(),
-            since: before,
+            from: before,
+            to: None,
         });
-        let now = read
-            .ok()
-            .map(|out| Step::new(out.from, out.snapshot, out.diff));
+        let now = read.ok().map(|out| Step::new(out.from, out.to, out.diff));
         Self {
             thread: thread.id.clone(),
             at: thread.messages.len().saturating_sub(1),
