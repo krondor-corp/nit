@@ -11,6 +11,7 @@ use crate::linear::{Document, Issue};
 use crate::repos::Repo;
 use crate::server::procedures::linear::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
+use crate::tasks::StartIssue;
 use crate::worktrees::{check_start, NewAgent, NewWorktree, Want, Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerSpawn;
@@ -141,6 +142,17 @@ impl Procedure for WorkerSpawn {
             worktree.set_issue(issue, db).await?;
         }
         worktree.queue_set_up(Want::Agent, ctx.state).await?;
+        // Someone is on it now: Linear says so. Queued once the worker
+        // is, so an issue is never left started with nobody on it.
+        if let Some(issue) = issue_id {
+            let move_it = StartIssue {
+                repo: repo.name().clone(),
+                issue,
+            };
+            if let Err(e) = ctx.state.tasks.push(move_it).await {
+                tracing::warn!("a worker is on it, but it will not be moved in Linear: {e}");
+            }
+        }
         Ok(WorktreeInfo::from(&worktree))
     }
 }

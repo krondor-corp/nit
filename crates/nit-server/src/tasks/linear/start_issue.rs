@@ -1,5 +1,5 @@
-//! [`StartIssue`] — move a picked-up issue to its team's first started
-//! state.
+//! [`StartIssue`] — move an issue a worker was started on to its team's
+//! first started state, if it is not started yet (or done).
 //!
 //! The worker is running whether or not this lands, so it is a job of
 //! its own: Linear being down for a minute delays the move, and does not
@@ -16,8 +16,8 @@ use crate::tasks::{config, worker_name, Task};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartIssue {
-    /// The repo whose rules picked it up: which Linear connection it is
-    /// read through.
+    /// The repo it is worked in: its config says which Linear connection
+    /// it is read through.
     pub repo: RepoName,
     pub issue: IssueId,
 }
@@ -52,6 +52,14 @@ pub async fn handler(task: StartIssue, state: Data<AppState>) -> Result<(), BoxD
         tracing::warn!("{} is no longer in Linear: not moved", task.issue);
         return Ok(());
     };
+    // In Review is not set back to In Progress; Done is not reopened.
+    if !matches!(
+        issue.state_type.as_str(),
+        "triage" | "backlog" | "unstarted"
+    ) {
+        tracing::info!("{} is {}: not moved", task.issue, issue.state);
+        return Ok(());
+    }
     let state_name = linear.start(&issue).await?;
     tracing::info!("moved {} to {state_name}", task.issue);
     Ok(())

@@ -4,7 +4,10 @@
 
 mod common;
 
+use std::time::Duration;
+
 use serde_json::{json, Value};
+use tokio::time::sleep;
 
 use common::{linear, linear_issue, Server, LINEAR_KEY};
 
@@ -13,10 +16,16 @@ use common::{linear, linear_issue, Server, LINEAR_KEY};
 async fn connected() -> Server {
     let described = "Edits made offline vanish. See \
                      [the plan](https://linear.app/k/document/sync-plan-1a2b3c4d5e6f).";
-    let issues = json!([
+    connected_with(json!([
         linear_issue("KRO-12", "Sync loses edits", described),
         linear_issue("KRO-13", "Rename dialog flickers", ""),
-    ]);
+    ]))
+    .await
+}
+
+/// A Linear with these issues and the one document, and a server
+/// connected to it with a repo `app`.
+async fn connected_with(issues: Value) -> Server {
     let documents = json!([{
         "title": "Sync plan",
         "slugId": "1a2b3c4d5e6f",
@@ -161,4 +170,38 @@ async fn a_spawn_on_an_issue_takes_its_branch_and_tells_the_agent_what_it_says()
         .refused("worker_spawn", json!({ "repo": "app" }))
         .await;
     assert!(nothing.contains("give `branch`"), "{nothing}");
+}
+
+/// Where `id` is in Linear, once it is `kind`: moving an issue is a job,
+/// and runs after the spawn that queued it.
+async fn once_in(server: &Server, id: &str, kind: &str) -> Value {
+    for _ in 0..200 {
+        let issue = server.ok("issue_get", json!({ "issue": id })).await;
+        if issue["state_type"] == kind {
+            return issue;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{id} never became {kind}");
+}
+
+#[tokio::test]
+async fn a_spawn_on_an_issue_not_started_yet_moves_it_to_started_and_one_in_review_stays() {
+    let mut backlog = linear_issue("KRO-12", "Sync loses edits", "");
+    backlog["state"] = json!({ "name": "Backlog", "type": "backlog" });
+    let mut review = linear_issue("KRO-13", "Rename dialog flickers", "");
+    review["state"] = json!({ "name": "In Review", "type": "started" });
+    let server = connected_with(json!([backlog, review])).await;
+
+    for issue in ["KRO-13", "KRO-12"] {
+        server
+            .ok("worker_spawn", json!({ "repo": "app", "issue": issue }))
+            .await;
+    }
+    let moved = once_in(&server, "KRO-12", "started").await;
+    assert_eq!(moved["state"], "In Progress");
+    // Moved in the order spawned: KRO-13's turn has passed, and it is
+    // where it was.
+    let kept = server.ok("issue_get", json!({ "issue": "KRO-13" })).await;
+    assert_eq!(kept["state"], "In Review");
 }

@@ -22,7 +22,6 @@ use crate::linear::{Connection, Issue, IssueFilter};
 use crate::repos::Repo;
 use crate::server::procedures::{Caller, Ctx, Procedure};
 use crate::state::AppState;
-use crate::tasks::StartIssue;
 use crate::worktrees::Worktree;
 
 /// The kind of state an issue must be in to be picked up.
@@ -241,9 +240,8 @@ impl Survey {
         acted
     }
 
-    /// Start `agent` on `issue` in `repo`, and queue moving the issue to
-    /// started. Queued once a worker is on it, so an issue is never left
-    /// started with nobody working it.
+    /// Start `agent` on `issue` in `repo`. The spawn moves the issue to
+    /// started.
     async fn start(
         repo: &RepoName,
         issue: &Issue,
@@ -274,16 +272,6 @@ impl Survey {
                 Ok(None) => {}
                 Err(e) => tracing::warn!("could not record {} as picked up: {e}", issue.id),
             }
-        }
-        let move_it = StartIssue {
-            repo: repo.clone(),
-            issue: issue.id.clone(),
-        };
-        if let Err(e) = state.tasks.push(move_it).await {
-            tracing::warn!(
-                "{}: started, but it will not be moved in Linear: {e}",
-                issue.id
-            );
         }
         Ok(Started {
             repo: repo.clone(),

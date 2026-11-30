@@ -260,8 +260,10 @@ nit issue pickup   # what the rules would do with each unstarted issue; changes 
 
 The daemon is what picks up: it looks once a minute.
 
-Picking an issue up starts a worker on it and moves it to the team's
-first started state (In Progress). Moving it further as the work
+Picking an issue up starts a worker on it. Any spawn on an issue (by
+pickup, `S` in the TUI, or `nit spawn --issue`) moves it to the team's
+first started state (In Progress), unless it is started or done
+already. Moving it further as the work
 progresses is not built yet.
 
 ## Layout
