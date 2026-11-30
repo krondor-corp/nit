@@ -214,161 +214,35 @@ pass that enriches a new issue) were useful and can come later.
 
 ### The GitHub loop
 
-1. **Find the PR** for a worktree's branch and record it. Through the
-   `gh` command line, with jig's client ported: it uses the user's
-   own GitHub login, so nit holds no token, and agents use `gh` too.
-2. **Poll it** for what the agent should hear about: a failing check, a
-   conflict, an unresolved review thread. While it is a draft only; once
-   it is ready for review a person has it.
-3. **Deliver**, queued until the agent is idle (its hooks say when),
-   and once: what was delivered is recorded.
-4. **Answer through nit.** `nit pr reply` and `nit pr resolve`, from the
-   worker's session, so nit knows which comments are the agent's own.
-5. **Merged** is the end of a worktree's work; what is cleaned up then
-   is to decide.
+Decided 2026-11-30:
 
-## What nit is for
+- **A worker has a PR mode**, set by the pickup rule that took its issue
+  or by its spawn (`--draft`, a key on the TUI's new-work screen);
+  `ready` when neither says.
+  - `ready`: the agent opens its PR ready for review, and feedback
+    reaches it for as long as the PR is open.
+  - `draft`: the agent opens a draft, and feedback reaches it only while
+    the PR is a draft. Marking it ready for review hands it to people:
+    from then on nothing is sent to the agent, checks included.
+- **The agent opens the PR**, with `gh`, as you (nit holds no token); its
+  prompt says which mode. nit finds the PR by the worker's branch and
+  records it.
+- **Linear moves the issue** past In Progress: its GitHub integration
+  moves it to In Review when the PR is ready and to Done on merge. nit
+  moves it to In Progress at spawn and no further.
+- **nit looks once a minute** at each worker's open PR, through `gh`.
+  (Webhooks, once nit runs where GitHub can reach it.)
+- **A review comment thread is a nit thread** for the worker, its source
+  GitHub and its author the reviewer's login. nit mirrors the agent's
+  answers: `thread_say` is posted as a reply there, and `thread_close`
+  as resolved resolves the conversation.
+- **Failing checks and merge conflicts are said in the task thread**
+  (`CI failed: build`, with the log's tail), not threads of their own.
+- **Merged** ends the worker; what is cleaned up then is to decide.
 
-One person coordinating many coding agents, mostly on a remote machine,
-from wherever they are. The work is:
-
-1. **Create work.** Well-scoped tickets are the control plane. They live
-   in Linear.
-2. **Run it.** A server spawns agents on tickets, each in its own worktree
-   and environment, and runs each ticket once.
-3. **Review it.** Look at what an agent changed, say what's wrong with a
-   specific piece of it, talk it through with the agent that wrote it, see
-   what it does about it, repeat. This is where the friction is today, and
-   it is the centre of the product.
-4. **Get better at it.** The server keeps those conversations, and they
-   feed back into the prompts and skills agents are given.
-
-Alongside that, `nit` stays a plain local tool for git worktrees that
-needs no server.
-
-## Where this came from
-
-nit follows [jig](https://github.com/krondor-corp/jig), which did the
-orchestration half as a local CLI with a helper daemon. Three things
-learned there shape nit:
-
-- **The work moved to a server.** jig assumed you worked on the machine
-  the agents ran on. In practice one remote machine runs the agents and
-  several machines are sat at. That is client and server, not a mesh of
-  equal peers — jig's peer "fleet" solved a symmetry that doesn't exist.
-- **Getting into an agent's terminal is the multiplexer's job.** jig tried
-  to own attaching to sessions across machines and multiplexers, and it
-  got complicated fast. Rex and herdr already reach sessions on other
-  machines. nit starts sessions, types into them, and knows if they're
-  alive; it does not carry terminals.
-- **State in files doesn't scale to this.** jig rebuilt each worker's
-  state by folding an append-only event log. Everything nit wants to do
-  (an API, a web client, "what needs me", conversations) wants a database.
-
-nit is a new codebase. It does not link or port jig's code. What carries
-over is what jig learned; see "Lessons to carry over" below.
-
-## Decisions
-
-Settled. Reopen one by changing this section, not by drifting.
-
-| Decision | Choice |
-|---|---|
-| Codebase | New repo, from scratch. No jig code. |
-| Shape | A server with clients: a CLI, an MCP surface for agents, later a terminal UI. No web client. |
-| Structure | zim's: a CLI crate, a typed API crate, a core crate, a server crate. |
-| Web client | None (removed 2026-11-19). The server serves no pages. |
-| Procedures | Every operation is a typed procedure, served over `/rpc` and (when catalogued) `/mcp` — pack's pattern. No bespoke endpoints. |
-| Database | SQLite. Postgres only if embeddings earn it. |
-| Callers | No user accounts. An API key acts in one workspace and is the whole of a caller's identity. Keys are minted, listed and revoked by commands on the server's machine; `nit login` saves one. |
-| Workspaces | In the data model from the start. A workspace holds the connections (Linear, GitHub) and the profiles and repos under them; a key acts in one. Made by the operator. |
-| Tickets | Linear stays the tracker. nit keeps only what Linear can't know (which worker has a ticket, its PR). |
-| Planning documents | Specs, roadmaps and design notes live in Linear, not in nit and not in version control. A ticket's linked documents travel with it into the agent's context. |
-| Shared context | Narrowed (2026-11-17): a small set of **harness skills** — prefilled instructions for working inside nit's harness, which you can edit. Not a general skills library and not a document store. See "Skills, narrowed". |
-| Repos | Named on the server, under a workspace. Not identified by remote URL. |
-| Spawning | `spawn` means "on the server". |
-| Local worktrees | Stay a first-class, serverless part of the CLI. |
-| Conversations | Owned by the server, not by GitHub. GitHub reviews (bots, people) are still pulled in and answered. |
-| Stacked PRs | First-class. You state a preference (stack this, or don't); the agent decides how to split the work into layers. |
-| Coordination | One coordinating agent owns a piece of work end to end. Whatever it fans out to reports back to it. |
-| Terminals | Not carried by nit. No full-terminal relay. Rex is the main multiplexer; others can host sessions. |
-| Name | `nit` for now. The intent is to take over the `pack` name. |
-| Workers | (2026-11-25) A worker is one continued agent run: its worktree, its harness as it was when it started (name, provider, program, config dir), and its session id, which nit makes and starts the harness with. A worktree has at most one: no agent clobbers another's work. It lasts until it is removed; a session that ended is resumed, never replaced. The agent config is a recipe for starting one, so changing it affects only workers started after. Reviewing another agent's work runs elsewhere (a copy, or the repo's root), later. `/clear` in a worker's session is not supported. |
-
-## Built
-
-Phase 0, the foundation. Everything here is tested and has been run end to
-end.
-
-- **CLI** (`crates/nit`): the `Op` pattern, results on stdout (`--json`),
-  progress on stderr.
-- **Local worktrees** (`crates/nit-core`, `nit worktree` / `nit wt`):
-  create (an existing branch, one on the remote, or a new one from a
-  base), list, path, remove. Worktrees live under `.nit/`, kept out of
-  `git status` without touching `.gitignore`. A repo's section of
-  the config can copy files in and run an `on_create` command. No server, no login, no network.
-- **Server** (`crates/nit-server`): one process, SQLite, graceful
-  shutdown.
-- **Keys**: `nit-server workspace create | ls` and `nit-server key create
-  | ls | revoke` on the server's machine; a token is shown once and only
-  its hash is kept. `/rpc` and `/mcp` take it as a bearer token.
-- **`nit login`**: given a key (a prompt that doesn't echo, stdin, or
-  `--api-key`), checks the server accepts it, saves it.
-- **Workspaces**: made by the operator; keys bound to one; the call
-  context carries it.
-- **Procedures**: the registry, `/rpc` (JSON-RPC 2.0), and `/mcp` (an
-  opt-in catalogue as MCP tools). Two procedures so far: `whoami` and
-  `server_info`.
-- **MCP from the CLI**: `nit mcp config` prints an agent's config entry;
-  `nit mcp tools` shows what an agent would see.
-
-Phase 1, shared context — done:
-
-- **Documents** (skills and conventions; see "Two kinds of document"
-  below): text at a path in a workspace, with tags. Every change is
-  a version, kept forever, with who made it and through what; deleting
-  keeps the history. A write can name the version it expects, so two
-  editors don't silently overwrite each other.
-- **Six procedures** — `doc_ls`, `doc_cat`, `doc_write`, `doc_edit`,
-  `doc_rm`, `doc_history` — all catalogued for MCP, so an agent can read
-  and change shared context. Their input schemas come from the input
-  structs' doc comments.
-- **`nit docs`** in the CLI, including `nit docs edit` in `$EDITOR`.
-- **The dev loop** (`make dev`): the server restarts on a Rust change.
-
-Phase 2, repos and running work — the core is built (2026-11-20); what
-is left is listed under the phase below:
-
-- **Repos** (`nit repo add | ls | rm`): a checkout on the server's
-  machine, by name, in a workspace.
-- **Workers** (`nit spawn`, `nit worker ls | send | rm`): a worktree made
-  by the same code as `nit wt create`, and an agent in a multiplexer
-  session there, given the spawn's prompt. State is a row in the
-  database. A spawn returns at once; setup runs in two recorded phases
-  (worktree, session), and a failure keeps what was made and what was
-  said. A branch has one worker. A worker's base can be any ref and it
-  can have a parent worker.
-- **The multiplexer contract**: start, type, alive, kill. Rex and tmux,
-  chosen by `NIT_MUX`. In Rex a repo is a session and a worker a window
-  in it (2026-11-20); in tmux a worker is a session. Run end to end against both (a Rex server and a
-  tmux server started for the purpose).
-- **Hooks**: `nit agent setup | status | remove` installs Claude Code
-  hooks user-wide; `nit hook working | idle | waiting` reports to the
-  server with the worker's own key. A worker reads as working, idle or
-  waiting on you. A session that has ended is seen as exited when the
-  worker is next listed.
-- **Harnesses and agents** (2026-11-23): a harness is a provider nit
-  knows (Claude Code) plus a pointer to its config; an agent is a
-  harness and a model. Both are listed per machine in `config.toml`
-  (`nit agent ls | edit`). A worker runs the agent its spawn names, else
-  the repo's (in its section of the config), else the default, and
-  records which. A
-  harness that is missing or older than the provider's minimum fails
-  the spawn. A spawn cannot carry a raw command any more. Hooks are
-  installed once per harness.
-
-A web client (a Yew + WASM document editor) was built in this phase and
-removed on 2026-11-19; it is in the history at `7066d8a`.
+This needs threads and messages to carry a source and an author beyond
+you / the agent / nit (a GitHub login), and the external ids to mirror
+answers to.
 
 ## Next, in order
 
