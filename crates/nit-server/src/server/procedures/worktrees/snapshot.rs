@@ -37,7 +37,7 @@ impl Procedure for WorktreeSnapshot {
             )));
         };
         let root = worktree.repo_path().to_path_buf();
-        let base = worktree.base().map(str::to_string);
+        let base = worktree.asked_base(ctx.state).await;
         let owner = worktree.id().to_string();
         ProcedureError::blocking(move || {
             let now = Snapshot::take(&dir, &owner).map_err(ProcedureError::failed)?;
@@ -50,8 +50,8 @@ impl Procedure for WorktreeSnapshot {
                 }
                 None => {
                     let base = Checkout::discover(&root)
-                        .and_then(|repo| repo.base(base.as_deref()))
-                        .map_err(ProcedureError::failed)?;
+                        .map_err(ProcedureError::failed)?
+                        .base(base.as_deref());
                     let diff = now.diff_from(&dir, &base).map_err(ProcedureError::failed)?;
                     (base, diff)
                 }

@@ -55,7 +55,7 @@ pub use harness::{Harness, HarnessError, Provider, Session, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
 pub use pickup::{
-    Candidate, Conditions, Person, Pickup, Priority, RepoRules, Rule, DEFAULT_MAX_WORKERS,
+    Candidate, Conditions, Person, Pickup, Priority, RepoConfig, Rule, DEFAULT_MAX_WORKERS,
 };
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
@@ -103,7 +103,7 @@ struct File {
     agents: BTreeMap<AgentName, Agent>,
     max_workers: Option<u32>,
     linear_key_file: Option<PathBuf>,
-    repos: BTreeMap<RepoName, RepoRules>,
+    repos: BTreeMap<RepoName, RepoConfig>,
 }
 
 /// The harnesses and agents on this machine, and which agent a spawn
@@ -221,6 +221,11 @@ impl Config {
                 )),
             };
         for (repo, rules) in &file.repos {
+            if let Some(agent) = rules.agent.as_ref().filter(|a| !agents.contains_key(*a)) {
+                return Err(invalid(format!(
+                    "repos.{repo}: there is no agent `{agent}`"
+                )));
+            }
             for (at, rule) in rules.pickup.iter().enumerate() {
                 let which = format!("repos.{repo}.pickup, rule {}", at + 1);
                 if !agents.contains_key(&rule.agent) {
@@ -277,6 +282,11 @@ impl Config {
     /// The file holding the Linear API key, when the config names one.
     pub fn linear_key_file(&self) -> Option<&Path> {
         self.linear_key_file.as_deref()
+    }
+
+    /// `repo`'s settings: its section, or the defaults without one.
+    pub fn repo(&self, repo: &RepoName) -> RepoConfig {
+        self.pickup.repos.get(repo).cloned().unwrap_or_default()
     }
 
     /// The repos' pickup rules, and the cap on what they start.
@@ -369,6 +379,7 @@ fn home_resolved(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checkout::Setup;
 
     const TWO: &str = r#"
         default = "opus"
@@ -403,6 +414,29 @@ mod tests {
         let agents = parse(TEMPLATE).unwrap();
         assert_eq!(agents.default_name().as_str(), "claude");
         assert_eq!(agents.harnesses().count(), 1);
+    }
+
+    #[test]
+    fn a_repo_s_section_holds_its_setup_and_agent_and_its_agent_must_be_there() {
+        let config = parse(
+            "[repos.app]\nbase = \"origin/main\"\ncopy = [\".env\"]\n\
+             on_create = \"make\"\nagent = \"claude\"\n",
+        )
+        .unwrap();
+        let app = config.repo(&RepoName::parse("app").unwrap());
+        assert_eq!(app.agent.as_ref().map(|a| a.as_str()), Some("claude"));
+        let setup = app.setup();
+        assert_eq!(setup.base.as_deref(), Some("origin/main"));
+        assert_eq!(setup.copy, [".env"]);
+        assert_eq!(setup.on_create.as_deref(), Some("make"));
+        // A repo with no section has the defaults.
+        assert_eq!(
+            config.repo(&RepoName::parse("other").unwrap()).setup(),
+            Setup::default()
+        );
+
+        let unknown = parse("[repos.app]\nagent = \"gpt\"\n").unwrap_err();
+        assert!(unknown.to_string().contains("no agent `gpt`"), "{unknown}");
     }
 
     #[test]

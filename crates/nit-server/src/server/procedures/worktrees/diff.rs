@@ -39,7 +39,7 @@ impl Procedure for WorktreeDiff {
             )));
         };
         let root = worktree.repo_path().to_path_buf();
-        let base = worktree.base().map(str::to_string);
+        let base = worktree.asked_base(ctx.state).await;
         ProcedureError::blocking(move || {
             let later = Snapshot::of(to.clone());
             let (from, diff) = match from {
@@ -51,8 +51,8 @@ impl Procedure for WorktreeDiff {
                 }
                 None => {
                     let base = Checkout::discover(&root)
-                        .and_then(|repo| repo.base(base.as_deref()))
-                        .map_err(ProcedureError::failed)?;
+                        .map_err(ProcedureError::failed)?
+                        .base(base.as_deref());
                     let diff = later
                         .diff_from(&dir, &base)
                         .map_err(ProcedureError::failed)?;

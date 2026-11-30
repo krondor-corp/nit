@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
-use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Snapshot, WORKTREES_DIR};
+use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Setup, Snapshot, WORKTREES_DIR};
 use nit_core::config::{Config, Harness, Hooks, Provider, Session};
-use nit_core::names::{AgentName, Branch, HarnessName};
+use nit_core::names::{AgentName, Branch, HarnessName, RepoName};
 use uuid::Uuid;
 
 use super::run::AgentRun;
@@ -60,16 +60,13 @@ struct Chosen {
 
 impl Chosen {
     /// The agent a worker runs. The nearest name that is set wins: the
-    /// spawn's, the repo's `nit.toml`, then the machine's default. Its
+    /// spawn's, the repo's in the config, then the machine's default. Its
     /// harness is run, to see that it is there and new enough.
-    fn choose(config: &Path, repo: &Path, spawn: Option<&AgentName>) -> Result<Self, String> {
+    fn choose(config: &Path, repo: &RepoName, spawn: Option<&AgentName>) -> Result<Self, String> {
         let agents = Config::load_from(config).map_err(|e| e.to_string())?;
-        let repo_config = Checkout::discover(repo)
-            .and_then(|checkout| checkout.config())
-            .map_err(|e| e.to_string())?;
-        let name = match (spawn, repo_config.agent.name) {
+        let name = match (spawn, agents.repo(repo).agent) {
             (Some(name), _) => name.clone(),
-            (None, Some(name)) => AgentName::parse(&name).map_err(|e| e.to_string())?,
+            (None, Some(name)) => name,
             (None, None) => agents.default_name().clone(),
         };
         let agent = agents.get(&name).map_err(|e| e.to_string())?;
@@ -98,7 +95,7 @@ fn startable(harness: &Harness) -> Result<(), String> {
 /// before it makes anything.
 pub fn check_start(
     config: &Path,
-    repo: &Path,
+    repo: &RepoName,
     run: Option<&AgentRun>,
     named: Option<&AgentName>,
 ) -> Result<(), String> {
@@ -131,6 +128,16 @@ impl Worktree {
         }
     }
 
+    /// What its diff is from, as asked: its own base, else its repo's in
+    /// the config. None: the repo's default branch (`Checkout::base`).
+    pub async fn asked_base(&self, state: &AppState) -> Option<String> {
+        if let Some(base) = self.base() {
+            return Some(base.to_string());
+        }
+        let config = state.config().await.ok()?;
+        config.repo(self.repo()).base
+    }
+
     /// Hand this worktree's setup to a job. A worktree whose setup could
     /// not be queued has failed: nothing would ever set it up.
     pub async fn queue_set_up(&mut self, want: Want, state: &AppState) -> Result<(), sqlx::Error> {
@@ -151,6 +158,13 @@ impl Worktree {
         let root = self.repo_path().to_path_buf();
         let branch = self.branch().clone();
         let base = self.base().map(str::to_string);
+        let setup = match state.config().await {
+            Ok(config) => config.repo(self.repo()).setup(),
+            Err(e) => {
+                self.fail(&e.to_string(), db).await?;
+                return Ok(false);
+            }
+        };
         // A worktree already claimed is one a setup cut short was making:
         // it is finished, not made again.
         let resuming = self.path().is_some();
@@ -158,7 +172,8 @@ impl Worktree {
         // half-made worktree is still nit's to remove, and to resume.
         let path = root.join(WORKTREES_DIR).join(branch.as_str());
         self.claim(Some(&path), db).await?;
-        let made = spawn_blocking(move || Self::check_out(&root, &branch, base, resuming)).await;
+        let made =
+            spawn_blocking(move || Self::check_out(&root, &branch, base, setup, resuming)).await;
         match made {
             Ok(Ok(path)) => {
                 self.claim(Some(&path), db).await?;
@@ -186,6 +201,7 @@ impl Worktree {
         root: &Path,
         branch: &Branch,
         base: Option<String>,
+        setup: Setup,
         resuming: bool,
     ) -> Result<PathBuf, Unmade> {
         let nothing_made = |e: CheckoutError| Unmade {
@@ -195,6 +211,7 @@ impl Worktree {
         let repo = Checkout::discover(root).map_err(nothing_made)?;
         let options = CreateOptions {
             base,
+            setup,
             no_setup: false,
         };
         let made = if resuming {
@@ -248,9 +265,9 @@ impl Worktree {
             }
             _ => {
                 let config = state.paths.config_file();
-                let root = self.repo_path().to_path_buf();
+                let repo = self.repo().clone();
                 let named = self.agent().cloned();
-                let chosen = spawn_blocking(move || Chosen::choose(&config, &root, named.as_ref()))
+                let chosen = spawn_blocking(move || Chosen::choose(&config, &repo, named.as_ref()))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
                 let chosen = match chosen {

@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use nit_api::linear::StateKind;
 use nit_api::workers::WorkerSpawn;
-use nit_core::config::{Candidate, Priority, RepoRules};
+use nit_core::config::{Candidate, Priority, RepoConfig};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
 use crate::linear::{Issue, IssueFilter};
@@ -94,7 +94,7 @@ impl Surveyed {
     /// order, and what its `rules` make of each.
     async fn of(
         repo: &RepoName,
-        rules: &RepoRules,
+        rules: &RepoConfig,
         kinds: &[StateKind],
         state: &AppState,
     ) -> Result<Vec<Considered>, String> {

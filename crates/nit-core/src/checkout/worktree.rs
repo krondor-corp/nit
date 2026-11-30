@@ -15,7 +15,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Checkout, CheckoutConfig, WORKTREES_DIR};
+use super::setup::Setup;
+use super::{Checkout, WORKTREES_DIR};
 use crate::git::{git_ok, GitError};
 use crate::names::Branch;
 
@@ -33,10 +34,8 @@ pub enum CheckoutError {
     CheckedOutElsewhere { branch: String, path: PathBuf },
     #[error("no nit worktree for '{0}'")]
     NotFound(String),
-    #[error("base '{0}' does not exist: pass --base, or set [worktree] base in nit.toml")]
+    #[error("base '{0}' does not exist: pass --base, or set the repo's `base` in the config")]
     UnknownBase(String),
-    #[error("{path}: {msg}")]
-    Config { path: PathBuf, msg: String },
     #[error("{path}: {error}")]
     Io { path: PathBuf, error: io::Error },
     /// The worktree exists but its setup did not finish. It is left in
@@ -77,9 +76,11 @@ pub enum Source {
 
 #[derive(Debug, Clone, Default)]
 pub struct CreateOptions {
-    /// What a new branch forks from, over `nit.toml` and the default.
+    /// What a new branch forks from, over the setup's and the default.
     /// Ignored when the branch already exists.
     pub base: Option<String>,
+    /// The repo's setup: its base, files to copy, `on_create`.
+    pub setup: Setup,
     /// Skip the copy and `on_create` steps.
     pub no_setup: bool,
 }
@@ -96,8 +97,8 @@ impl Checkout {
     ///
     /// The branch is, in order: the local branch of that name; the remote's
     /// (`origin/<branch>`, tracked by a new local branch); or a new branch
-    /// forked from the base — `options.base`, else `nit.toml`'s
-    /// `[worktree] base`, else the remote's default branch, else `HEAD`.
+    /// forked from the base — `options.base`, else the setup's
+    /// `base`, else the remote's default branch, else the main checkout's.
     pub fn add_worktree(
         &self,
         branch: &Branch,
@@ -132,7 +133,6 @@ impl Checkout {
             });
         }
 
-        let config = self.config()?;
         self.exclude(&format!("/{WORKTREES_DIR}/"))?;
         let target = path.to_string_lossy().to_string();
 
@@ -144,7 +144,7 @@ impl Checkout {
             self.git(&["worktree", "add", "--track", "-b", branch, &target, &remote])?;
             Source::Remote(remote)
         } else {
-            let base = self.base(options.base.as_deref())?;
+            let base = self.base(options.base.as_deref().or(options.setup.base.as_deref()));
             if !git_ok(
                 self.root(),
                 &[
@@ -171,7 +171,7 @@ impl Checkout {
         };
 
         if !options.no_setup {
-            self.set_up(&path, &config)?;
+            self.set_up(&path, &options.setup)?;
         }
 
         Ok(Created {
@@ -199,7 +199,7 @@ impl Checkout {
             Err(e) => return Err(e),
         };
         if !options.no_setup {
-            self.set_up(&existing.path, &self.config()?)?;
+            self.set_up(&existing.path, &options.setup)?;
         }
         Ok(Created {
             path: existing.path,
@@ -209,9 +209,9 @@ impl Checkout {
     }
 
     /// The setup a new worktree gets: files copied in, then `on_create`.
-    fn set_up(&self, worktree: &Path, config: &CheckoutConfig) -> Result<(), CheckoutError> {
-        self.copy_files(worktree, &config.worktree.copy)?;
-        if let Some(command) = &config.worktree.on_create {
+    fn set_up(&self, worktree: &Path, setup: &Setup) -> Result<(), CheckoutError> {
+        self.copy_files(worktree, &setup.copy)?;
+        if let Some(command) = &setup.on_create {
             Self::on_create(worktree, command)?;
         }
         Ok(())
@@ -288,20 +288,14 @@ impl Checkout {
         git_ok(self.root(), &["show-ref", "--verify", "--quiet", name])
     }
 
-    /// What a branch forks from, and its diff is from: `given`, else
-    /// `nit.toml`'s `[worktree] base`, else [`Self::default_base`].
+    /// What a branch forks from, and its diff is from: `given` (the
+    /// worktree's, else its repo's in the config), else
+    /// [`Self::default_base`].
     ///
     /// NOTE(canonical): making a worktree and diffing one both ask this,
     /// so a diff is from what the branch was forked from.
-    pub fn base(&self, given: Option<&str>) -> Result<String, CheckoutError> {
-        if let Some(given) = given {
-            return Ok(given.to_string());
-        }
-        Ok(self
-            .config()?
-            .worktree
-            .base
-            .unwrap_or_else(|| self.default_base()))
+    pub fn base(&self, given: Option<&str>) -> String {
+        given.map_or_else(|| self.default_base(), str::to_string)
     }
 
     /// The remote's default branch (`origin/main`, say) when the clone knows

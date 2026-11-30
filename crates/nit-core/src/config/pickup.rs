@@ -5,6 +5,7 @@
 //! max_workers = 5                      # counts only what pickup starts
 //!
 //! [repos.zim]
+//! base = "origin/main"                 # and copy, on_create, agent: see `RepoConfig`
 //! team = "KRO"
 //! project = "zim"
 //!
@@ -33,6 +34,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::checkout::Setup;
 use crate::names::{AgentName, RepoName, TeamKey};
 
 /// How many workers pickup runs at once when the config doesn't say.
@@ -146,11 +148,22 @@ impl Rule {
     }
 }
 
-/// A repo's Linear side: where its issues are, and its rules.
+/// A repo's settings, under `[repos.<name>]`: how its worktrees are set
+/// up, which agent works on it, where its issues are in Linear, and its
+/// pickup rules.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct RepoRules {
-    /// The team's key: `KRO`.
+pub struct RepoConfig {
+    /// What new branches fork from: `origin/main`. Unset: the remote's
+    /// default branch, else the main checkout's.
+    pub base: Option<String>,
+    /// Untracked files copied into a new worktree, from the repo root.
+    pub copy: Vec<String>,
+    /// Run in a new worktree, after the copy: `npm install`.
+    pub on_create: Option<String>,
+    /// The agent its workers run when a spawn names none.
+    pub agent: Option<AgentName>,
+    /// The Linear team's key: `KRO`.
     pub team: Option<TeamKey>,
     /// Only this project's issues.
     pub project: Option<String>,
@@ -158,7 +171,16 @@ pub struct RepoRules {
     pub pickup: Vec<Rule>,
 }
 
-impl RepoRules {
+impl RepoConfig {
+    /// How its new worktrees are set up.
+    pub fn setup(&self) -> Setup {
+        Setup {
+            base: self.base.clone(),
+            copy: self.copy.clone(),
+            on_create: self.on_create.clone(),
+        }
+    }
+
     /// The first rule that takes `issue`, and where it is in the list
     /// (counting from 1, as a person would).
     pub fn rule_for(&self, issue: &Candidate<'_>) -> Option<(usize, &Rule)> {
@@ -175,7 +197,7 @@ impl RepoRules {
 pub struct Pickup {
     pub max_workers: u32,
     /// By the repo's registered name.
-    pub repos: BTreeMap<RepoName, RepoRules>,
+    pub repos: BTreeMap<RepoName, RepoConfig>,
 }
 
 impl Pickup {
@@ -289,7 +311,7 @@ mod tests {
 
     #[test]
     fn the_first_rule_that_matches_takes_the_issue() {
-        let repo: RepoRules = toml::from_str(
+        let repo: RepoConfig = toml::from_str(
             "team = \"KRO\"\n\
              [[pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
              [[pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n",

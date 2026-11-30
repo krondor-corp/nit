@@ -30,10 +30,14 @@ async fn with_repo() -> Server {
     server
 }
 
-/// Whether a session's command starts the agent as `started` (its
-/// variables, program and arguments), in a new session of its own, and
-/// ends by giving it `prompt`. Between the two is the system prompt,
-/// which has its own tests.
+/// `app`'s section of the config, after what is there already.
+fn configure_app(server: &Server, section: &str) {
+    let file = server.state.paths.config_file();
+    let mut text = fs::read_to_string(&file).unwrap_or_default();
+    text.push_str(&format!("\n[repos.app]\n{section}"));
+    fs::write(file, text).unwrap();
+}
+
 /// Whether `command` starts the agent `started`, in a session of its
 /// own, told `prompt` (as quoted) and then of its task thread.
 fn runs(command: &str, started: &str, prompt: &str) -> bool {
@@ -202,8 +206,7 @@ async fn a_repo_can_name_the_agent_its_workers_run() {
     let server = with_repo().await;
     let bin = server.harness("agent", "9.9.9");
     server.agents(&two_agents(&server, &bin));
-    let repo = server.dir.path().canonicalize().unwrap().join("app");
-    fs::write(repo.join("nit.toml"), "[agent]\nname = \"plain\"\n").unwrap();
+    configure_app(&server, "agent = \"plain\"\n");
 
     server.ok("worker_spawn", spawn("a")).await;
     assert_eq!(server.settled("app", "a").await["agent"], "plain");
@@ -319,13 +322,8 @@ async fn a_worktree_is_made_and_tracked_with_no_agent_in_it() {
 #[tokio::test]
 async fn a_spawn_uses_the_worktree_nit_already_tracks_for_the_branch() {
     let server = with_repo().await;
-    let repo = server.dir.path().canonicalize().unwrap().join("app");
     // Setup that leaves a mark each time it runs.
-    fs::write(
-        repo.join("nit.toml"),
-        "[worktree]\non_create = \"echo ran >> setup.log\"\n",
-    )
-    .unwrap();
+    configure_app(&server, "on_create = \"echo ran >> setup.log\"\n");
     server
         .ok("worktree_create", json!({ "repo": "app", "branch": "a" }))
         .await;
@@ -497,11 +495,10 @@ async fn a_branch_has_one_worker_however_many_times_it_is_spawned() {
 async fn a_failed_on_create_is_recorded_with_its_output_and_the_worktree_is_kept() {
     let server = with_repo().await;
     let repo = server.dir.path().canonicalize().unwrap().join("app");
-    fs::write(
-        repo.join("nit.toml"),
-        "[worktree]\non_create = \"echo no such registry >&2; exit 3\"\n",
-    )
-    .unwrap();
+    configure_app(
+        &server,
+        "on_create = \"echo no such registry >&2; exit 3\"\n",
+    );
 
     server.ok("worker_spawn", spawn("a")).await;
     let worker = server.settled("app", "a").await;

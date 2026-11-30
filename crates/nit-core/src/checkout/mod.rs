@@ -1,11 +1,11 @@
 //! [`Checkout`] — a git repository on this machine, as its main checkout:
-//! finding it, its `nit.toml`, and the worktrees nit keeps in it.
+//! finding it, and the worktrees nit keeps in it.
 
-mod config;
+mod setup;
 mod snapshot;
 mod worktree;
 
-pub use config::{AgentConfig, CheckoutConfig, WorktreeConfig, CONFIG_FILE};
+pub use setup::Setup;
 pub use snapshot::{Snapshot, SnapshotError};
 pub use worktree::{CheckoutError, CreateOptions, Created, GitWorktree, Source};
 
@@ -60,11 +60,6 @@ impl Checkout {
     /// Where this repo's nit worktrees live: `<root>/.nit`.
     pub fn worktrees_dir(&self) -> PathBuf {
         self.root.join(WORKTREES_DIR)
-    }
-
-    /// The repo's `nit.toml`, or the defaults when it has none.
-    pub fn config(&self) -> Result<CheckoutConfig, CheckoutError> {
-        CheckoutConfig::load(&self.root)
     }
 
     /// Keep `pattern` out of `git status` in every checkout of this repo,

@@ -18,8 +18,8 @@ pub struct Create {
     /// The branch: an existing one, one on the remote, or a new name
     pub branch: String,
 
-    /// What a new branch forks from (default: nit.toml's base, else the
-    /// remote's default branch, else HEAD)
+    /// What a new branch forks from (default: the repo's `base` in the
+    /// config, else the remote's default branch)
     #[arg(short, long)]
     pub base: Option<String>,
 

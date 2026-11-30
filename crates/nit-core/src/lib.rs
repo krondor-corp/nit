@@ -7,7 +7,7 @@
 //! * [`paths`]: where nit keeps a user's files.
 //! * [`git`]: running `git` and reading what it says.
 //! * [`sh`]: writing a value into a shell line.
-//! * [`checkout`]: a repository on this machine, its `nit.toml`, and the
+//! * [`checkout`]: a repository on this machine, and the
 //!   worktrees nit keeps in it.
 //! * [`config`]: everything the user sets: harnesses, agents, pickup
 //!   rules, the system prompt, and nit's hooks in each harness.

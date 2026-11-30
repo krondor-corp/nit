@@ -50,8 +50,9 @@ nit wt rm feat/login              # the branch is kept
 
 The repo is the one the current directory is in (`--repo` names another);
 the first worktree made in a repository registers it, under its
-directory's name. A new branch forks from `--base`, else `nit.toml`'s
-base, else the remote's default branch, else `HEAD`. Setup runs in the
+directory's name. A new branch forks from `--base`, else the repo's
+`base` in the config, else the remote's default branch, else the main
+checkout's. Setup runs in the
 daemon and `create` waits for it. A worktree made by hand with git is
 not nit's: it is not listed and never removed.
 
@@ -103,7 +104,7 @@ a session nit didn't start. No worker starts or resumes without them: a
 spawn in a harness whose hooks are missing or outdated is refused,
 saying to run `nit config agent setup`. The file is read at each spawn, so an edit
 needs no restart. A worker runs the agent its spawn names (`--agent`),
-else the repo's (`nit.toml`), else the default; a harness that isn't
+else the repo's (`agent` in its section of the config), else the default; a harness that isn't
 installed, or is older than nit can work with, fails the spawn saying
 so. The file and each harness's settings are the daemon's to read and
 write; these commands ask it to.
@@ -129,16 +130,16 @@ worker is a session, `nit-<repo>-<branch>`. Attach to one with the
 multiplexer itself. A setup that fails is recorded on the worker with
 what was said, and what it made is kept.
 
-Optional `nit.toml` at a repo's root:
+A repo's settings are its section of the config (`nit config edit`),
+beside its Linear team and pickup rules; nothing is read from the repo
+itself:
 
 ```toml
-[worktree]
+[repos.app]
 base = "origin/main"       # what new branches fork from
 copy = [".env"]            # untracked files to copy into a new worktree
 on_create = "npm install"  # run in a new worktree, after the copy
-
-[agent]
-name = "opus"              # which agent works on this repo
+agent = "opus"             # which agent works on this repo
 ```
 
 ## Reviewing work

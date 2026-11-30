@@ -11,7 +11,7 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 #
 #   nit spawn <repo> <branch> --agent <name>
 #
-# Without --agent a worker gets the repo's own (nit.toml), else `default`.
+# Without --agent a worker gets the repo's own (`agent` below), else `default`.
 # After adding a harness, `nit config agent setup` puts nit's hooks in its
 # settings.
 
@@ -38,6 +38,10 @@ harness = "claude"
 # `nit issue pickup` shows what the rules would do, without doing it.
 #
 # [repos.app]                       # a repo's name, as in `nit repo ls`
+# base = "origin/main"              # what new branches fork from
+# copy = [".env"]                   # untracked files copied into a new worktree
+# on_create = "npm install"         # run in a new worktree, after the copy
+# agent = "claude"                  # the agent its workers run
 # team = "ENG"
 # project = "App"
 #

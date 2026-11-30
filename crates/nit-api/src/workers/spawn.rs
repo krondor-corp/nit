@@ -35,7 +35,8 @@ pub struct WorkerSpawn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
     /// Which of the agents on the server's machine to start, by name.
-    /// Omit for the repo's own (`nit.toml`), else the machine's default.
+    /// Omit for the repo's own (its section of the config), else the
+    /// machine's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
 }

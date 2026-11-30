@@ -25,8 +25,19 @@ fn repo() -> (TempDir, Checkout) {
     (dir, repo)
 }
 
-fn configure(repo: &Checkout, toml: &str) {
-    fs::write(repo.root().join("nit.toml"), toml).unwrap();
+/// Options with the repo's setup: what the daemon's config gives it.
+fn with(setup: Setup) -> CreateOptions {
+    CreateOptions {
+        setup,
+        ..CreateOptions::default()
+    }
+}
+
+fn on_create(command: &str) -> Setup {
+    Setup {
+        on_create: Some(command.into()),
+        ..Setup::default()
+    }
 }
 
 fn branch(name: &str) -> Branch {
@@ -52,12 +63,10 @@ fn a_new_branch_gets_a_worktree_under_dot_nit() {
 }
 
 #[test]
-fn the_base_is_the_one_given_else_nit_toml_s_else_the_default_branch() {
+fn the_base_is_the_one_given_else_the_default_branch() {
     let (_dir, repo) = repo();
-    assert_eq!(repo.base(None).unwrap(), "main");
-    configure(&repo, "[worktree]\nbase = \"origin/main\"\n");
-    assert_eq!(repo.base(None).unwrap(), "origin/main");
-    assert_eq!(repo.base(Some("feat")).unwrap(), "feat");
+    assert_eq!(repo.base(None), "main");
+    assert_eq!(repo.base(Some("feat")), "feat");
 }
 
 #[test]
@@ -116,11 +125,12 @@ fn the_base_comes_from_the_flag_then_the_config() {
     let (_dir, repo) = repo();
     git(repo.root(), &["branch", "release"]).unwrap();
     git(repo.root(), &["branch", "develop"]).unwrap();
-    configure(&repo, "[worktree]\nbase = \"develop\"\n");
+    let develop = with(Setup {
+        base: Some("develop".into()),
+        ..Setup::default()
+    });
 
-    let from_config = repo
-        .add_worktree(&branch("a"), &CreateOptions::default())
-        .unwrap();
+    let from_config = repo.add_worktree(&branch("a"), &develop).unwrap();
     assert_eq!(from_config.source, Source::New("develop".into()));
 
     let from_flag = repo
@@ -128,7 +138,7 @@ fn the_base_comes_from_the_flag_then_the_config() {
             &branch("b"),
             &CreateOptions {
                 base: Some("release".into()),
-                ..Default::default()
+                ..develop
             },
         )
         .unwrap();
@@ -205,13 +215,12 @@ fn a_branch_name_git_will_not_take_is_refused_before_anything_is_made() {
 fn setup_copies_files_then_runs_on_create() {
     let (_dir, repo) = repo();
     fs::write(repo.root().join(".env"), "SECRET=1\n").unwrap();
-    configure(
-        &repo,
-        "[worktree]\ncopy = [\".env\", \"missing.txt\"]\non_create = \"cat .env > seen\"\n",
-    );
-    let created = repo
-        .add_worktree(&branch("feat"), &CreateOptions::default())
-        .unwrap();
+    let options = with(Setup {
+        copy: vec![".env".into(), "missing.txt".into()],
+        on_create: Some("cat .env > seen".into()),
+        ..Setup::default()
+    });
+    let created = repo.add_worktree(&branch("feat"), &options).unwrap();
 
     assert_eq!(
         fs::read_to_string(created.path.join(".env")).unwrap(),
@@ -228,19 +237,15 @@ fn setup_copies_files_then_runs_on_create() {
 fn no_setup_skips_the_copy_and_the_hook() {
     let (_dir, repo) = repo();
     fs::write(repo.root().join(".env"), "SECRET=1\n").unwrap();
-    configure(
-        &repo,
-        "[worktree]\ncopy = [\".env\"]\non_create = \"touch ran\"\n",
-    );
-    let created = repo
-        .add_worktree(
-            &branch("feat"),
-            &CreateOptions {
-                no_setup: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+    let options = CreateOptions {
+        no_setup: true,
+        ..with(Setup {
+            copy: vec![".env".into()],
+            on_create: Some("touch ran".into()),
+            ..Setup::default()
+        })
+    };
+    let created = repo.add_worktree(&branch("feat"), &options).unwrap();
     assert!(!created.path.join(".env").exists());
     assert!(!created.path.join("ran").exists());
 }
@@ -248,26 +253,22 @@ fn no_setup_skips_the_copy_and_the_hook() {
 #[test]
 fn a_setup_cut_short_is_finished_and_with_nothing_made_it_is_made() {
     let (_dir, repo) = repo();
-    configure(&repo, "[worktree]\non_create = \"echo once >> ran\"\n");
+    let options = with(on_create("echo once >> ran"));
 
     // The checkout was made and the daemon stopped before its setup.
     let skipped = CreateOptions {
         no_setup: true,
-        ..CreateOptions::default()
+        ..options.clone()
     };
     let made = repo.add_worktree(&branch("a"), &skipped).unwrap();
     assert!(!made.path.join("ran").exists());
 
-    let resumed = repo
-        .resume_worktree(&branch("a"), &CreateOptions::default())
-        .unwrap();
+    let resumed = repo.resume_worktree(&branch("a"), &options).unwrap();
     assert_eq!(resumed.path, made.path);
     assert_eq!(fs::read_to_string(made.path.join("ran")).unwrap(), "once\n");
 
     // Nothing there yet: it is made, as for a first setup.
-    let fresh = repo
-        .resume_worktree(&branch("b"), &CreateOptions::default())
-        .unwrap();
+    let fresh = repo.resume_worktree(&branch("b"), &options).unwrap();
     assert_eq!(branch_of(&fresh.path), "b");
     assert!(fresh.path.join("ran").exists());
 }
@@ -275,10 +276,8 @@ fn a_setup_cut_short_is_finished_and_with_nothing_made_it_is_made() {
 #[test]
 fn a_failing_on_create_keeps_the_worktree_and_shows_its_output() {
     let (_dir, repo) = repo();
-    configure(&repo, "[worktree]\non_create = \"echo boom; exit 3\"\n");
-    let err = repo
-        .add_worktree(&branch("feat"), &CreateOptions::default())
-        .unwrap_err();
+    let options = with(on_create("echo boom; exit 3"));
+    let err = repo.add_worktree(&branch("feat"), &options).unwrap_err();
 
     let CheckoutError::OnCreate { path, output, .. } = err else {
         panic!("expected OnCreate, got {err:?}");
@@ -288,16 +287,6 @@ fn a_failing_on_create_keeps_the_worktree_and_shows_its_output() {
     // …and it can be cleared the normal way.
     repo.remove_worktree(&branch("feat"), true).unwrap();
     assert!(!path.exists());
-}
-
-#[test]
-fn a_broken_nit_toml_is_an_error_naming_the_file() {
-    let (_dir, repo) = repo();
-    configure(&repo, "[worktree\n");
-    let err = repo
-        .add_worktree(&branch("feat"), &CreateOptions::default())
-        .unwrap_err();
-    assert!(matches!(err, CheckoutError::Config { path, .. } if path.ends_with("nit.toml")));
 }
 
 #[test]
@@ -389,13 +378,12 @@ fn what_setup_leaves_behind_does_not_block_removal_when_it_is_ignored() {
     git(repo.root(), &["add", ".gitignore"]).unwrap();
     git(repo.root(), &["commit", "-q", "-m", "ignore"]).unwrap();
     fs::write(repo.root().join(".env"), "SECRET=1\n").unwrap();
-    configure(
-        &repo,
-        "[worktree]\ncopy = [\".env\"]\non_create = \"mkdir node_modules && touch node_modules/x\"\n",
-    );
-    let created = repo
-        .add_worktree(&branch("feat"), &CreateOptions::default())
-        .unwrap();
+    let options = with(Setup {
+        copy: vec![".env".into()],
+        on_create: Some("mkdir node_modules && touch node_modules/x".into()),
+        ..Setup::default()
+    });
+    let created = repo.add_worktree(&branch("feat"), &options).unwrap();
     assert!(created.path.join("node_modules/x").exists());
 
     repo.remove_worktree(&branch("feat"), false).unwrap();

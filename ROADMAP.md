@@ -193,9 +193,9 @@ Still to do here:
    started; which states follow, and when, is to be defined.
 2. **nit's MCP server is installed by `nit config agent setup`**, beside the
    hooks.
-3. **The repo's `nit.toml`** still holds worktree setup (`base`, `copy`,
-   `on_create`) and an agent name. Whether that moves into the config
-   too is open.
+3. ~~The repo's `nit.toml`~~: its settings (`base`, `copy`,
+   `on_create`, `agent`) are its section of the config, and nothing is
+   read from a repo (decided 2026-11-30).
 
 Not in this version: prompts you manage and attach (roles such as "a
 UI specialist"), and per-repo instructions held by nit. A repo's own
@@ -298,8 +298,8 @@ end.
 - **Local worktrees** (`crates/nit-core`, `nit worktree` / `nit wt`):
   create (an existing branch, one on the remote, or a new one from a
   base), list, path, remove. Worktrees live under `.nit/`, kept out of
-  `git status` without touching `.gitignore`. `nit.toml` can copy files
-  in and run an `on_create` command. No server, no login, no network.
+  `git status` without touching `.gitignore`. A repo's section of
+  the config can copy files in and run an `on_create` command. No server, no login, no network.
 - **Server** (`crates/nit-server`): one process, SQLite, graceful
   shutdown.
 - **Keys**: `nit-server workspace create | ls` and `nit-server key create
@@ -354,7 +354,8 @@ is left is listed under the phase below:
   knows (Claude Code) plus a pointer to its config; an agent is a
   harness and a model. Both are listed per machine in `config.toml`
   (`nit agent ls | edit`). A worker runs the agent its spawn names, else
-  the repo's (`nit.toml`), else the default, and records which. A
+  the repo's (in its section of the config), else the default, and
+  records which. A
   harness that is missing or older than the provider's minimum fails
   the spawn. A spawn cannot carry a raw command any more. Hooks are
   installed once per harness.

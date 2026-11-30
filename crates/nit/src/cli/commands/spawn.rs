@@ -45,7 +45,7 @@ pub struct Spawn {
     pub parent: Option<String>,
 
     /// Which agent on the server's machine to start (see `nit config agent ls`
-    /// there); otherwise the repo's nit.toml, else the default
+    /// there); otherwise the repo's in the config, else the default
     #[arg(short, long)]
     pub agent: Option<String>,
 }
