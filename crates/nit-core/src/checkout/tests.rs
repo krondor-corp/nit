@@ -45,9 +45,19 @@ fn a_new_branch_gets_a_worktree_under_dot_nit() {
         .unwrap();
 
     assert_eq!(created.path, repo.worktrees_dir().join("feat/login"));
-    assert_eq!(created.source, Source::New("HEAD".into()));
+    // No remote to name a default branch: the main checkout's.
+    assert_eq!(created.source, Source::New("main".into()));
     assert_eq!(branch_of(&created.path), "feat/login");
     assert!(created.path.join("README.md").exists());
+}
+
+#[test]
+fn the_base_is_the_one_given_else_nit_toml_s_else_the_default_branch() {
+    let (_dir, repo) = repo();
+    assert_eq!(repo.base(None).unwrap(), "main");
+    configure(&repo, "[worktree]\nbase = \"origin/main\"\n");
+    assert_eq!(repo.base(None).unwrap(), "origin/main");
+    assert_eq!(repo.base(Some("feat")).unwrap(), "feat");
 }
 
 #[test]

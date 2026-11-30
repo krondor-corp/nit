@@ -144,11 +144,7 @@ impl Checkout {
             self.git(&["worktree", "add", "--track", "-b", branch, &target, &remote])?;
             Source::Remote(remote)
         } else {
-            let base = options
-                .base
-                .clone()
-                .or_else(|| config.worktree.base.clone())
-                .unwrap_or_else(|| self.default_base());
+            let base = self.base(options.base.as_deref())?;
             if !git_ok(
                 self.root(),
                 &[
@@ -292,12 +288,29 @@ impl Checkout {
         git_ok(self.root(), &["show-ref", "--verify", "--quiet", name])
     }
 
+    /// What a branch forks from, and its diff is from: `given`, else
+    /// `nit.toml`'s `[worktree] base`, else [`Self::default_base`].
+    ///
+    /// NOTE(canonical): making a worktree and diffing one both ask this,
+    /// so a diff is from what the branch was forked from.
+    pub fn base(&self, given: Option<&str>) -> Result<String, CheckoutError> {
+        if let Some(given) = given {
+            return Ok(given.to_string());
+        }
+        Ok(self
+            .config()?
+            .worktree
+            .base
+            .unwrap_or_else(|| self.default_base()))
+    }
+
     /// The remote's default branch (`origin/main`, say) when the clone knows
-    /// it, else `HEAD`: what a new branch forks from when nothing says.
+    /// it, else the main checkout's branch, else `HEAD`. Never `HEAD` when
+    /// there is a name: in a worktree, `HEAD` is the worktree's own.
     pub fn default_base(&self) -> String {
-        self.git(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-            .ok()
-            .filter(|s| !s.is_empty())
+        let named = |args: &[&str]| self.git(args).ok().filter(|s| !s.is_empty());
+        named(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+            .or_else(|| named(&["symbolic-ref", "--short", "HEAD"]))
             .unwrap_or_else(|| "HEAD".to_string())
     }
 

@@ -49,12 +49,9 @@ impl Procedure for WorktreeSnapshot {
                     (earlier.to_string(), diff)
                 }
                 None => {
-                    let base = match base {
-                        Some(base) => base,
-                        None => Checkout::discover(&root)
-                            .map_err(ProcedureError::failed)?
-                            .default_base(),
-                    };
+                    let base = Checkout::discover(&root)
+                        .and_then(|repo| repo.base(base.as_deref()))
+                        .map_err(ProcedureError::failed)?;
                     let diff = now.diff_from(&dir, &base).map_err(ProcedureError::failed)?;
                     (base, diff)
                 }

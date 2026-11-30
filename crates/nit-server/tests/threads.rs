@@ -70,6 +70,25 @@ fn commit_in(dir: &Path, message: &str) -> String {
 }
 
 #[tokio::test]
+async fn a_worker_s_diff_includes_what_it_committed_from_where_its_branch_forked() {
+    // The repo has no remote, so nothing names a default branch: the
+    // base is the main checkout's branch, never the worker's own HEAD.
+    let (server, worker) = worker().await;
+    let dir = Path::new(worker["path"].as_str().unwrap()).to_path_buf();
+    fs::write(dir.join("committed.rs"), "fn one() {}\n").unwrap();
+    commit_in(&dir, "one");
+    fs::write(dir.join("loose.rs"), "fn two() {}\n").unwrap();
+
+    let snap = server
+        .ok("worktree_snapshot", json!({ "repo": "app", "branch": "a" }))
+        .await;
+    assert_eq!(snap["from"], "main");
+    let diff = snap["diff"].as_str().unwrap();
+    assert!(diff.contains("+fn one() {}"), "{diff}");
+    assert!(diff.contains("+fn two() {}"), "{diff}");
+}
+
+#[tokio::test]
 async fn a_comment_on_lines_is_quoted_given_to_the_agent_as_it_stops_and_answered_through_nit() {
     let (server, worker) = worker().await;
     let dir = Path::new(worker["path"].as_str().unwrap()).to_path_buf();
