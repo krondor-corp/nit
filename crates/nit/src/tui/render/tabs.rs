@@ -13,10 +13,13 @@ use super::palette;
 use crate::tui::app::App;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
-    let mut spans = vec![Span::styled(
-        format!(" {} ", app.repo.as_deref().unwrap_or("nit")),
-        Style::new().add_modifier(Modifier::BOLD),
-    )];
+    let mut spans = vec![
+        Span::styled(
+            format!(" {} ▾", app.repo.as_deref().unwrap_or("nit")),
+            Style::new().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" p ", palette::DIM),
+    ];
     for (at, worker) in app.workers().iter().enumerate() {
         let on = app.worker.as_ref() == Some(&worker.id);
         let waiting = app

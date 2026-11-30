@@ -99,7 +99,7 @@ fn step(from: &str, to: &str, diff: &str, summary: &str) -> Option<Step> {
 fn the_top_line_is_the_repo_s_workers_as_numbered_tabs_and_what_waits_elsewhere() {
     let shown = screen(&mut app());
     let top = shown.lines().next().unwrap();
-    assert!(top.contains(" app "), "{top}");
+    assert!(top.contains(" app ▾ p "), "{top}");
     let (a, b) = (top.find("1 a ●1").expect(top), top.find("2 b").expect(top));
     assert!(a < b, "{top}");
     assert!(top.contains("● 1 in other repos (p)"), "{top}");
