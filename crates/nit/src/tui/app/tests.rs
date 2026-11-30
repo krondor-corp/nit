@@ -182,3 +182,14 @@ fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
     app.handle(Action::Back);
     assert!(app.new_work.is_none());
 }
+
+#[test]
+fn back_on_a_repo_it_is_on_the_worker_it_was_last_on_there() {
+    let mut app = app();
+    app.handle(Action::Worker(2));
+    assert_eq!(app.worker().unwrap().branch, "two");
+    app.go_to(Some("zim".to_string()));
+    assert_eq!(app.worker().unwrap().branch, "z");
+    app.go_to(Some("app".to_string()));
+    assert_eq!(app.worker().unwrap().branch, "two");
+}

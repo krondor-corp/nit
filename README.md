@@ -146,7 +146,8 @@ agent = "opus"             # which agent works on this repo
 ## Reviewing work
 
 `nit` alone opens the terminal UI, on one repo: the one you run it in,
-else the last one you were on. `p` picks another (type to narrow it);
+else the last one you were on, and on the worker you were last on in
+it. `p` picks another (type to narrow it);
 the top line counts what waits in the others. Also on the top line are
 the repo's workers, as tabs in the order they were started: `tab` and
 `shift-tab` move between them, `1`-`9` jump.

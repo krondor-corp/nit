@@ -351,10 +351,10 @@ procedure doesn't.
 - **Every message keeps a snapshot** of the worktree as it was said;
   what changed by a message is `worktree_diff` from the one before (the
   first, from the base). A reply may quote lines of the snapshot shown;
-  it never starts a thread of its own. Which repo it was last on is
-  the TUI's own memory (`tui/last.rs`, a file beside the daemon's
-  data), the one thing it keeps itself; anything of nit's is a
-  procedure.
+  it never starts a thread of its own. Where it was (the repo, and the
+  worker in each) is the TUI's own memory (`tui/memory.rs`, `tui.json`
+  beside the daemon's data), the one thing it keeps itself; anything of
+  nit's is a procedure.
 - **Typing is a mode**: while the picker or a branch is being typed,
   keys go to `App::type_key` as text, not through `keys.rs`.
 - **Tests draw it**: `render/` tests draw a canned feed into ratatui's

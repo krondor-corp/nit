@@ -19,7 +19,7 @@ pub mod diff;
 pub mod feed;
 pub mod highlight;
 pub mod keys;
-pub mod last;
+pub mod memory;
 pub mod render;
 pub mod screen;
 
@@ -35,6 +35,7 @@ use crate::cli::editor::Draft;
 use crate::context::Ctx;
 use app::{App, Outside};
 use feed::Feed;
+use memory::Memory;
 use screen::Screen;
 
 /// How long a wait for a key lasts before the feed is looked at again.
@@ -57,8 +58,8 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
     let mut app = App::new(Client::new(socket), feed);
     let here = env::current_dir().unwrap_or_default();
     let data = ctx.paths.data_dir().to_path_buf();
-    app.go_to(last::open_on(&app.feed.repos, &here, &data));
-    app.remember_in = Some(data);
+    app.memory = Memory::load(&data);
+    app.go_to(app.memory.open_on(&app.feed.repos, &here));
     let updates = Feed::follow(socket);
     let mut screen = Screen::enter()?;
     while !app.quit {

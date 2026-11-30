@@ -24,7 +24,6 @@ mod view;
 use std::collections::HashMap;
 use std::env;
 use std::mem;
-use std::path::PathBuf;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -52,7 +51,7 @@ use crate::tui::diff::{Row, RowKind};
 use crate::tui::feed::Feed;
 use crate::tui::highlight::Highlighter;
 use crate::tui::keys::Action;
-use crate::tui::last;
+use crate::tui::memory::Memory;
 
 /// How a failed read of the feed starts, so a later good read clears it.
 const UNREACHABLE: &str = "the daemon did not answer: ";
@@ -93,8 +92,8 @@ pub struct App {
     pub feed: Feed,
     /// The repo the TUI is on. None only when there are no repos.
     pub repo: Option<String>,
-    /// Where the repo chosen is remembered, if anywhere.
-    pub remember_in: Option<PathBuf>,
+    /// Where it was: the repo, and the worker in each.
+    pub memory: Memory,
     /// The worker the TUI is on, by id.
     pub worker: Option<String>,
     pub page: Page,
@@ -121,7 +120,7 @@ impl App {
             highlighter: Highlighter::default(),
             feed,
             repo: None,
-            remember_in: None,
+            memory: Memory::default(),
             worker: None,
             page: Page::Threads,
             threads_at: 0,
@@ -174,7 +173,17 @@ impl App {
     /// Be on `repo`, on its first worker.
     pub fn go_to(&mut self, repo: Option<String>) {
         self.repo = repo;
-        self.worker = self.workers().first().map(|worker| worker.id.clone());
+        let last = self
+            .repo
+            .as_deref()
+            .and_then(|repo| self.memory.worker_in(repo));
+        let workers = self.workers();
+        let worker = workers
+            .iter()
+            .find(|worker| Some(worker.branch.as_str()) == last)
+            .or(workers.first());
+        self.worker = worker.map(|worker| worker.id.clone());
+        self.remember();
         self.page = Page::Threads;
         self.threads_at = 0;
     }
@@ -244,9 +253,6 @@ impl App {
                     let chosen = picker.chosen(&self.feed.repos).map(|r| r.name.clone());
                     self.picker = None;
                     if let Some(repo) = chosen {
-                        if let Some(dir) = &self.remember_in {
-                            last::remember(&repo, dir);
-                        }
                         self.say(format!("on {repo}"));
                         self.go_to(Some(repo));
                     }
@@ -405,6 +411,7 @@ impl App {
         }
         self.worker = Some(id);
         self.page = Page::Threads;
+        self.remember();
     }
 
     /// `enter`: into the thread under the cursor, or into the changes
@@ -845,6 +852,15 @@ impl App {
         self.say(format!("started {}/{}{on}", worker.repo, worker.branch));
         self.reread();
         self.on_worker(worker.id.clone());
+    }
+
+    /// Keep where it is, for the next time it opens.
+    fn remember(&mut self) {
+        let Some(repo) = self.repo.clone() else {
+            return;
+        };
+        let branch = self.worker().map(|worker| worker.branch.clone());
+        self.memory.on(&repo, branch.as_deref());
     }
 
     pub fn say(&mut self, text: impl Into<String>) {
