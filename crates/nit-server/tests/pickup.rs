@@ -224,3 +224,49 @@ async fn a_repo_pickup_cannot_look_at_says_why() {
     let ran = pick_up(&server).await;
     assert_eq!(ran["started"], json!([]));
 }
+
+#[tokio::test]
+async fn a_repo_s_issues_are_every_open_one_and_say_which_pickup_would_take() {
+    let mut backlog = issue("KRO-6", &["bot"], 0.5);
+    backlog["state"] = json!({ "name": "Backlog", "type": "backlog" });
+    let mut done = issue("KRO-7", &["bot"], 0.2);
+    done["state"] = json!({ "name": "Done", "type": "completed" });
+    let issues = vec![
+        issue("KRO-1", &["bot"], 2.0),
+        issue("KRO-4", &[], 1.0),
+        backlog,
+        done,
+    ];
+    let server = with_rules(issues, 5, TWO_RULES).await;
+
+    let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
+    assert_eq!(board["error"], Value::Null);
+    let said: Vec<(String, String)> = decisions(&json!({ "repos": [board] }));
+    let said: Vec<(&str, &str)> = said.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    // Done isn't open; the backlog's is listed, and never picked up.
+    assert_eq!(
+        said,
+        [
+            ("KRO-6", "not_unstarted"),
+            ("KRO-4", "no_rule"),
+            ("KRO-1", "rule 2 sonnet"),
+        ]
+    );
+    assert_eq!(board["issues"][0]["state"], "Backlog");
+
+    // Pickup itself still sees only what's unstarted.
+    let listed = server.ok("pickup_ls", json!({})).await;
+    assert_eq!(listed["repos"][0]["issues"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_repo_with_no_linear_team_says_so_in_its_issues() {
+    let server = with_rules(Vec::new(), 5, TWO_RULES).await;
+    let path = server.git_repo("other");
+    server
+        .ok("repo_add", json!({ "name": "other", "path": path }))
+        .await;
+    let board = server.ok("repo_issues", json!({ "repo": "other" })).await;
+    let error = board["error"].as_str().unwrap();
+    assert!(error.contains("names no Linear team"), "{error}");
+}

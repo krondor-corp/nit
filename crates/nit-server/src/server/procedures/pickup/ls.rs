@@ -15,6 +15,7 @@ impl From<Considered> for PickupIssue {
         let mut out = PickupIssue {
             identifier: considered.issue.id.to_string(),
             title: considered.issue.title,
+            state: considered.issue.state,
             decision: String::new(),
             rule: None,
             agent: None,
@@ -36,6 +37,7 @@ impl From<Considered> for PickupIssue {
                 out.branch = Some(branch.to_string());
             }
             Decision::NoRule => out.decision = "no_rule".to_string(),
+            Decision::NotUnstarted => out.decision = "not_unstarted".to_string(),
         }
         out
     }

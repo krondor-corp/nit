@@ -19,9 +19,23 @@ pub enum Compose {
     },
     /// More in a thread: a reply, or reopening one that was closed.
     FollowUp { thread: String },
+    /// The prompt for a new worker on `branch`.
+    Spawn {
+        repo: String,
+        branch: String,
+        agent: Option<String>,
+    },
 }
 
 impl Compose {
+    /// What the draft's file is called: your editor goes by it.
+    pub fn file(&self) -> &'static str {
+        match self {
+            Compose::Spawn { .. } => "prompt.md",
+            _ => "comment.md",
+        }
+    }
+
     /// What the editor opens with: room to write, then, below the
     /// scissors, `context` to write against.
     pub fn template(heading: &str, context: &str) -> String {

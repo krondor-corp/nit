@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
+use nit_api::repos::{RepoInfo, RepoLs};
 use nit_api::threads::{Inbox, InboxOutput, ThreadInfo, ThreadLs};
 use nit_api::worktrees::{WorktreeInfo, WorktreeLs};
 
@@ -14,9 +15,11 @@ use crate::cli::client::{Client, ClientError};
 /// How often the daemon is read.
 const EVERY: Duration = Duration::from_secs(1);
 
-/// The workers, the inbox, and every thread, as the daemon last said.
+/// The repos, the workers, the inbox, and every thread, as the daemon
+/// last said.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Feed {
+    pub repos: Vec<RepoInfo>,
     pub workers: Vec<WorktreeInfo>,
     pub inbox: InboxOutput,
     pub threads: Vec<ThreadInfo>,
@@ -26,6 +29,7 @@ impl Feed {
     /// Read it now.
     pub fn read(client: &Client) -> Result<Self, ClientError> {
         Ok(Self {
+            repos: client.call(&RepoLs {})?.repos,
             workers: client
                 .call(&WorktreeLs {
                     agents: true,

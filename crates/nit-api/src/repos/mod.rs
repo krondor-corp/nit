@@ -2,6 +2,7 @@
 //! is spawned in, by name.
 
 pub mod add;
+pub mod issues;
 pub mod ls;
 pub mod rm;
 
@@ -9,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use add::RepoAdd;
+pub use issues::RepoIssues;
 pub use ls::{RepoLs, RepoLsOutput};
 pub use rm::{RepoRm, RepoRmOutput};
 

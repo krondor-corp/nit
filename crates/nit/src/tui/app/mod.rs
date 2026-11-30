@@ -9,23 +9,32 @@
 mod anchor;
 mod compose;
 mod entry;
+mod new_work;
 mod outside;
+mod picker;
 mod view;
 
 use std::collections::HashMap;
 use std::env;
+use std::path::PathBuf;
 
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
+
+use nit_api::agents::AgentLs;
+use nit_api::repos::RepoIssues;
 use nit_api::reviews::{ReviewFind, ReviewInfo, ReviewSend, ReviewStart};
 use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadFollowUp, ThreadInfo, ThreadRead, ThreadState,
 };
-use nit_api::workers::WorkerOpen;
+use nit_api::workers::{WorkerOpen, WorkerSpawn};
 use nit_api::worktrees::{WorktreeInfo, WorktreeSnapshot};
 
 pub use anchor::{Anchor, AnchorError};
 pub use compose::Compose;
 pub use entry::Entry;
+pub use new_work::{NewWork, Pick};
 pub use outside::Outside;
+pub use picker::Picker;
 pub use view::WorkerView;
 
 use crate::cli::client::{Client, ClientError};
@@ -33,6 +42,7 @@ use crate::tui::diff::RowKind;
 use crate::tui::feed::Feed;
 use crate::tui::highlight::Highlighter;
 use crate::tui::keys::Action;
+use crate::tui::last;
 
 /// How a failed read of the feed starts, so a later good read clears it.
 const UNREACHABLE: &str = "the daemon did not answer: ";
@@ -55,6 +65,15 @@ pub struct App {
     client: Client,
     highlighter: Highlighter,
     pub feed: Feed,
+    /// The repo the TUI is on: only its inbox and workers are listed.
+    /// None only when there are no repos.
+    pub repo: Option<String>,
+    /// Where the repo chosen is remembered, if anywhere.
+    pub remember_in: Option<PathBuf>,
+    /// Choosing the repo (`p`), while open.
+    pub picker: Option<Picker>,
+    /// The new-work screen (`S`), while open.
+    pub new_work: Option<NewWork>,
     pub entries: Vec<Entry>,
     /// The list's cursor, into `entries`.
     pub at: usize,
@@ -78,6 +97,10 @@ impl App {
             client,
             highlighter: Highlighter::default(),
             feed: Feed::default(),
+            repo: None,
+            remember_in: None,
+            picker: None,
+            new_work: None,
             entries: Vec::new(),
             at: 0,
             focus: Focus::List,
@@ -110,7 +133,7 @@ impl App {
     fn set_feed(&mut self, feed: Feed) {
         let was = self.entries.get(self.at).cloned();
         self.feed = feed;
-        self.entries = Entry::list(&self.feed);
+        self.entries = Entry::list(&self.feed, self.repo.as_deref());
         self.at = was
             .and_then(|was| self.entries.iter().position(|entry| *entry == was))
             .unwrap_or(self.at)
@@ -123,6 +146,148 @@ impl App {
         match Feed::read(&self.client) {
             Ok(feed) => self.set_feed(feed),
             Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// Be on `repo`: list only its inbox and workers.
+    pub fn go_to(&mut self, repo: Option<String>) {
+        if repo != self.repo {
+            self.at = 0;
+            self.focus = Focus::List;
+        }
+        self.repo = repo;
+        self.entries = Entry::list(&self.feed, self.repo.as_deref());
+        self.at = self.at.min(self.entries.len().saturating_sub(1));
+    }
+
+    /// Whether keys are text being typed: in the picker, or a branch.
+    pub fn typing(&self) -> bool {
+        self.picker.is_some() || self.new_work.as_ref().is_some_and(|w| w.branch.is_some())
+    }
+
+    /// A key while typing.
+    pub fn type_key(&mut self, key: KeyEvent) -> Option<Outside> {
+        if let Some(picker) = &mut self.picker {
+            match key.code {
+                KeyCode::Esc => self.picker = None,
+                KeyCode::Enter => {
+                    let chosen = picker.chosen(&self.feed.repos).map(|r| r.name.clone());
+                    self.picker = None;
+                    if let Some(repo) = chosen {
+                        if let Some(dir) = &self.remember_in {
+                            last::remember(&repo, dir);
+                        }
+                        self.say(format!("on {repo}"));
+                        self.go_to(Some(repo));
+                    }
+                }
+                KeyCode::Down | KeyCode::Tab => picker.move_by(1, &self.feed.repos),
+                KeyCode::Up | KeyCode::BackTab => picker.move_by(-1, &self.feed.repos),
+                KeyCode::Backspace => picker.backspace(),
+                KeyCode::Char(c) => picker.type_char(c),
+                _ => {}
+            }
+            return None;
+        }
+        let work = self.new_work.as_mut()?;
+        let branch = work.branch.as_mut()?;
+        match key.code {
+            KeyCode::Esc => work.branch = None,
+            KeyCode::Backspace => {
+                branch.pop();
+            }
+            KeyCode::Char(c) if !c.is_whitespace() => branch.push(c),
+            KeyCode::Enter if branch.is_empty() => self.say("name the branch first"),
+            KeyCode::Enter => {
+                let branch = branch.clone();
+                work.branch = None;
+                let agent = work.agent_for(&Pick::Task);
+                let heading = format!(
+                    "What the agent on {}/{branch} is to do ({}):",
+                    work.repo,
+                    agent.as_deref().unwrap_or("the repo's agent")
+                );
+                return Some(Outside::Write {
+                    template: Compose::template(&heading, ""),
+                    compose: Compose::Spawn {
+                        repo: work.repo.clone(),
+                        branch,
+                        agent,
+                    },
+                });
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// `S`: the new-work screen for the repo, with its issues read now.
+    fn open_new_work(&mut self) {
+        let Some(repo) = self.repo.clone() else {
+            return self.say("no repo: add one with `nit repo add`");
+        };
+        let board = match self.client.call(&RepoIssues { repo: repo.clone() }) {
+            Ok(board) => board,
+            Err(error) => return self.fail(error.to_string()),
+        };
+        let agents = match self.client.call(&AgentLs {}) {
+            Ok(listed) => listed.agents.into_iter().map(|a| a.name).collect(),
+            Err(error) => return self.fail(error.to_string()),
+        };
+        self.new_work = Some(NewWork::new(repo, board, agents));
+    }
+
+    /// A key on the new-work screen.
+    fn new_work_key(&mut self, action: Action) {
+        let Some(work) = self.new_work.as_mut() else {
+            return;
+        };
+        match action {
+            Action::Quit => self.quit = true,
+            Action::Help => self.help = true,
+            Action::Back => self.new_work = None,
+            Action::Down => work.move_by(1),
+            Action::Up => work.move_by(-1),
+            Action::HalfPageDown => work.move_by(10),
+            Action::HalfPageUp => work.move_by(-10),
+            Action::Top => work.move_by(isize::MIN / 2),
+            Action::Bottom => work.move_by(isize::MAX / 2),
+            Action::Agent => work.next_agent(),
+            Action::Update | Action::NewWork => self.open_new_work(),
+            Action::Open => match work.pick() {
+                Pick::Task => work.branch = Some(String::new()),
+                Pick::Issue(issue) => {
+                    let spawn = WorkerSpawn {
+                        repo: work.repo.clone(),
+                        issue: Some(issue.identifier.clone()),
+                        agent: work.agent_for(&Pick::Issue(issue)),
+                        ..WorkerSpawn::default()
+                    };
+                    let issue = issue.identifier.clone();
+                    self.spawn(spawn, &issue);
+                }
+            },
+            _ => self.say("on new work: enter starts it · a agent · esc back"),
+        }
+    }
+
+    /// Start a worker on an issue.
+    fn spawn(&mut self, spawn: WorkerSpawn, issue: &str) {
+        match self.client.call(&spawn) {
+            Ok(worker) => self.started(&worker, &format!(" on {issue}")),
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// Back to the list, on the worker just started.
+    fn started(&mut self, worker: &WorktreeInfo, on: &str) {
+        self.new_work = None;
+        self.say(format!("started {}/{}{on}", worker.repo, worker.branch));
+        self.reread();
+        let id = Entry::Worker(worker.id.clone());
+        if let Some(at) = self.entries.iter().position(|e| *e == id) {
+            self.at = at;
+            self.focus = Focus::List;
         }
     }
 
@@ -181,6 +346,10 @@ impl App {
     pub fn handle(&mut self, action: Action) -> Option<Outside> {
         if self.help {
             self.help = false;
+            return None;
+        }
+        if self.new_work.is_some() {
+            self.new_work_key(action);
             return None;
         }
         match action {
@@ -257,6 +426,12 @@ impl App {
                 }
             }
             Action::Session => return self.session(),
+            Action::Repos => match self.feed.repos.is_empty() {
+                true => self.say("no repos: add one with `nit repo add`"),
+                false => self.picker = Some(Picker::default()),
+            },
+            Action::NewWork => self.open_new_work(),
+            Action::Agent => self.say("which agent starts new work (S)"),
         }
         None
     }
@@ -291,6 +466,22 @@ impl App {
             Compose::FollowUp { thread } => {
                 self.client.call(&ThreadFollowUp { thread, body })?;
                 self.say("said: it goes back to the agent");
+            }
+            Compose::Spawn {
+                repo,
+                branch,
+                agent,
+            } => {
+                let spawn = WorkerSpawn {
+                    repo,
+                    branch: Some(branch),
+                    prompt: Some(body),
+                    agent,
+                    ..WorkerSpawn::default()
+                };
+                let worker = self.client.call(&spawn)?;
+                self.started(&worker, "");
+                return Ok(());
             }
         }
         self.reread();
@@ -559,5 +750,85 @@ impl App {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nit_api::pickup::PickupRepo;
+    use ratatui::crossterm::event::KeyModifiers;
+    use serde_json::json;
+
+    use super::*;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn typed(app: &mut App, text: &str) {
+        for c in text.chars() {
+            assert!(app.typing());
+            app.type_key(key(KeyCode::Char(c)));
+        }
+    }
+
+    /// On `app`, with `zim` too. Nothing is called: no daemon.
+    fn app() -> App {
+        let repo =
+            |name: &str| json!({ "name": name, "path": format!("/code/{name}"), "created_at": "" });
+        let feed = Feed {
+            repos: serde_json::from_value(json!([repo("app"), repo("zim")])).unwrap(),
+            ..Feed::default()
+        };
+        let mut app = App::new(Client::new("/nowhere".as_ref()), feed);
+        app.go_to(Some("app".to_string()));
+        app
+    }
+
+    #[test]
+    fn p_then_a_name_then_enter_moves_the_tui_to_that_repo_and_esc_doesn_t() {
+        let mut app = app();
+        app.handle(Action::Repos);
+        typed(&mut app, "zi");
+        app.type_key(key(KeyCode::Esc));
+        assert_eq!((app.repo.as_deref(), app.typing()), (Some("app"), false));
+
+        app.handle(Action::Repos);
+        typed(&mut app, "zi");
+        app.type_key(key(KeyCode::Enter));
+        assert_eq!((app.repo.as_deref(), app.typing()), (Some("zim"), false));
+    }
+
+    #[test]
+    fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
+        let mut app = app();
+        let board = PickupRepo {
+            repo: "app".to_string(),
+            error: None,
+            issues: Vec::new(),
+        };
+        app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+        app.handle(Action::Agent);
+        app.handle(Action::Open);
+        app.type_key(key(KeyCode::Enter));
+        assert_eq!(app.status.text, "name the branch first");
+        typed(&mut app, "try/one");
+        let outside = app.type_key(key(KeyCode::Enter));
+        let Some(Outside::Write { compose, template }) = outside else {
+            panic!("{outside:?}");
+        };
+        assert_eq!(
+            compose,
+            Compose::Spawn {
+                repo: "app".into(),
+                branch: "try/one".into(),
+                agent: Some("opus".into()),
+            }
+        );
+        assert!(template.contains("app/try/one"), "{template}");
+        assert!(!app.typing());
+        // Esc leaves the screen.
+        app.handle(Action::Back);
+        assert!(app.new_work.is_none());
     }
 }

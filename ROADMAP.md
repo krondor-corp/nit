@@ -129,9 +129,18 @@ and an agent answers only its own worker's threads. `cargo test -p nit
 daemon, real tmux and the real hooks and MCP bridge, with a mock agent
 in place of Claude Code. Not yet checked with a real Claude session.
 
+The TUI on one repo, and new work from it (2026-11-30): the TUI is on
+one repo at a time (the one it is run in, else the last one opened),
+`p` picks another, and what waits in other repos is counted in the
+title. `S` opens new work for the repo: a task (a branch, then a
+prompt in your editor) or any of its open Linear issues, with ◆ on
+those pickup would start by itself; `a` picks the agent. The daemon's
+`repo_issues` lists a repo's open issues with what pickup would do with
+each.
+
 Not built yet: the service install; moving an issue past started;
-GitHub as a source of threads (see "The feedback loop"); issues and a
-worker's open PR in the TUI.
+GitHub as a source of threads (see "The feedback loop"); a worker's
+open PR in the TUI.
 
 ## Next: Linear, then the GitHub loop
 
@@ -533,6 +542,13 @@ check on a timer for as long as it failed, whatever the agent did.
   The inbox holds answered threads, escalations, ignored items and
   workers that stopped. A key opens a worker's session in its
   multiplexer. It sees this user's nit only.
+- **The TUI is on one repo at a time** (decided 2026-11-30): work
+  rarely crosses repos, and up to about five are in use at once. It
+  opens on the repo it is run in, else the last one opened; a picker
+  switches. What waits in the others is counted, not listed. Spawning
+  from it (ad hoc tasks, mostly) and starting an issue are one screen,
+  where every open issue is listed and those pickup would take are
+  marked.
 - **Where you see it**: the terminal UI (moved up from "Later"), whose
   inbox is the only notification for now. Notifications on other
   devices come later.

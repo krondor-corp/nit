@@ -2,6 +2,7 @@
 //! made in.
 
 pub mod add;
+pub mod issues;
 pub mod ls;
 pub mod rm;
 

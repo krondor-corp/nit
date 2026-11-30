@@ -35,7 +35,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     if workers == 0 {
         items.push(heading("Workers (0)"));
         items.push(ListItem::new(Span::styled(
-            "  none: `nit spawn`",
+            "  none: S starts one",
             palette::DIM,
         )));
     }
@@ -43,8 +43,25 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         Focus::List => Style::new().fg(palette::FOCUSED),
         Focus::Diff => Style::new().fg(palette::DIM),
     };
+    let mut title = vec![Span::raw(format!(
+        " {} ",
+        app.repo.as_deref().unwrap_or("nit")
+    ))];
+    if let Some(repo) = &app.repo {
+        let elsewhere = Entry::elsewhere(&app.feed, repo);
+        if elsewhere > 0 {
+            title.push(Span::styled(
+                format!("● {elsewhere} in other repos (p) "),
+                palette::WAITING,
+            ));
+        }
+    }
     let list = List::new(items)
-        .block(Block::bordered().title(" nit ").border_style(border))
+        .block(
+            Block::bordered()
+                .title(Line::from(title))
+                .border_style(border),
+        )
         .highlight_style(
             Style::new()
                 .bg(palette::SELECTED_BG)
@@ -68,7 +85,7 @@ fn line<'a>(entry: &Entry, feed: &'a Feed, app: &App) -> Line<'a> {
             None => Line::raw(""),
         },
         Entry::Stopped(id) | Entry::Worker(id) => match feed.worker(id) {
-            Some(worker) => worker_line(worker, feed, app.reviews.contains_key(id)),
+            Some(worker) => worker_line(worker, feed, app),
             None => Line::raw(""),
         },
     }
@@ -88,7 +105,8 @@ fn thread_line(thread: &ThreadInfo) -> Line<'_> {
     ])
 }
 
-fn worker_line<'a>(worker: &'a WorktreeInfo, feed: &Feed, reviewing: bool) -> Line<'a> {
+fn worker_line<'a>(worker: &'a WorktreeInfo, feed: &Feed, app: &App) -> Line<'a> {
+    let reviewing = app.reviews.contains_key(&worker.id);
     let open = feed
         .threads_of(worker)
         .filter(|t| !matches!(t.state, ThreadState::Resolved | ThreadState::Ignored))
@@ -99,7 +117,10 @@ fn worker_line<'a>(worker: &'a WorktreeInfo, feed: &Feed, reviewing: bool) -> Li
     };
     let mut spans = vec![
         Span::styled("● ", palette::worker(worker.state)),
-        Span::raw(format!("{}/{} ", worker.repo, worker.branch)),
+        Span::raw(match &app.repo {
+            Some(_) => format!("{} ", worker.branch),
+            None => format!("{}/{} ", worker.repo, worker.branch),
+        }),
         Span::styled(doing, palette::DIM),
     ];
     if open > 0 {

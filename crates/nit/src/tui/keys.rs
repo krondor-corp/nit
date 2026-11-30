@@ -47,6 +47,12 @@ pub enum Action {
     Update,
     /// Open the worker's session in its multiplexer.
     Session,
+    /// Choose the repo the TUI is on.
+    Repos,
+    /// Start a worker in it: a task, or one of its issues.
+    NewWork,
+    /// In new work: the next agent to start it with.
+    Agent,
 }
 
 /// The help screen: keys, and what they do.
@@ -71,6 +77,9 @@ pub const HELP: &[(&str, &str)] = &[
     ("s", "what changed since this snapshot, or all of it"),
     ("u", "take a new snapshot"),
     ("o", "open the worker's session"),
+    ("p", "choose the repo"),
+    ("S", "new work: a task, or one of the repo's issues"),
+    ("a", "in new work: which agent starts it"),
     ("?", "this help"),
     ("q", "quit"),
 ];
@@ -110,6 +119,9 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('s') => Action::Since,
         KeyCode::Char('u') => Action::Update,
         KeyCode::Char('o') => Action::Session,
+        KeyCode::Char('p') => Action::Repos,
+        KeyCode::Char('S') => Action::NewWork,
+        KeyCode::Char('a') => Action::Agent,
         _ => return None,
     })
 }

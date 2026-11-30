@@ -28,6 +28,9 @@ use crate::worktrees::Worktree;
 /// The kind of state an issue must be in to be picked up.
 const ELIGIBLE: &str = "unstarted";
 
+/// The kinds of state an issue is open in: what a repo's board shows.
+const OPEN: [&str; 4] = ["triage", "backlog", "unstarted", "started"];
+
 /// What would happen to an issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
@@ -39,6 +42,9 @@ pub enum Decision {
     Tracked(Branch),
     /// No rule matches.
     NoRule,
+    /// It isn't in an unstarted state, so it is never picked up; a
+    /// person may still start it.
+    NotUnstarted,
 }
 
 /// An issue, and what a survey decided about it.
@@ -59,11 +65,43 @@ pub struct Surveyed {
 }
 
 impl Surveyed {
-    /// Look at `repo`: its unstarted issues, in board order, and what
-    /// its `rules` make of each.
+    /// Every open issue of `repo` (triage to started), in board order,
+    /// and what pickup would do with each: what a person picks from.
+    pub async fn board(repo: &RepoName, state: &AppState) -> Self {
+        let config = match state.config().await {
+            Ok(config) => config,
+            Err(e) => return Self::failed(repo, e.to_string()),
+        };
+        let Some(rules) = config.pickup().repos.get(repo) else {
+            return Self::failed(
+                repo,
+                format!("repos.{repo} in the config names no Linear team: `nit config edit`"),
+            );
+        };
+        match Self::of(repo, rules, &OPEN, state).await {
+            Ok(issues) => Self {
+                repo: repo.clone(),
+                error: None,
+                issues,
+            },
+            Err(error) => Self::failed(repo, error),
+        }
+    }
+
+    fn failed(repo: &RepoName, error: String) -> Self {
+        Self {
+            repo: repo.clone(),
+            error: Some(error),
+            issues: Vec::new(),
+        }
+    }
+
+    /// Look at `repo`: its issues in states of these `kinds`, in board
+    /// order, and what its `rules` make of each.
     async fn of(
         repo: &RepoName,
         rules: &RepoRules,
+        kinds: &[&str],
         state: &AppState,
     ) -> Result<Vec<Considered>, String> {
         let db = &state.db;
@@ -79,7 +117,7 @@ impl Surveyed {
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
             projects: rules.project.iter().cloned().collect(),
-            state_types: vec![ELIGIBLE.to_string()],
+            state_types: kinds.iter().map(ToString::to_string).collect(),
             ..IssueFilter::team(team)
         };
         let mut issues = linear.issues(&wanted).await.map_err(|e| said(&e))?;
@@ -92,6 +130,8 @@ impl Surveyed {
                 .map_err(|e| said(&e))?;
             let decision = if let Some(worktree) = tracked {
                 Decision::Tracked(worktree.branch().clone())
+            } else if issue.state_type != ELIGIBLE {
+                Decision::NotUnstarted
             } else if issue.is_blocked() {
                 Decision::Blocked(issue.open_blockers().cloned().collect())
             } else {
@@ -157,7 +197,7 @@ impl Survey {
             if rules.pickup.is_empty() {
                 continue;
             }
-            let (issues, error) = match Surveyed::of(repo, rules, state).await {
+            let (issues, error) = match Surveyed::of(repo, rules, &[ELIGIBLE], state).await {
                 Ok(issues) => (issues, None),
                 Err(error) => (Vec::new(), Some(error)),
             };

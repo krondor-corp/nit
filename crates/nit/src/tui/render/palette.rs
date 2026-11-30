@@ -13,6 +13,8 @@ pub const DIM: Color = Color::DarkGray;
 pub const HUNK: Color = Color::Cyan;
 pub const FOCUSED: Color = Color::LightBlue;
 pub const FAILED: Color = Color::LightRed;
+/// Something with you, or that would start by itself.
+pub const WAITING: Color = Color::LightGreen;
 
 /// A thread's colour, by whose move it is.
 pub fn thread(state: ThreadState) -> Color {

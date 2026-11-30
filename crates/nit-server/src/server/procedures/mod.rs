@@ -301,6 +301,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<linear::issue_ls::IssueLs>()
         .with::<pickup::ls::PickupLs>()
         .with::<repos::add::RepoAdd>()
+        .with::<repos::issues::RepoIssues>()
         .with::<repos::ls::RepoLs>()
         .with::<repos::rm::RepoRm>()
         .with::<workers::spawn::WorkerSpawn>()

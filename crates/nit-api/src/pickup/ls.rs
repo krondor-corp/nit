@@ -15,13 +15,17 @@ impl Method for PickupLs {
     type Output = PickupLsOutput;
 }
 
-/// An unstarted issue, and what pickup would do with it.
+/// An issue, and what pickup would do with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickupIssue {
     pub identifier: String,
     pub title: String,
+    /// What the team calls its state: `Todo`.
+    #[serde(default)]
+    pub state: String,
     /// `take` (a rule takes it), `blocked`, `tracked` (nit already has a
-    /// worktree for it) or `no_rule`.
+    /// worktree for it), `no_rule`, or `not_unstarted` (not in an
+    /// unstarted state, so never picked up).
     pub decision: String,
     /// Which of the repo's rules takes it, counting from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]

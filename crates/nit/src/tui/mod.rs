@@ -17,9 +17,11 @@ pub mod diff;
 pub mod feed;
 pub mod highlight;
 pub mod keys;
+pub mod last;
 pub mod render;
 pub mod screen;
 
+use std::env;
 use std::io;
 use std::process::Command;
 use std::time::Duration;
@@ -51,6 +53,10 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
     let feed = Feed::read(&ctx.client)?;
     let socket = ctx.paths.socket();
     let mut app = App::new(Client::new(socket), feed);
+    let here = env::current_dir().unwrap_or_default();
+    let data = ctx.paths.data_dir().to_path_buf();
+    app.go_to(last::open_on(&app.feed.repos, &here, &data));
+    app.remember_in = Some(data);
     let updates = Feed::follow(socket);
     let mut screen = Screen::enter()?;
     while !app.quit {
@@ -60,7 +66,10 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
         if event::poll(TICK)? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == KeyEventKind::Press {
-                    let outside = keys::action(key).and_then(|action| app.handle(action));
+                    let outside = match app.typing() {
+                        true => app.type_key(key),
+                        false => keys::action(key).and_then(|action| app.handle(action)),
+                    };
                     if let Some(outside) = outside {
                         go_outside(outside, &mut screen, &mut app)?;
                     }
@@ -78,7 +87,7 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
 fn go_outside(outside: Outside, screen: &mut Screen, app: &mut App) -> io::Result<()> {
     match outside {
         Outside::Write { compose, template } => {
-            let draft = screen.lend(|| Draft::edit("comment.md", &template))?;
+            let draft = screen.lend(|| Draft::edit(compose.file(), &template))?;
             match draft {
                 Ok(draft) => match app.written(compose, draft.text()) {
                     Ok(()) => draft.discard(),
