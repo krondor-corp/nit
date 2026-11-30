@@ -4,6 +4,7 @@
 pub mod add;
 pub mod issues;
 pub mod ls;
+pub mod prune;
 pub mod rm;
 
 use std::path::PathBuf;

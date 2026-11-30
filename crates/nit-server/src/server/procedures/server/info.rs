@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::server::info::ServerInfoOutput;
+use nit_api::API_VERSION;
 
 use crate::server::procedures::{no_input, timestamp, Ctx, Procedure, ProcedureError};
 use crate::state::MCP_CATALOGUE;
@@ -29,6 +30,7 @@ impl Procedure for ServerInfo {
         Ok(ServerInfoOutput {
             name: "nit".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
+            api_version: API_VERSION,
             pid: process::id(),
             started_at: timestamp(&ctx.state.started_at),
             socket: ctx.state.paths.socket().display().to_string(),

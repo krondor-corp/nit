@@ -17,9 +17,11 @@ pub mod daemon;
 use std::io::{self, IsTerminal};
 
 use colored::control;
+use nit_api::server::ServerInfo;
+use nit_api::API_VERSION;
 use nit_core::paths::AppPaths;
 
-use crate::cli::client::Client;
+use crate::cli::client::{Client, ClientError};
 use crate::cli::ui;
 
 pub use daemon::StartError;
@@ -28,6 +30,13 @@ pub use daemon::StartError;
 pub enum ContextError {
     #[error(transparent)]
     Start(#[from] StartError),
+    #[error("the nit daemon could not be asked what it serves: {0}")]
+    Info(#[from] ClientError),
+    #[error(
+        "the nit daemon serves version {daemon} of nit's procedures, and this nit speaks \
+         {cli}: restart it as this nit (`nit daemon restart`)"
+    )]
+    Api { daemon: u32, cli: u32 },
 }
 
 /// Flags that apply to every command, from the top-level CLI and the
@@ -94,9 +103,18 @@ pub struct Ctx {
 
 impl Ctx {
     /// The daemon, started first if it isn't running.
+    /// It must serve the procedures as this nit knows them.
     pub fn connect(app: AppCtx) -> Result<Self, ContextError> {
         daemon::ensure(&app.paths, app.flags.autostart)?;
-        Ok(Self::as_is(app))
+        let ctx = Self::as_is(app);
+        let info = ctx.client.call(&ServerInfo {})?;
+        if info.api_version != API_VERSION {
+            return Err(ContextError::Api {
+                daemon: info.api_version,
+                cli: API_VERSION,
+            });
+        }
+        Ok(ctx)
     }
 
     /// The daemon, whether or not anything is answering: for `nit hook`,

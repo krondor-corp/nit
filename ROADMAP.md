@@ -161,6 +161,13 @@ as threads are (typed when idle, at its stop when working, resuming an
 ended session), not typed at once. A spawn on a worker that has one
 says its prompt there.
 
+Procedures settled (2026-11-30): thread_say and thread_close are both
+yours and the agent's, the caller deciding who said it; worktree_diff
+snapshots now when given no `to`; snapshots outlive their worker until
+`nit repo prune`; a client refuses a daemon serving another
+`API_VERSION`. The TUI still reads every thread each second: it should
+ask for its repo's (thread_ls takes one).
+
 Not built yet: the service install; moving an issue past started;
 GitHub as a source of threads (see "The feedback loop"); a worker's
 open PR in the TUI.

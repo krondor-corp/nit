@@ -20,6 +20,10 @@ impl Method for ServerInfo {
 pub struct ServerInfoOutput {
     pub name: String,
     pub version: String,
+    /// The procedures' version (`nit_api::API_VERSION`): a client of
+    /// another refuses to go on. 0 from a daemon older than this field.
+    #[serde(default)]
+    pub api_version: u32,
     /// The daemon's process id.
     pub pid: u32,
     /// When it started, RFC 3339.

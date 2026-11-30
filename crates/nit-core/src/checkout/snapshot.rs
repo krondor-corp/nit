@@ -125,6 +125,29 @@ impl Snapshot {
         Ok(Some(lines[from..to].join("\n")))
     }
 
+    /// Whose snapshots `repo` keeps: each owner (a worktree's id), and how
+    /// many snapshots it has.
+    pub fn owners(repo: &Path) -> Result<Vec<(String, usize)>, SnapshotError> {
+        let refs = git(
+            repo,
+            &["for-each-ref", "--format=%(refname)", &format!("{REFS}/")],
+        )?;
+        let mut owners: Vec<(String, usize)> = Vec::new();
+        for name in refs.lines().filter(|l| !l.is_empty()) {
+            let Some(owner) = name
+                .strip_prefix(&format!("{REFS}/"))
+                .and_then(|rest| rest.split('/').next())
+            else {
+                continue;
+            };
+            match owners.iter_mut().find(|(o, _)| o == owner) {
+                Some((_, count)) => *count += 1,
+                None => owners.push((owner.to_string(), 1)),
+            }
+        }
+        Ok(owners)
+    }
+
     /// Let git collect every snapshot kept under `owner`.
     pub fn forget(repo: &Path, owner: &str) -> Result<(), SnapshotError> {
         let refs = git(

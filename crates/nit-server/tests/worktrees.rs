@@ -753,3 +753,31 @@ async fn wait_for(file: &Path) -> String {
     }
     panic!("{} never appeared", file.display());
 }
+
+#[tokio::test]
+async fn a_removed_worker_s_snapshots_are_kept_until_the_repo_is_pruned() {
+    let server = with_repo().await;
+    for branch in ["gone", "here"] {
+        server.ok("worker_spawn", spawn(branch)).await;
+        server.settled("app", branch).await;
+        // A diff opened is a snapshot kept.
+        server
+            .ok("worktree_diff", json!({ "repo": "app", "branch": branch }))
+            .await;
+    }
+    let gone = json!({ "repo": "app", "branch": "gone", "force": true });
+    server.ok("worktree_rm", gone).await;
+
+    let looked = server
+        .ok("repo_prune", json!({ "repo": "app", "dry_run": true }))
+        .await;
+    assert_eq!(
+        (&looked["workers"], &looked["snapshots"], &looked["kept"]),
+        (&json!(1), &json!(1), &json!(1)),
+        "{looked}"
+    );
+    let pruned = server.ok("repo_prune", json!({ "repo": "app" })).await;
+    assert_eq!(pruned["workers"], 1, "{pruned}");
+    let again = server.ok("repo_prune", json!({ "repo": "app" })).await;
+    assert_eq!((&again["workers"], &again["kept"]), (&json!(0), &json!(1)));
+}

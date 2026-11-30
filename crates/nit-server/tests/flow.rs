@@ -34,6 +34,7 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "repo_add",
             "repo_issues",
             "repo_ls",
+            "repo_prune",
             "repo_rm",
             "review_find",
             "review_send",

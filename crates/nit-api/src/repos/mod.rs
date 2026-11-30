@@ -4,6 +4,7 @@
 pub mod add;
 pub mod issues;
 pub mod ls;
+pub mod prune;
 pub mod rm;
 
 use schemars::JsonSchema;
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub use add::RepoAdd;
 pub use issues::RepoIssues;
 pub use ls::{RepoLs, RepoLsOutput};
+pub use prune::{RepoPrune, RepoPruneOutput};
 pub use rm::{RepoRm, RepoRmOutput};
 
 /// A repo registered in the workspace.

@@ -111,6 +111,7 @@ write; these commands ask it to.
 
 ```bash
 nit repo add app ~/code/app        # a checkout on this machine, by name
+nit repo prune app --dry-run       # snapshots of removed workers (their threads' diffs): what would go
 nit spawn app fix/login "the login form loses its error on resubmit"
 nit spawn app fix/slow "the list page is slow" --agent sonnet
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited

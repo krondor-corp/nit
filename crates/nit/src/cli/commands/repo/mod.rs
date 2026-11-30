@@ -3,6 +3,7 @@
 
 pub mod add;
 pub mod ls;
+pub mod prune;
 pub mod rm;
 
 use clap::Args;
@@ -25,6 +26,8 @@ crate::command_enum! {
     (Ls, ls::Ls),
     /// Forget a repo (nothing on disk is touched)
     (Rm, rm::Rm),
+    /// Let go of the snapshots of its removed workers (their threads' diffs)
+    (Prune, prune::Prune),
 }
 
 impl Op for Repo {

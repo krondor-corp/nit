@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
-use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Setup, Snapshot, WORKTREES_DIR};
+use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Setup, WORKTREES_DIR};
 use nit_core::config::{Config, Harness, Hooks, Provider, Session};
 use nit_core::names::{AgentName, Branch, HarnessName, RepoName};
 use uuid::Uuid;
@@ -344,15 +344,8 @@ impl Worktree {
             }
         }
         SessionFiles::of(&self, state).remove();
-        // Its threads keep the code they quote; the snapshots they were
-        // written against can go.
-        let root = self.repo_path().to_path_buf();
-        let owner = self.id().to_string();
-        match spawn_blocking(move || Snapshot::forget(&root, &owner)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => tracing::warn!("could not forget {}'s snapshots: {e}", self.label()),
-            Err(e) => tracing::warn!("could not forget {}'s snapshots: {e}", self.label()),
-        }
+        // Its snapshots are kept: its threads' diffs are drawn from them.
+        // `repo_prune` lets them go.
         self.delete(&state.db).await?;
         Ok(())
     }
