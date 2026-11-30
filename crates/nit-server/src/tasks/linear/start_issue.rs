@@ -36,7 +36,7 @@ impl Task for StartIssue {
 }
 
 pub async fn handler(task: StartIssue, state: Data<AppState>) -> Result<(), BoxDynError> {
-    let linear = state.linear()?;
+    let linear = state.linear().await?;
     let Some(issue) = linear.issue(&task.issue).await? else {
         // Gone from Linear: there is nothing to move.
         tracing::warn!("{} is no longer in Linear: not moved", task.issue);

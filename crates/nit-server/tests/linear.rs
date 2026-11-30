@@ -4,12 +4,13 @@
 
 mod common;
 
+use std::fs;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::time::sleep;
 
-use common::{linear, linear_issue, Server};
+use common::{linear, linear_issue, Server, LINEAR_KEY};
 
 /// A Linear with one issue that links to one document, and a server
 /// connected to it with a repo `app`.
@@ -47,6 +48,33 @@ async fn without_a_key_reading_linear_says_how_to_give_it_one() {
         .refused("issue_get", json!({ "issue": "KRO-12" }))
         .await;
     assert!(none.contains("LINEAR_API_KEY"), "{none}");
+}
+
+#[tokio::test]
+async fn the_key_can_be_a_file_the_config_names_read_at_each_use() {
+    let url = linear(json!([linear_issue("KRO-12", "Sync", "")]), json!([])).await;
+    let server = Server::with_linear_key(&url, None).await;
+    let file = server.dir.path().join("linear-key");
+    // The config alone: no harness of it is used here.
+    let config = format!("linear_key_file = \"{}\"\n", file.display());
+    fs::write(server.state.paths.config_file(), config).unwrap();
+
+    // Named, but not there yet: said so.
+    let missing = server
+        .refused("issue_get", json!({ "issue": "KRO-12" }))
+        .await;
+    assert!(missing.contains("linear-key"), "{missing}");
+
+    // Written after the daemon started: no restart needed.
+    fs::write(&file, format!("{LINEAR_KEY}\n")).unwrap();
+    let issue = server.ok("issue_get", json!({ "issue": "KRO-12" })).await;
+    assert_eq!(issue["identifier"], "KRO-12");
+
+    fs::write(&file, "\n").unwrap();
+    let empty = server
+        .refused("issue_get", json!({ "issue": "KRO-12" }))
+        .await;
+    assert!(empty.contains("is empty"), "{empty}");
 }
 
 #[tokio::test]

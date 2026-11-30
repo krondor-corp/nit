@@ -11,6 +11,7 @@
 //! ```toml
 //! default = "opus"                    # the agent a spawn gets if it names none
 //! max_workers = 3                     # the most picked-up workers at once
+//! linear_key_file = "~/.config/nit/linear-key"   # the Linear API key, read at each use
 //!
 //! [harnesses.work]
 //! provider = "claude-code"
@@ -101,6 +102,7 @@ struct File {
     harnesses: BTreeMap<HarnessName, HarnessEntry>,
     agents: BTreeMap<AgentName, Agent>,
     max_workers: Option<u32>,
+    linear_key_file: Option<PathBuf>,
     repos: BTreeMap<RepoName, RepoRules>,
 }
 
@@ -113,6 +115,7 @@ pub struct Config {
     harnesses: BTreeMap<HarnessName, Harness>,
     agents: BTreeMap<AgentName, Agent>,
     pickup: Pickup,
+    linear_key_file: Option<PathBuf>,
 }
 
 impl Config {
@@ -237,12 +240,20 @@ impl Config {
             max_workers: file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
             repos: file.repos,
         };
+        let linear_key_file = match file.linear_key_file {
+            Some(file) => Some(
+                home_resolved(&file)
+                    .ok_or_else(|| invalid("linear_key_file: `~` needs HOME set".to_string()))?,
+            ),
+            None => None,
+        };
         Ok(Self {
             path: path.to_path_buf(),
             default,
             harnesses,
             agents,
             pickup,
+            linear_key_file,
         })
     }
 
@@ -261,6 +272,11 @@ impl Config {
         fs::write(&partial, text).map_err(io)?;
         fs::rename(&partial, path).map_err(io)?;
         Ok(agents)
+    }
+
+    /// The file holding the Linear API key, when the config names one.
+    pub fn linear_key_file(&self) -> Option<&Path> {
+        self.linear_key_file.as_deref()
     }
 
     /// The repos' pickup rules, and the cap on what they start.

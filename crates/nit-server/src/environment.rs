@@ -8,7 +8,7 @@
 //! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the user's own |
 //! | `NIT_LINEAR_URL` | Linear's GraphQL endpoint, for a stand-in | Linear's own |
 //! | `NIT_PICKUP_INTERVAL` | Seconds between looks for issues to pick up | `60` |
-//! | `LINEAR_API_KEY` | The Linear API key nit reads and moves issues with | none: Linear is not read |
+//! | `LINEAR_API_KEY` | The Linear API key, over the config's `linear_key_file` | the config's |
 //! | `LINEAR_API_KEY_FILE` | A file holding it, when it is not set itself | |
 
 use std::env;

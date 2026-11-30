@@ -1,8 +1,12 @@
 //! [`Linear`] — Linear as one connection sees it: what nit asks of it.
 
-use nit_api::linear::StateKind;
+use std::io;
+use std::path::PathBuf;
+
 use serde_json::{json, Map, Value};
 
+use nit_api::linear::StateKind;
+use nit_core::config::ConfigError;
 use nit_core::names::IssueId;
 
 use super::client::mutations::update_issue_status::UpdateIssueStatus;
@@ -17,10 +21,21 @@ use super::issue::{Issue, IssueFilter};
 /// How many issues one listing asks Linear for.
 const PAGE: i32 = 100;
 
-/// nit was started without a Linear key.
-#[derive(Debug, Clone, Copy, thiserror::Error)]
-#[error("nit has no Linear key: start its daemon with LINEAR_API_KEY (or LINEAR_API_KEY_FILE) set")]
-pub struct NoKey;
+/// Why nit has no Linear key to use.
+#[derive(Debug, thiserror::Error)]
+pub enum KeyError {
+    #[error(
+        "nit has no Linear key: set `linear_key_file` in the config (`nit config edit`), or \
+         start its daemon with LINEAR_API_KEY set"
+    )]
+    None,
+    #[error("the Linear key file {path}: {error}")]
+    Unreadable { path: PathBuf, error: io::Error },
+    #[error("the Linear key file {0} is empty")]
+    Empty(PathBuf),
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+}
 
 /// Who a key is, as Linear says.
 #[derive(Debug, Clone)]

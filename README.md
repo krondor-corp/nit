@@ -197,10 +197,16 @@ prompt, or a Linear issue and its documents) is given after it.
 ## Linear
 
 nit reads issues from Linear, and the documents they link to, with one
-API key, which its daemon is started with: `LINEAR_API_KEY`, or
-`LINEAR_API_KEY_FILE` naming a file that holds it. nit keeps it
-nowhere. A daemon started in the background has the environment of the
-shell that started it; installed as a service, it is the service's.
+API key, which nit keeps nowhere. Name a file holding it in the config,
+read each time it is needed (a new key needs no restart):
+
+```toml
+linear_key_file = "~/.config/nit/linear-key"   # top of config.toml; keep it 0600
+```
+
+A daemon started with `LINEAR_API_KEY` (or `LINEAR_API_KEY_FILE`) in its
+environment uses that instead. One started in the background has the
+environment of the shell that started it.
 
 ```bash
 nit issue ls --team KRO --project zim --state unstarted --label bot

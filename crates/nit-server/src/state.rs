@@ -1,5 +1,6 @@
 //! Shared application state.
 
+use std::fs;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -14,7 +15,7 @@ use nit_api::{agents, linear, repos, server, threads, worktrees};
 
 use crate::database::Database;
 use crate::environment::Environment;
-use crate::linear::{Linear, NoKey};
+use crate::linear::{KeyError, Linear};
 use crate::mux::Multiplexer;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
@@ -86,9 +87,26 @@ impl AppState {
     /// The machine's config, as the file says now: an edit needs no
     /// restart. Reading it runs nothing, but it is file work, so it is
     /// done off the async threads.
-    /// Linear, with the daemon's key.
-    pub fn linear(&self) -> Result<Linear, NoKey> {
-        let key = self.environment.linear_key.as_deref().ok_or(NoKey)?;
+    /// Linear, with nit's key: the daemon's `LINEAR_API_KEY` if it was
+    /// started with one, else the file the config names, read now (so a
+    /// new key needs no restart).
+    pub async fn linear(&self) -> Result<Linear, KeyError> {
+        if let Some(key) = &self.environment.linear_key {
+            return Ok(Linear::new(&self.environment.linear_url, key));
+        }
+        let config = self.config().await?;
+        let path = config
+            .linear_key_file()
+            .ok_or(KeyError::None)?
+            .to_path_buf();
+        let read = fs::read_to_string(&path).map_err(|error| KeyError::Unreadable {
+            path: path.clone(),
+            error,
+        })?;
+        let key = read.trim();
+        if key.is_empty() {
+            return Err(KeyError::Empty(path));
+        }
         Ok(Linear::new(&self.environment.linear_url, key))
     }
 

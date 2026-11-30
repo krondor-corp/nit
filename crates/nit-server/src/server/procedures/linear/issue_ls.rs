@@ -32,7 +32,7 @@ impl Procedure for IssueLs {
             mine: self.mine,
             ..IssueFilter::team(TeamKey::parse(&self.team)?)
         };
-        let issues = ctx.state.linear()?.issues(&wanted).await?;
+        let issues = ctx.state.linear().await?.issues(&wanted).await?;
         Ok(IssueLsOutput {
             issues: issues
                 .into_iter()

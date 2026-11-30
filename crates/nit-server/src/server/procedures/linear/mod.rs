@@ -9,10 +9,10 @@ use nit_core::names::IssueId;
 
 use super::{Ctx, ProcedureError};
 use crate::linear::client::LinearError;
-use crate::linear::{Document, Issue, NoKey};
+use crate::linear::{Document, Issue, KeyError};
 
-impl From<NoKey> for ProcedureError {
-    fn from(e: NoKey) -> Self {
+impl From<KeyError> for ProcedureError {
+    fn from(e: KeyError) -> Self {
         ProcedureError::failed(e)
     }
 }
@@ -32,7 +32,7 @@ impl Found {
         ctx: &Ctx<'_>,
         id: &IssueId,
     ) -> Result<(Issue, Vec<Document>), ProcedureError> {
-        let linear = ctx.state.linear()?;
+        let linear = ctx.state.linear().await?;
         let Some(issue) = linear.issue(id).await? else {
             return Err(ProcedureError::Failed(format!("no issue `{id}` in Linear")));
         };

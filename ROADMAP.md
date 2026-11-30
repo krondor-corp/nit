@@ -55,8 +55,9 @@ and still describe a central server with workspaces and shared context.
 
 - **Everything the user sets is under `nit config`**: the config
   file, agents and hooks, the system prompt. Secrets are not: the
-  Linear key is the daemon's environment (`LINEAR_API_KEY`), one per
-  nit, stored nowhere (decided 2026-11-30).
+  Linear key is a file the config names (`linear_key_file`), read at
+  each use, or the daemon's `LINEAR_API_KEY`; one per nit, stored by
+  nit nowhere (decided 2026-11-30).
 - **The schema is one initial migration while nit has one user**, who
   wipes and resets a server at will (decided 2026-11-30): a change is
   made to it, not added after it, until there is data worth keeping.

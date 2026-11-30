@@ -15,9 +15,10 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # After adding a harness, `nit config agent setup` puts nit's hooks in its
 # settings.
 
-# These two go here, above the first [section].
+# These go here, above the first [section].
 # default = "claude"                # the agent a spawn gets if it names none
 # max_workers = 3                   # the most picked-up workers at once (see below)
+# linear_key_file = "~/.config/nit/linear-key"   # the Linear API key; keep it 0600
 
 [harnesses.claude]
 provider = "claude-code"
