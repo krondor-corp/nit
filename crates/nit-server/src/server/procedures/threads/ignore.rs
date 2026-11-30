@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use nit_api::threads::ThreadInfo;
 
-use super::{answerable, info, thread_id};
+use super::{answerable, info, snapshot_now, thread_id};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::threads::Thread;
 
@@ -27,7 +27,8 @@ impl Procedure for ThreadIgnore {
         let db = &ctx.state.db;
         let mut thread = Thread::named(thread_id(&self.thread)?, db).await?;
         answerable(&thread, ctx)?;
-        thread.ignore(&self.why, db).await?;
+        let snapshot = snapshot_now(thread.worktree(), ctx).await;
+        thread.ignore(&self.why, snapshot.as_ref(), db).await?;
         info(&thread, db).await
     }
 }

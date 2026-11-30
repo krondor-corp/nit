@@ -1,5 +1,5 @@
-//! The middle pane: the opened worker's diff, unified and coloured, with
-//! a mark beside every line a thread is on.
+//! A diff, unified and coloured: the worker's, with a mark beside every
+//! line a thread is on; or what changed by one message of a thread.
 
 use nit_api::threads::{ThreadInfo, ThreadState};
 use ratatui::layout::Rect;
@@ -9,35 +9,24 @@ use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
 
 use super::palette;
-use crate::tui::app::{App, Focus, WorkerView};
+use super::when::when;
+use crate::tui::app::{App, DiffOf, DiffView, Page};
 use crate::tui::diff::{Change, Row, RowKind};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
-    let focused = app.focus == Focus::Diff;
-    let border = Style::new().fg(if focused {
-        palette::FOCUSED
-    } else {
-        palette::DIM
-    });
-    let Some(worker) = app.worker().cloned() else {
-        let block = Block::bordered().border_style(border);
-        frame.render_widget(Paragraph::new("").block(block), area);
-        return;
-    };
-    let threads: Vec<ThreadInfo> = app.feed.threads_of(&worker).cloned().collect();
-    let review = app.reviews.get(&worker.id).map(|r| r.threads.len());
     let height = area.height.saturating_sub(2) as usize;
     app.diff_height = height;
-    let Some(view) = app.views.get_mut(&worker.id) else {
-        let title = format!(" {}/{} ", worker.repo, worker.branch);
-        let hint = "enter: open its diff, from a snapshot of its worktree as it is now";
-        let block = Block::bordered().title(title).border_style(border);
-        frame.render_widget(
-            Paragraph::new(Span::styled(hint, palette::DIM)).block(block),
-            area,
-        );
+    let title = title(app);
+    let threads: Vec<ThreadInfo> = match (&app.page, app.worker()) {
+        (Page::Diff(page), Some(worker)) if matches!(page.of, DiffOf::Worker) => {
+            app.feed.threads_of(worker).cloned().collect()
+        }
+        _ => Vec::new(),
+    };
+    let Page::Diff(page) = &mut app.page else {
         return;
     };
+    let view = &mut page.view;
     if view.cursor < view.top {
         view.top = view.cursor;
     } else if view.cursor >= view.top + height {
@@ -45,11 +34,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     }
     let view = &*view;
     let selection = view.mark.map(|_| view.selection());
-    let lines: Vec<Line> = (view.top..view.rows().len().min(view.top + height))
+    let mut lines: Vec<Line> = (view.top..view.rows().len().min(view.top + height))
         .map(|at| {
             let row = &view.rows()[at];
             let mut line = row_line(view, row, &view.coloured[at], &threads);
-            if focused && at == view.cursor {
+            if at == view.cursor {
                 line.style = line.style.bg(palette::CURSOR_BG);
             } else if selection.as_ref().is_some_and(|s| s.contains(&at)) {
                 line.style = line.style.bg(palette::SELECTED_BG);
@@ -57,31 +46,62 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
             line
         })
         .collect();
+    if view.rows().is_empty() {
+        lines.push(Line::styled("  no changes", palette::DIM));
+    }
     let block = Block::bordered()
-        .title(title(&worker.repo, &worker.branch, view, review))
-        .border_style(border);
+        .title(title)
+        .border_style(Style::new().fg(palette::FOCUSED));
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn title(repo: &str, branch: &str, view: &WorkerView, review: Option<usize>) -> String {
-    let short = |sha: &str| sha.chars().take(7).collect::<String>();
-    let what = match view.since {
-        true => format!("since {}", short(&view.from)),
-        false => format!("from {}", view.from),
+fn title(app: &App) -> String {
+    let Page::Diff(page) = &app.page else {
+        return String::new();
     };
-    let mut title = format!(
-        " {repo}/{branch} · {} files {what} · snapshot {} ",
-        view.diff.files(),
-        short(&view.snapshot)
-    );
-    if let Some(held) = review {
-        title.push_str(&format!("· reviewing, {held} held "));
+    let view = &page.view;
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    match &page.of {
+        DiffOf::Worker => {
+            let worker = app.worker();
+            let branch = worker.map_or("", |w| w.branch.as_str());
+            let mut title = format!(
+                " {branch} · {} → now · {} · snapshot {} ",
+                view.from,
+                view.diff.summary(),
+                short(&view.snapshot)
+            );
+            let held = worker
+                .and_then(|w| app.reviews.get(&w.id))
+                .map(|r| r.threads.len());
+            if let Some(held) = held {
+                title.push_str(&format!("· reviewing, {held} held "));
+            }
+            title
+        }
+        DiffOf::Message(conversation) => {
+            let said = app
+                .feed
+                .thread(&conversation.thread)
+                .and_then(|thread| thread.messages.get(conversation.at));
+            match said {
+                Some(message) => format!(
+                    " what changed by {}'s message, {} · {} ",
+                    message.author,
+                    when(&message.created_at),
+                    view.diff.summary()
+                ),
+                None => format!(
+                    " since the last message, up to now · {} ",
+                    view.diff.summary()
+                ),
+            }
+        }
     }
-    title
 }
 
 fn row_line<'a>(
-    view: &WorkerView,
+    view: &DiffView,
     row: &Row,
     code: &[Span<'static>],
     threads: &[ThreadInfo],
@@ -95,17 +115,6 @@ fn row_line<'a>(
         None => Span::raw("  "),
     };
     match &row.kind {
-        RowKind::Worker => {
-            let text = match here.len() {
-                0 => "◆ on the worker: no threads (C to start one)".to_string(),
-                1 => "◆ on the worker: 1 thread".to_string(),
-                n => format!("◆ on the worker: {n} threads"),
-            };
-            Line::from(vec![
-                mark,
-                Span::styled(text, Style::new().add_modifier(Modifier::BOLD)),
-            ])
-        }
         RowKind::File { added, removed } => Line::from(vec![
             mark,
             Span::styled(

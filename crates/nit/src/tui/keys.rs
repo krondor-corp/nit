@@ -1,5 +1,7 @@
 //! Keys: vim's where vim has one. What each key does is [`Action`]; the
-//! help screen ([`HELP`]) is the same table, read by a person.
+//! help screen ([`HELP`]) is the same table, read by a person. What a key
+//! means can depend on where you are (`c` starts a thread on a worker's
+//! diff, and replies inside one); `App::handle` decides.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -8,8 +10,6 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 pub enum Action {
     Quit,
     Help,
-    /// Between the list and the diff.
-    SwitchPane,
     Down,
     Up,
     HalfPageDown,
@@ -18,32 +18,19 @@ pub enum Action {
     Bottom,
     NextFile,
     PrevFile,
-    NextThread,
-    PrevThread,
-    /// Open what is under the cursor: a worker's diff, or a thread in it.
+    /// Go into what is under the cursor: a thread, a message's changes.
     Open,
-    /// Leave a selection, or the diff for the list.
+    /// Leave a selection, or go back up.
     Back,
     /// Start or end selecting lines.
     Select,
-    /// Comment on what is under the cursor or selected.
+    /// Write: a new thread, or the next message in the one you are in.
     Comment,
-    /// Comment on the worker, not on code.
-    CommentWorker,
-    /// Say more in the thread shown: it goes back to the agent, and a
-    /// closed thread is reopened.
-    Reply,
     Resolve,
     Ignore,
-    MarkRead,
-    /// The next of the threads shown, when more than one is on a line.
-    NextOfHere,
     /// Start a review, or send the open one.
     Review,
-    /// What changed since the snapshot shown, or back to everything
-    /// since the base.
-    Since,
-    /// Take a new snapshot.
+    /// Look again: a new snapshot of the worker.
     Update,
     /// Open the worker's session in its multiplexer.
     Session,
@@ -53,6 +40,14 @@ pub enum Action {
     NewWork,
     /// In new work: the next agent to start it with.
     Agent,
+    NextWorker,
+    PrevWorker,
+    /// The repo's nth worker, from 1.
+    Worker(usize),
+    /// The worker's whole diff, from its base to now.
+    WorkerDiff,
+    /// The next way to sort threads.
+    Sort,
 }
 
 /// The help screen: keys, and what they do.
@@ -60,26 +55,23 @@ pub const HELP: &[(&str, &str)] = &[
     ("j k", "down, up"),
     ("ctrl-d ctrl-u", "half a page down, up"),
     ("g G", "top, bottom"),
-    ("] [", "next, previous file"),
-    ("n N", "next, previous thread"),
-    ("enter l", "open a worker, or a thread in its diff"),
-    ("esc h", "leave a selection, or go back to the list"),
-    ("tab", "the other pane"),
-    ("v", "select lines"),
-    ("c", "comment on the line, lines, file or worker"),
-    ("C", "comment on the worker"),
-    ("r", "reply in the thread (reopens a closed one)"),
+    ("tab shift-tab", "next, previous worker"),
+    ("1-9", "the worker with that number"),
+    ("enter l", "into a thread; into a message's changes"),
+    ("esc h", "leave a selection, or go back"),
+    ("c", "write: a new thread on a worker, a reply in a thread"),
+    ("v", "select lines (c then quotes them)"),
     ("x", "resolve the thread"),
     ("i", "ignore the thread"),
-    ("m", "mark the thread read"),
-    ("t", "the next thread on this line"),
-    ("R", "start a review, or send it"),
-    ("s", "what changed since this snapshot, or all of it"),
-    ("u", "take a new snapshot"),
+    ("s", "sort threads: by state, or most recent"),
+    ("d", "the worker's whole diff, base to now"),
+    ("] [", "next, previous file"),
+    ("R", "start a review on the worker's diff, or send it"),
+    ("u", "look again (a new snapshot)"),
     ("o", "open the worker's session"),
-    ("p", "choose the repo"),
     ("S", "new work: a task, or one of the repo's issues"),
     ("a", "in new work: which agent starts it"),
+    ("p", "choose the repo"),
     ("?", "this help"),
     ("q", "quit"),
 ];
@@ -94,7 +86,9 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         _ if ctrl => return None,
         KeyCode::Char('q') => Action::Quit,
         KeyCode::Char('?') => Action::Help,
-        KeyCode::Tab => Action::SwitchPane,
+        KeyCode::Tab => Action::NextWorker,
+        KeyCode::BackTab => Action::PrevWorker,
+        KeyCode::Char(n @ '1'..='9') => Action::Worker(n as usize - '0' as usize),
         KeyCode::Char('j') | KeyCode::Down => Action::Down,
         KeyCode::Char('k') | KeyCode::Up => Action::Up,
         KeyCode::PageDown => Action::HalfPageDown,
@@ -103,20 +97,15 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('G') | KeyCode::End => Action::Bottom,
         KeyCode::Char(']') => Action::NextFile,
         KeyCode::Char('[') => Action::PrevFile,
-        KeyCode::Char('n') => Action::NextThread,
-        KeyCode::Char('N') => Action::PrevThread,
         KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => Action::Open,
         KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => Action::Back,
         KeyCode::Char('v') => Action::Select,
         KeyCode::Char('c') => Action::Comment,
-        KeyCode::Char('C') => Action::CommentWorker,
-        KeyCode::Char('r') => Action::Reply,
         KeyCode::Char('x') => Action::Resolve,
         KeyCode::Char('i') => Action::Ignore,
-        KeyCode::Char('m') => Action::MarkRead,
-        KeyCode::Char('t') => Action::NextOfHere,
+        KeyCode::Char('s') => Action::Sort,
+        KeyCode::Char('d') => Action::WorkerDiff,
         KeyCode::Char('R') => Action::Review,
-        KeyCode::Char('s') => Action::Since,
         KeyCode::Char('u') => Action::Update,
         KeyCode::Char('o') => Action::Session,
         KeyCode::Char('p') => Action::Repos,
@@ -155,6 +144,12 @@ mod tests {
     }
 
     #[test]
+    fn a_number_is_that_worker() {
+        assert_eq!(action(key(KeyCode::Char('3'))), Some(Action::Worker(3)));
+        assert_eq!(action(key(KeyCode::Char('0'))), None);
+    }
+
+    #[test]
     fn every_key_on_the_help_screen_does_something() {
         for (keys, what) in HELP {
             for word in keys.split(' ') {
@@ -162,6 +157,7 @@ mod tests {
                     "enter" => key(KeyCode::Enter),
                     "esc" => key(KeyCode::Esc),
                     "tab" => key(KeyCode::Tab),
+                    "shift-tab" => key(KeyCode::BackTab),
                     w if w.starts_with("ctrl-") => ctrl(w.chars().last().unwrap()),
                     w => key(KeyCode::Char(w.chars().next().unwrap())),
                 };

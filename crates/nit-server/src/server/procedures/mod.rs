@@ -312,6 +312,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<workers::open::WorkerOpen>()
         .with::<workers::report::WorkerReport>()
         .with::<worktrees::snapshot::WorktreeSnapshot>()
+        .with::<worktrees::diff::WorktreeDiff>()
         .with::<threads::comment::ThreadComment>()
         .with::<threads::follow_up::ThreadFollowUp>()
         .with::<threads::close::ThreadClose>()

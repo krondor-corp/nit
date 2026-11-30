@@ -1,5 +1,6 @@
 //! [`Compose`] — something you are writing in your editor: a comment
-//! that starts a thread, or more in one.
+//! that starts a thread, the next message in one, or a new worker's
+//! prompt.
 
 use super::anchor::Anchor;
 
@@ -17,8 +18,12 @@ pub enum Compose {
         /// The snapshot its lines are of.
         snapshot: String,
     },
-    /// More in a thread: a reply, or reopening one that was closed.
-    FollowUp { thread: String },
+    /// The next message in a thread (reopening it, if it was closed),
+    /// quoting lines of a snapshot when it is about them.
+    Reply {
+        thread: String,
+        quote: Option<(Anchor, String)>,
+    },
     /// The prompt for a new worker on `branch`.
     Spawn {
         repo: String,

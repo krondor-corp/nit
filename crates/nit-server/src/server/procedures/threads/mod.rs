@@ -16,14 +16,19 @@ pub mod read;
 pub mod reply;
 pub mod resolve;
 
+use std::path::Path;
+
 use uuid::Uuid;
 
 use nit_api::threads::{Lines, MessageInfo, ThreadInfo};
+use nit_core::checkout::Snapshot;
+use nit_core::names::CommitId;
 
 use super::{timestamp, Caller, Ctx, ProcedureError};
 use crate::database::Database;
 use crate::tasks::DeliverThreads;
-use crate::threads::{DeliveryError, ReviewError, Thread, ThreadError};
+use crate::threads::{Anchor, DeliveryError, ReviewError, Thread, ThreadError};
+use crate::worktrees::Worktree;
 
 impl From<ThreadError> for ProcedureError {
     fn from(e: ThreadError) -> Self {
@@ -65,6 +70,87 @@ fn answerable(thread: &Thread, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
     }
 }
 
+/// A snapshot of `worktree` as it is now, for a message said in it: what
+/// changed between two messages is the diff between theirs. None when
+/// there is no worktree or it can't be taken; a message is never refused
+/// for want of one.
+async fn snapshot_now(worktree: Option<Uuid>, ctx: &Ctx<'_>) -> Option<CommitId> {
+    let worktree = Worktree::find_by_id(worktree?, &ctx.state.db)
+        .await
+        .ok()??;
+    let dir = worktree.path()?.to_path_buf();
+    let owner = worktree.id().to_string();
+    let taken = ProcedureError::blocking(move || {
+        Snapshot::take(&dir, &owner).map_err(ProcedureError::failed)
+    })
+    .await;
+    match taken {
+        Ok(snapshot) => Some(snapshot.commit().clone()),
+        Err(e) => {
+            tracing::warn!("no snapshot for a message in {}: {e}", worktree.branch());
+            None
+        }
+    }
+}
+
+/// What a message is on: the worker (no `path`), a file, or `lines` of a
+/// file as they were in a `snapshot`, which are quoted, so it reads the
+/// same whatever happens to the branch.
+async fn anchor(
+    path: Option<String>,
+    lines: Option<Lines>,
+    snapshot: Option<&str>,
+    worktree: &Worktree,
+) -> Result<Anchor, ProcedureError> {
+    let Some(path) = path else {
+        if lines.is_some() {
+            return Err(ProcedureError::InvalidParams(
+                "lines need the `path` of the file they are in".to_string(),
+            ));
+        }
+        return Ok(Anchor::Worker);
+    };
+    if Path::new(&path).is_absolute() || path.split('/').any(|part| part == "..") {
+        return Err(ProcedureError::InvalidParams(format!(
+            "path: `{path}` is not a path inside the worktree"
+        )));
+    }
+    let Some(lines) = lines else {
+        return Ok(Anchor::File { path });
+    };
+    let Some(raw) = snapshot else {
+        return Err(ProcedureError::InvalidParams(
+            "lines need the `snapshot` they are of: take one with worktree_snapshot".to_string(),
+        ));
+    };
+    let snapshot = CommitId::parse(raw)?;
+    let Some(dir) = worktree.path().map(Path::to_path_buf) else {
+        return Err(ProcedureError::failed(
+            "the worktree is not there to read lines from",
+        ));
+    };
+    let (of, file) = (snapshot.clone(), path.clone());
+    let quote = ProcedureError::blocking(move || {
+        Snapshot::of(of)
+            .lines(&dir, &file, lines.start, lines.end)
+            .map_err(ProcedureError::failed)
+    })
+    .await?
+    .ok_or_else(|| {
+        ProcedureError::InvalidParams(format!(
+            "lines {}-{} of `{path}` are not in snapshot {snapshot}",
+            lines.start, lines.end
+        ))
+    })?;
+    Ok(Anchor::Lines {
+        path,
+        start: lines.start,
+        end: lines.end,
+        snapshot,
+        quote,
+    })
+}
+
 /// A thread's id, as the caller gave it.
 fn thread_id(raw: &str) -> Result<Uuid, ProcedureError> {
     Uuid::parse_str(raw)
@@ -80,6 +166,10 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
         .map(|message| MessageInfo {
             author: message.author(),
             body: message.body().to_string(),
+            snapshot: message.snapshot().map(str::to_string),
+            path: message.path().map(str::to_string),
+            lines: message.lines().map(|(start, end)| Lines { start, end }),
+            quote: message.quote().map(str::to_string),
             created_at: timestamp(&message.created_at()),
         })
         .collect();

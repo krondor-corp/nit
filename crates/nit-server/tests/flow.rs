@@ -58,6 +58,7 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "worker_send",
             "worker_spawn",
             "worktree_create",
+            "worktree_diff",
             "worktree_ls",
             "worktree_rm",
             "worktree_snapshot",

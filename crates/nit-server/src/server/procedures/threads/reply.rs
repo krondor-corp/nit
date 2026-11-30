@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use nit_api::threads::ThreadInfo;
 
-use super::{answerable, info, thread_id};
+use super::{answerable, info, snapshot_now, thread_id};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::threads::Thread;
 
@@ -26,7 +26,8 @@ impl Procedure for ThreadReply {
         let db = &ctx.state.db;
         let mut thread = Thread::named(thread_id(&self.thread)?, db).await?;
         answerable(&thread, ctx)?;
-        thread.reply(&self.body, db).await?;
+        let snapshot = snapshot_now(thread.worktree(), ctx).await;
+        thread.reply(&self.body, snapshot.as_ref(), db).await?;
         info(&thread, db).await
     }
 }

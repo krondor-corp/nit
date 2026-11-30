@@ -53,5 +53,17 @@ pub struct Lines {
 pub struct MessageInfo {
     pub author: Author,
     pub body: String,
+    /// The worktree when it was said: what changed between two messages
+    /// is the diff between their snapshots (worktree_diff).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<String>,
+    /// The file it quotes from, when it quotes code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Lines>,
+    /// The lines it is about, as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
     pub created_at: String,
 }

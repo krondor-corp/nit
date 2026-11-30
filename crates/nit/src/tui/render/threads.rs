@@ -1,0 +1,88 @@
+//! A worker's threads: one line each, sorted, with whose move it is.
+
+use nit_api::threads::{Author, ThreadInfo, ThreadState};
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, List, ListItem, ListState};
+use ratatui::Frame;
+
+use super::palette;
+use super::when::when;
+use crate::tui::app::App;
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
+    let threads = app.threads();
+    let mut items: Vec<ListItem> = threads.iter().map(|t| ListItem::new(line(t))).collect();
+    if items.is_empty() {
+        items.push(ListItem::new(Span::styled(
+            "  no threads: c starts one on the worker, d shows its diff",
+            palette::DIM,
+        )));
+    }
+    let title = match app.worker() {
+        Some(worker) => {
+            let doing = match &worker.activity {
+                Some(activity) => format!("{} · {activity}", worker.state),
+                None => worker.state.to_string(),
+            };
+            let agent = worker.agent.as_deref().unwrap_or("?");
+            format!(
+                " {} · {doing} · {agent} · threads {} (s) ",
+                worker.branch, app.sort
+            )
+        }
+        None => " no worker ".to_string(),
+    };
+    let list = List::new(items)
+        .block(
+            Block::bordered()
+                .title(title)
+                .border_style(Style::new().fg(palette::FOCUSED)),
+        )
+        .highlight_style(
+            Style::new()
+                .bg(palette::SELECTED_BG)
+                .add_modifier(Modifier::BOLD),
+        );
+    let selected = (!threads.is_empty()).then_some(app.threads_at);
+    let mut state = ListState::default().with_selected(selected);
+    frame.render_stateful_widget(list, area, &mut state);
+}
+
+/// What a thread is on, briefly.
+pub fn on(thread: &ThreadInfo) -> String {
+    match (&thread.path, thread.lines) {
+        (Some(path), Some(l)) if l.start == l.end => format!("{path}:{}", l.start),
+        (Some(path), Some(l)) => format!("{path}:{}-{}", l.start, l.end),
+        (Some(path), None) => path.clone(),
+        (None, _) => "the worker".to_string(),
+    }
+}
+
+fn line(thread: &ThreadInfo) -> Line<'_> {
+    let last = thread.messages.last();
+    let who = match last.map(|m| m.author) {
+        Some(Author::You) => "you",
+        Some(Author::Agent) => "agent",
+        Some(Author::Nit) => "nit",
+        None => "",
+    };
+    let said = last.and_then(|m| m.body.lines().next()).unwrap_or_default();
+    let closed = matches!(thread.state, ThreadState::Resolved | ThreadState::Ignored);
+    let text = match (thread.unread, closed) {
+        (true, _) => Style::new().add_modifier(Modifier::BOLD),
+        (false, true) => Style::new().fg(palette::DIM),
+        (false, false) => Style::new(),
+    };
+    Line::from(vec![
+        Span::styled(
+            format!("● {:<10}", thread.state.as_str()),
+            palette::thread(thread.state),
+        ),
+        Span::styled(format!("{:<22} ", on(thread)), palette::DIM),
+        Span::styled(format!("{who}: "), palette::DIM),
+        Span::styled(said.to_string(), text),
+        Span::styled(format!("  {}", when(&thread.updated_at)), palette::DIM),
+    ])
+}

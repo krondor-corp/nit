@@ -146,21 +146,28 @@ name = "opus"              # which agent works on this repo
 
 `nit` alone opens the terminal UI, on one repo: the one you run it in,
 else the last one you were on. `p` picks another (type to narrow it);
-the title counts what waits in the others. On the left are the repo's
-inbox (threads with something you haven't seen, and workers that
-stopped) and its workers. Open a worker (`enter`) to see its diff against its base,
-from a snapshot of its worktree as it is now, uncommitted work
-included. Below the diff is the thread under the cursor.
+the top line counts what waits in the others. Also on the top line are
+the repo's workers, as tabs in the order they were started: `tab` and
+`shift-tab` move between them, `1`-`9` jump.
 
-Select lines with `v` and comment with `c`; `c` on a file's header
-comments on the file, and `C` on the worker. The comment goes to the
-agent when it next stops, or straight away if it is idle. Agents answer
-through nit's MCP tools, each only its own worker's threads, and the
-answer shows up in your inbox. `r`
-replies (and reopens a closed thread), `x` resolves, `i` ignores. `R`
-starts a review: comments are held until `R` sends them together. `s`
-shows only what changed since the snapshot on screen. `o` opens the
-worker's session. `?` lists every key.
+For the worker you are on, you see its threads, those waiting on you
+first (`s` sorts by most recent instead). `enter` opens one: its
+messages in order, and under each what had changed in the worktree by
+then (every message keeps a snapshot of it); last, what changed since,
+up to now. `enter` on a message opens its changes as a diff; `esc` goes
+back up. `d` shows the worker's whole diff, from its base to now,
+uncommitted work included.
+
+`c` writes, and where you are decides what: on the worker's threads, a
+new thread on the worker; on its diff, a new thread on the lines
+selected (`v`) or the file; inside a thread, the next message in it; on
+a message's changes, the next message, quoting the lines selected.
+Replies never branch: a thread is one conversation. It goes to the
+agent when it next stops, or straight away if it is idle; a closed
+thread is reopened. Agents answer through nit's MCP tools, each only
+its own worker's threads. `x` resolves, `i` ignores. On the worker's
+diff, `R` starts a review: comments are held until `R` sends them
+together. `o` opens the worker's session. `?` lists every key.
 
 `S` starts new work in the repo. The first line is a task: name a
 branch, then say what to do in your editor. Below it is every open

@@ -341,8 +341,16 @@ procedure doesn't.
 - **Writing is your editor** (`Draft`), with what you write against
   below git's scissors line. A draft the daemon refuses is kept, and
   where is said.
-- **It is on one repo** (`App::repo`): the list is that repo's inbox and
-  workers; the picker (`p`) changes it. Which repo it was last on is
+- **It is on one repo, and one worker** (`App::repo`, `App::worker`):
+  the workers are tabs; the picker (`p`) changes the repo. For the
+  worker it shows a `Page`: its threads, a thread (`Conversation`), or
+  a diff (`DiffPage`, the worker's or one message's). Keys mean what
+  fits the page: `c` is a new thread from the worker, and the next
+  message inside a thread.
+- **Every message keeps a snapshot** of the worktree as it was said;
+  what changed by a message is `worktree_diff` from the one before (the
+  first, from the base). A reply may quote lines of the snapshot shown;
+  it never starts a thread of its own. Which repo it was last on is
   the TUI's own memory (`tui/last.rs`, a file beside the daemon's
   data), the one thing it keeps itself; anything of nit's is a
   procedure.

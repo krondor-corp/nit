@@ -14,7 +14,7 @@ use nit_api::threads::{Author, Outcome, ThreadState};
 use nit_core::names::{Branch, CommitId, RepoName};
 
 use super::delivery::DeliveredBy;
-use super::message::Message;
+use super::message::{Message, Said};
 use super::review::Review;
 use crate::database::{Database, DbText, DbUuid};
 use crate::worktrees::Worktree;
@@ -86,6 +86,8 @@ pub struct NewThread<'a> {
     /// Who started it, and what they said.
     pub author: Author,
     pub body: &'a str,
+    /// The worktree as they saw it: its first message's snapshot.
+    pub snapshot: Option<&'a CommitId>,
 }
 
 impl Thread {
@@ -193,7 +195,11 @@ impl Thread {
         .bind(now)
         .execute(&**db)
         .await?;
-        Message::create(id.into(), new.author, new.body, db).await?;
+        let said = Said {
+            snapshot: new.snapshot,
+            ..Said::just(new.author, new.body)
+        };
+        Message::create(id.into(), &said, db).await?;
         Self::by_id(id, db).await
     }
 
@@ -333,9 +339,16 @@ impl Thread {
         self.set(ThreadState::Pending, false, db).await
     }
 
-    /// The agent says something: the thread waits on you.
-    pub async fn reply(&mut self, body: &str, db: &Database) -> Result<(), ThreadError> {
-        self.agent_says(ThreadState::Answered, body, db).await
+    /// The agent says something: the thread waits on you. `snapshot` is
+    /// its worktree as it said it, here and in the agent's other answers.
+    pub async fn reply(
+        &mut self,
+        body: &str,
+        snapshot: Option<&CommitId>,
+        db: &Database,
+    ) -> Result<(), ThreadError> {
+        self.agent_says(ThreadState::Answered, body, snapshot, db)
+            .await
     }
 
     /// The agent says it is done, how, and which commit did it.
@@ -343,9 +356,11 @@ impl Thread {
         &mut self,
         how: &str,
         commit: Option<&CommitId>,
+        snapshot: Option<&CommitId>,
         db: &Database,
     ) -> Result<(), ThreadError> {
-        self.agent_says(ThreadState::Resolved, how, db).await?;
+        self.agent_says(ThreadState::Resolved, how, snapshot, db)
+            .await?;
         if let Some(commit) = commit {
             sqlx::query("UPDATE threads SET addressed_by = ? WHERE id = ?")
                 .bind(commit.as_str())
@@ -358,8 +373,14 @@ impl Thread {
     }
 
     /// The agent will not act on it, and says why.
-    pub async fn ignore(&mut self, why: &str, db: &Database) -> Result<(), ThreadError> {
-        self.agent_says(ThreadState::Ignored, why, db).await
+    pub async fn ignore(
+        &mut self,
+        why: &str,
+        snapshot: Option<&CommitId>,
+        db: &Database,
+    ) -> Result<(), ThreadError> {
+        self.agent_says(ThreadState::Ignored, why, snapshot, db)
+            .await
     }
 
     /// Hand it to you to decide: by the agent, or by nit for an agent that
@@ -371,14 +392,14 @@ impl Thread {
         db: &Database,
     ) -> Result<(), ThreadError> {
         self.open_or_refused()?;
-        Message::create(self.id(), by, note, db).await?;
+        Message::create(self.id(), &Said::just(by, note), db).await?;
         self.set(ThreadState::Escalated, true, db).await?;
         Ok(())
     }
 
     /// You say more: it goes back to the agent, reopened if it was closed.
-    pub async fn follow_up(&mut self, body: &str, db: &Database) -> Result<(), sqlx::Error> {
-        Message::create(self.id(), Author::You, body, db).await?;
+    pub async fn follow_up(&mut self, said: &Said<'_>, db: &Database) -> Result<(), sqlx::Error> {
+        Message::create(self.id(), said, db).await?;
         self.set(ThreadState::Pending, false, db).await
     }
 
@@ -390,7 +411,7 @@ impl Thread {
         db: &Database,
     ) -> Result<(), sqlx::Error> {
         if let Some(reason) = reason {
-            Message::create(self.id(), Author::You, reason, db).await?;
+            Message::create(self.id(), &Said::just(Author::You, reason), db).await?;
         }
         let state = match outcome {
             Outcome::Resolved => ThreadState::Resolved,
@@ -413,10 +434,15 @@ impl Thread {
         &mut self,
         state: ThreadState,
         body: &str,
+        snapshot: Option<&CommitId>,
         db: &Database,
     ) -> Result<(), ThreadError> {
         self.open_or_refused()?;
-        Message::create(self.id(), Author::Agent, body, db).await?;
+        let said = Said {
+            snapshot,
+            ..Said::just(Author::Agent, body)
+        };
+        Message::create(self.id(), &said, db).await?;
         self.set(state, true, db).await?;
         Ok(())
     }

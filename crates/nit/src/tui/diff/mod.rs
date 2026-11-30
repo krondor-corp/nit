@@ -1,7 +1,6 @@
 //! A unified diff, as the daemon's `worktree_snapshot` gives it, read
 //! into the rows the diff pane shows.
 //!
-//! The first row is always the worker's own, for threads on no code.
 //! Each file is a header row, then its hunks; every code row knows its
 //! line numbers, so a selection of rows is a span of lines to comment on.
 
@@ -19,7 +18,7 @@ impl Diff {
     /// Read git's unified diff. What isn't a file, hunk or line of code
     /// (`index`, modes, `\ No newline at end of file`) is skipped.
     pub fn parse(text: &str) -> Self {
-        let mut rows = vec![Row::worker()];
+        let mut rows = Vec::new();
         // Where the current file's header row is, to count into it.
         let mut header: Option<usize> = None;
         let (mut old, mut new) = (0u32, 0u32);
@@ -120,6 +119,27 @@ impl Diff {
             .filter(|row| matches!(row.kind, RowKind::File { .. }))
             .count()
     }
+
+    /// In brief: `src/lib.rs +1 -1`, `3 files +40 -8`, or `no changes`.
+    pub fn summary(&self) -> String {
+        let (mut added, mut removed, mut path) = (0, 0, None);
+        for row in &self.rows {
+            if let RowKind::File {
+                added: a,
+                removed: r,
+            } = row.kind
+            {
+                added += a;
+                removed += r;
+                path = row.path.clone();
+            }
+        }
+        match (self.files(), path) {
+            (0, _) => "no changes".to_string(),
+            (1, Some(path)) => format!("{path} +{added} -{removed}"),
+            (n, _) => format!("{n} files +{added} -{removed}"),
+        }
+    }
 }
 
 /// The new path from `a/x b/y`, the rest of a `diff --git` line: a
@@ -191,20 +211,20 @@ index 0000000..3333333
     }
 
     #[test]
-    fn the_worker_comes_first_then_each_file_with_what_changed_in_it() {
+    fn each_file_comes_with_what_changed_in_it() {
         let diff = Diff::parse(TWO_FILES);
         let rows = diff.rows();
-        assert_eq!(rows[0].kind, RowKind::Worker);
         assert_eq!(
-            rows[1].kind,
+            rows[0].kind,
             RowKind::File {
                 added: 2,
                 removed: 1
             }
         );
-        assert_eq!(rows[1].path.as_deref(), Some("src/lib.rs"));
+        assert_eq!(rows[0].path.as_deref(), Some("src/lib.rs"));
+        assert_eq!(diff.summary(), "2 files +3 -1");
         assert_eq!(
-            rows[2].kind,
+            rows[1].kind,
             RowKind::Hunk("@@ -1,3 +1,4 @@ fn top()".into())
         );
         assert_eq!(diff.files(), 2);
@@ -240,7 +260,9 @@ rename to to.rs
     }
 
     #[test]
-    fn nothing_changed_is_the_worker_alone() {
-        assert_eq!(Diff::parse("").rows(), [Row::worker()]);
+    fn nothing_changed_is_no_rows() {
+        let diff = Diff::parse("");
+        assert_eq!(diff.rows(), []);
+        assert_eq!(diff.summary(), "no changes");
     }
 }

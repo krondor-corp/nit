@@ -1,21 +1,28 @@
 //! [`App`] — the TUI's state, and what each key does to it.
 //!
+//! It is on one repo, and in it on one worker (the tabs). For that
+//! worker it shows a [`Page`]: its threads; one thread, as a
+//! conversation; or a diff, the worker's own or what changed by one
+//! message. `c` writes whatever fits where you are: a new thread from the
+//! worker, the next message from inside a thread.
+//!
 //! Everything it shows is the daemon's: the [`Feed`] it is given about
-//! once a second, and the snapshots it takes when you open a worker.
-//! Everything it does is a procedure call. What has to happen off its
-//! screen (your editor, a worker's session) it hands back as an
-//! [`Outside`] for the loop to run.
+//! once a second, and diffs it reads as you open them. Everything it does
+//! is a procedure call. What has to happen off its screen (your editor, a
+//! worker's session) it hands back as an [`Outside`] for the loop to run.
 
 mod anchor;
 mod compose;
-mod entry;
+mod conversation;
 mod new_work;
 mod outside;
 mod picker;
+mod sort;
 mod view;
 
 use std::collections::HashMap;
 use std::env;
+use std::mem;
 use std::path::PathBuf;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -31,14 +38,15 @@ use nit_api::worktrees::{WorktreeInfo, WorktreeSnapshot};
 
 pub use anchor::{Anchor, AnchorError};
 pub use compose::Compose;
-pub use entry::Entry;
+pub use conversation::{Conversation, Step};
 pub use new_work::{NewWork, Pick};
 pub use outside::Outside;
 pub use picker::Picker;
-pub use view::WorkerView;
+pub use sort::Sort;
+pub use view::DiffView;
 
 use crate::cli::client::{Client, ClientError};
-use crate::tui::diff::RowKind;
+use crate::tui::diff::{Row, RowKind};
 use crate::tui::feed::Feed;
 use crate::tui::highlight::Highlighter;
 use crate::tui::keys::Action;
@@ -47,11 +55,27 @@ use crate::tui::last;
 /// How a failed read of the feed starts, so a later good read clears it.
 const UNREACHABLE: &str = "the daemon did not answer: ";
 
-/// Which pane keys move in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Focus {
-    List,
-    Diff,
+/// What is shown for the worker.
+pub enum Page {
+    /// Its threads.
+    Threads,
+    /// One thread: its messages, and what changed by each.
+    Thread(Conversation),
+    Diff(DiffPage),
+}
+
+pub struct DiffPage {
+    pub view: DiffView,
+    pub of: DiffOf,
+}
+
+/// Whose diff a [`DiffPage`] is.
+pub enum DiffOf {
+    /// The worker's, from its base to now: `c` starts a thread.
+    Worker,
+    /// What changed by a message of a thread (or since the last): `c`
+    /// replies in it. Going back is to the conversation.
+    Message(Conversation),
 }
 
 /// The line at the bottom: what just happened, or what went wrong.
@@ -65,26 +89,23 @@ pub struct App {
     client: Client,
     highlighter: Highlighter,
     pub feed: Feed,
-    /// The repo the TUI is on: only its inbox and workers are listed.
-    /// None only when there are no repos.
+    /// The repo the TUI is on. None only when there are no repos.
     pub repo: Option<String>,
     /// Where the repo chosen is remembered, if anywhere.
     pub remember_in: Option<PathBuf>,
+    /// The worker the TUI is on, by id.
+    pub worker: Option<String>,
+    pub page: Page,
+    /// The cursor in the worker's threads.
+    pub threads_at: usize,
+    pub sort: Sort,
+    /// Each worker's open review, by worker id.
+    pub reviews: HashMap<String, ReviewInfo>,
     /// Choosing the repo (`p`), while open.
     pub picker: Option<Picker>,
     /// The new-work screen (`S`), while open.
     pub new_work: Option<NewWork>,
-    pub entries: Vec<Entry>,
-    /// The list's cursor, into `entries`.
-    pub at: usize,
-    pub focus: Focus,
-    /// Each worker you have opened, by id.
-    pub views: HashMap<String, WorkerView>,
-    /// Each opened worker's open review, by worker id.
-    pub reviews: HashMap<String, ReviewInfo>,
-    /// Which of the threads shown is the one acted on.
-    pub pick: usize,
-    /// The diff pane's height, as last drawn: what half a page is.
+    /// The diff's height, as last drawn: what half a page is.
     pub diff_height: usize,
     pub status: Status,
     pub help: bool,
@@ -93,27 +114,24 @@ pub struct App {
 
 impl App {
     pub fn new(client: Client, feed: Feed) -> Self {
-        let mut app = Self {
+        Self {
             client,
             highlighter: Highlighter::default(),
-            feed: Feed::default(),
+            feed,
             repo: None,
             remember_in: None,
+            worker: None,
+            page: Page::Threads,
+            threads_at: 0,
+            sort: Sort::default(),
+            reviews: HashMap::new(),
             picker: None,
             new_work: None,
-            entries: Vec::new(),
-            at: 0,
-            focus: Focus::List,
-            views: HashMap::new(),
-            reviews: HashMap::new(),
-            pick: 0,
             diff_height: 20,
             status: Status::default(),
             help: false,
             quit: false,
-        };
-        app.set_feed(feed);
-        app
+        }
     }
 
     /// What the daemon said, read by the feed's thread.
@@ -129,15 +147,17 @@ impl App {
         }
     }
 
-    /// Show `feed`, keeping the list's cursor on what it was on.
     fn set_feed(&mut self, feed: Feed) {
-        let was = self.entries.get(self.at).cloned();
         self.feed = feed;
-        self.entries = Entry::list(&self.feed, self.repo.as_deref());
-        self.at = was
-            .and_then(|was| self.entries.iter().position(|entry| *entry == was))
-            .unwrap_or(self.at)
-            .min(self.entries.len().saturating_sub(1));
+        let known = self
+            .worker
+            .as_ref()
+            .is_some_and(|id| self.workers().iter().any(|worker| worker.id == *id));
+        if !known {
+            self.worker = self.workers().first().map(|worker| worker.id.clone());
+            self.page = Page::Threads;
+        }
+        self.threads_at = self.threads_at.min(self.threads().len().saturating_sub(1));
     }
 
     /// The feed, read now: after you change something, so it shows at
@@ -149,15 +169,63 @@ impl App {
         }
     }
 
-    /// Be on `repo`: list only its inbox and workers.
+    /// Be on `repo`, on its first worker.
     pub fn go_to(&mut self, repo: Option<String>) {
-        if repo != self.repo {
-            self.at = 0;
-            self.focus = Focus::List;
-        }
         self.repo = repo;
-        self.entries = Entry::list(&self.feed, self.repo.as_deref());
-        self.at = self.at.min(self.entries.len().saturating_sub(1));
+        self.worker = self.workers().first().map(|worker| worker.id.clone());
+        self.page = Page::Threads;
+        self.threads_at = 0;
+    }
+
+    /// The repo's workers, in the order they were started: the tabs.
+    pub fn workers(&self) -> Vec<&WorktreeInfo> {
+        let mut workers: Vec<&WorktreeInfo> = self
+            .feed
+            .workers
+            .iter()
+            .filter(|worker| Some(&worker.repo) == self.repo.as_ref())
+            .collect();
+        workers.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        workers
+    }
+
+    /// The worker the TUI is on.
+    pub fn worker(&self) -> Option<&WorktreeInfo> {
+        let id = self.worker.as_ref()?;
+        self.feed.workers.iter().find(|worker| worker.id == *id)
+    }
+
+    /// The worker's threads, sorted.
+    pub fn threads(&self) -> Vec<&ThreadInfo> {
+        let Some(worker) = self.worker() else {
+            return Vec::new();
+        };
+        let mut threads: Vec<&ThreadInfo> = self.feed.threads_of(worker).collect();
+        self.sort.apply(&mut threads);
+        threads
+    }
+
+    /// The thread a key acts on: the one you are in, else the one under
+    /// the cursor in the list.
+    pub fn thread(&self) -> Option<&ThreadInfo> {
+        let id = match &self.page {
+            Page::Thread(conversation)
+            | Page::Diff(DiffPage {
+                of: DiffOf::Message(conversation),
+                ..
+            }) => &conversation.thread,
+            Page::Threads => return self.threads().get(self.threads_at).copied(),
+            Page::Diff(_) => return None,
+        };
+        self.feed.thread(id)
+    }
+
+    /// The diff shown, if one is.
+    pub fn diff(&self) -> Option<&DiffPage> {
+        match &self.page {
+            Page::Diff(page) => Some(page),
+            _ => None,
+        }
     }
 
     /// Whether keys are text being typed: in the picker, or a branch.
@@ -221,6 +289,504 @@ impl App {
         None
     }
 
+    /// Do what `action` asks: something for the loop to do off the
+    /// screen, if it needs that.
+    pub fn handle(&mut self, action: Action) -> Option<Outside> {
+        if self.help {
+            self.help = false;
+            return None;
+        }
+        if self.new_work.is_some() {
+            self.new_work_key(action);
+            return None;
+        }
+        match action {
+            Action::Quit => self.quit = true,
+            Action::Help => self.help = true,
+            Action::Repos => match self.feed.repos.is_empty() {
+                true => self.say("no repos: add one with `nit repo add`"),
+                false => self.picker = Some(Picker::default()),
+            },
+            Action::NewWork => self.open_new_work(),
+            Action::Agent => self.say("which agent starts new work (S)"),
+            Action::Session => return self.session(),
+            Action::NextWorker => self.step_worker(1),
+            Action::PrevWorker => self.step_worker(-1),
+            Action::Worker(n) => match self.workers().get(n - 1) {
+                Some(worker) => {
+                    let id = worker.id.clone();
+                    self.on_worker(id);
+                }
+                None => self.say(format!("there is no worker {n}")),
+            },
+            Action::WorkerDiff => self.open_worker_diff(),
+            Action::Resolve => self.close(Outcome::Resolved),
+            Action::Ignore => self.close(Outcome::Ignored),
+            Action::Comment => return self.write(),
+            Action::Sort => {
+                self.sort = self.sort.next();
+                self.say(format!("threads sorted {}", self.sort));
+            }
+            _ => self.page_key(action),
+        }
+        None
+    }
+
+    /// A key whose meaning is the page's.
+    fn page_key(&mut self, action: Action) {
+        let half = (self.diff_height / 2).max(1) as isize;
+        let rows = match action {
+            Action::Down => Some(1),
+            Action::Up => Some(-1),
+            Action::HalfPageDown => Some(half),
+            Action::HalfPageUp => Some(-half),
+            Action::Top => Some(isize::MIN / 2),
+            Action::Bottom => Some(isize::MAX / 2),
+            _ => None,
+        };
+        match (&mut self.page, rows) {
+            (Page::Threads, Some(rows)) => {
+                let last = self.threads().len().saturating_sub(1);
+                self.threads_at = self.threads_at.saturating_add_signed(rows).min(last);
+            }
+            (Page::Thread(conversation), Some(rows)) => conversation.move_by(rows),
+            (Page::Diff(page), Some(rows)) => page.view.move_by(rows),
+            (_, None) => match action {
+                Action::Open => self.open(),
+                Action::Back => self.back(),
+                Action::Select => match &mut self.page {
+                    Page::Diff(page) => {
+                        let view = &mut page.view;
+                        view.mark = match view.mark {
+                            Some(_) => None,
+                            None => Some(view.cursor),
+                        }
+                    }
+                    _ => self.say("select lines in a diff"),
+                },
+                Action::NextFile | Action::PrevFile => {
+                    let back = action == Action::PrevFile;
+                    match &mut self.page {
+                        Page::Diff(page) => {
+                            let file = |row: &Row| matches!(row.kind, RowKind::File { .. });
+                            if !page.view.seek(back, file) {
+                                self.say(if back { "none before" } else { "none after" });
+                            }
+                        }
+                        _ => self.say("in a diff"),
+                    }
+                }
+                Action::Review => self.review(),
+                Action::Update => self.update(),
+                _ => {}
+            },
+        }
+    }
+
+    fn step_worker(&mut self, by: isize) {
+        let workers = self.workers();
+        if workers.is_empty() {
+            return self.say("no workers: S starts one");
+        }
+        let at = workers
+            .iter()
+            .position(|worker| Some(&worker.id) == self.worker.as_ref())
+            .unwrap_or(0);
+        let next = (at as isize + by).rem_euclid(workers.len() as isize) as usize;
+        let id = workers[next].id.clone();
+        self.on_worker(id);
+    }
+
+    fn on_worker(&mut self, id: String) {
+        if self.worker.as_ref() != Some(&id) {
+            self.threads_at = 0;
+        }
+        self.worker = Some(id);
+        self.page = Page::Threads;
+    }
+
+    /// `enter`: into the thread under the cursor, or into the changes
+    /// of the message under it.
+    fn open(&mut self) {
+        match &self.page {
+            Page::Threads => {
+                let Some(thread) = self.thread().cloned() else {
+                    return self.say("no thread here: c starts one on the worker");
+                };
+                let conversation = Conversation::load(&self.client, &thread);
+                if let Err(error) = self.client.call(&ThreadRead { thread: thread.id }) {
+                    self.fail(error.to_string());
+                }
+                self.page = Page::Thread(conversation);
+                self.reread();
+            }
+            Page::Thread(conversation) => {
+                let Some(step) = conversation.step().cloned() else {
+                    return self.say(match conversation.on_now() {
+                        true => "nothing to compare: no message here has a snapshot",
+                        false => "this message has no snapshot to show changes from",
+                    });
+                };
+                let view = DiffView::new(step.to, step.from, &step.diff, &self.highlighter);
+                let Page::Thread(conversation) = mem::replace(&mut self.page, Page::Threads) else {
+                    return;
+                };
+                self.page = Page::Diff(DiffPage {
+                    view,
+                    of: DiffOf::Message(conversation),
+                });
+            }
+            Page::Diff(_) => {}
+        }
+    }
+
+    /// `esc`: leave a selection, else go back up.
+    fn back(&mut self) {
+        if let Page::Diff(page) = &mut self.page {
+            if page.view.mark.take().is_some() {
+                return;
+            }
+        }
+        self.page = match mem::replace(&mut self.page, Page::Threads) {
+            Page::Diff(DiffPage {
+                of: DiffOf::Message(conversation),
+                ..
+            }) => Page::Thread(conversation),
+            _ => Page::Threads,
+        };
+    }
+
+    /// `u`: look again.
+    fn update(&mut self) {
+        match &self.page {
+            Page::Threads => self.reread(),
+            Page::Thread(_) => self.reload_conversation(),
+            Page::Diff(DiffPage {
+                of: DiffOf::Worker, ..
+            }) => self.open_worker_diff(),
+            Page::Diff(_) => self.say("this is what changed by a message: it doesn't change"),
+        }
+    }
+
+    /// Read the thread you are in again, keeping your place.
+    fn reload_conversation(&mut self) {
+        let Some(thread) = self.thread().cloned() else {
+            return;
+        };
+        let mut fresh = Conversation::load(&self.client, &thread);
+        if let Page::Thread(was) = &self.page {
+            fresh.at = was.at.min(fresh.places() - 1);
+        }
+        self.page = Page::Thread(fresh);
+    }
+
+    /// `d`: the worker's whole diff, from its base to now, from a new
+    /// snapshot.
+    fn open_worker_diff(&mut self) {
+        let Some(worker) = self.worker().cloned() else {
+            return self.say("no worker: S starts one");
+        };
+        if worker.path.is_none() {
+            return self.say(format!("`{}` has no worktree yet", worker.branch));
+        }
+        let snapshot = self.client.call(&WorktreeSnapshot {
+            repo: worker.repo.clone(),
+            branch: worker.branch.clone(),
+            since: None,
+        });
+        let snapshot = match snapshot {
+            Ok(snapshot) => snapshot,
+            Err(error) => return self.fail(error.to_string()),
+        };
+        let mut view = DiffView::new(
+            snapshot.snapshot,
+            snapshot.from,
+            &snapshot.diff,
+            &self.highlighter,
+        );
+        if let Some(was) = self.diff().filter(|page| matches!(page.of, DiffOf::Worker)) {
+            view.keep_place(&was.view);
+        }
+        self.say(format!("{} from {}", view.diff.summary(), view.from));
+        self.page = Page::Diff(DiffPage {
+            view,
+            of: DiffOf::Worker,
+        });
+        self.find_review(&worker);
+    }
+
+    /// `c`: on the worker's threads or diff, a new thread; in a thread,
+    /// the next message, quoting lines when on a diff.
+    fn write(&mut self) -> Option<Outside> {
+        let worker = self.worker()?.clone();
+        let held = match self.reviews.contains_key(&worker.id) {
+            true => ", held in your review until you send it",
+            false => "",
+        };
+        let on_worker = |anchor: Anchor, snapshot: String, code: String| {
+            let heading = format!("On {anchor}, for {}/{}{held}:", worker.repo, worker.branch);
+            Outside::Write {
+                template: Compose::template(&heading, &code),
+                compose: Compose::Comment {
+                    repo: worker.repo.clone(),
+                    branch: worker.branch.clone(),
+                    anchor,
+                    snapshot,
+                },
+            }
+        };
+        match &self.page {
+            Page::Threads => Some(on_worker(Anchor::Worker, String::new(), String::new())),
+            Page::Thread(_) => self.reply(None),
+            Page::Diff(page) => {
+                let picked = page.view.anchor().map(|anchor| {
+                    let code: Vec<&str> = page.view.rows()[page.view.selection()]
+                        .iter()
+                        .filter(|row| row.is_line())
+                        .map(|row| row.text.as_str())
+                        .collect();
+                    (anchor, page.view.snapshot.clone(), code.join("\n"))
+                });
+                let (anchor, snapshot, code) = match picked {
+                    Ok(picked) => picked,
+                    Err(error) => {
+                        self.fail(error.to_string());
+                        return None;
+                    }
+                };
+                let worker_diff = matches!(page.of, DiffOf::Worker);
+                if let Page::Diff(page) = &mut self.page {
+                    page.view.mark = None;
+                }
+                match worker_diff {
+                    true => Some(on_worker(anchor, snapshot, code)),
+                    false => self.reply(Some((anchor, snapshot, code))),
+                }
+            }
+        }
+    }
+
+    /// The next message in the thread you are in, quoting `quote`'s lines.
+    fn reply(&mut self, quote: Option<(Anchor, String, String)>) -> Option<Outside> {
+        let Some(thread) = self.thread().cloned() else {
+            self.say("no thread here");
+            return None;
+        };
+        let mut context = String::new();
+        for message in &thread.messages {
+            context.push_str(&format!("{}:\n{}\n\n", message.author, message.body));
+        }
+        let reopens = match thread.state {
+            ThreadState::Resolved | ThreadState::Ignored => " (this reopens it)",
+            _ => "",
+        };
+        let (heading, quote) = match quote {
+            Some((anchor, snapshot, code)) => {
+                context = format!("{code}\n\n{context}");
+                (
+                    format!("Reply on {anchor}, thread {}{reopens}:", thread.state),
+                    Some((anchor, snapshot)),
+                )
+            }
+            None => (format!("Reply, thread {}{reopens}:", thread.state), None),
+        };
+        Some(Outside::Write {
+            template: Compose::template(&heading, &context),
+            compose: Compose::Reply {
+                thread: thread.id,
+                quote,
+            },
+        })
+    }
+
+    /// What the editor gave back for `compose`. The draft's text is kept
+    /// by the caller until this says it was sent.
+    pub fn written(&mut self, compose: Compose, written: &str) -> Result<(), ClientError> {
+        let Some(body) = Compose::body(written) else {
+            self.say("nothing written: nothing sent");
+            return Ok(());
+        };
+        match compose {
+            Compose::Comment {
+                repo,
+                branch,
+                anchor,
+                snapshot,
+            } => {
+                let thread = self.client.call(&ThreadComment {
+                    repo,
+                    branch,
+                    body,
+                    path: anchor.path().map(str::to_string),
+                    lines: anchor.lines(),
+                    snapshot: anchor.lines().map(|_| snapshot),
+                })?;
+                match thread.review {
+                    Some(_) => self.say(format!("on {anchor}: held in your review")),
+                    None => self.say(format!("on {anchor}: sent")),
+                }
+                self.reread();
+            }
+            Compose::Reply { thread, quote } => {
+                let (path, lines, snapshot) = match &quote {
+                    Some((anchor, snapshot)) => (
+                        anchor.path().map(str::to_string),
+                        anchor.lines(),
+                        anchor.lines().map(|_| snapshot.clone()),
+                    ),
+                    None => (None, None, None),
+                };
+                self.client.call(&ThreadFollowUp {
+                    thread,
+                    body,
+                    path,
+                    lines,
+                    snapshot,
+                })?;
+                self.say("said: it goes to the agent");
+                self.reread();
+                if !matches!(self.page, Page::Threads) {
+                    self.page = Page::Thread(self.conversation_or_reload());
+                }
+            }
+            Compose::Spawn {
+                repo,
+                branch,
+                agent,
+            } => {
+                let spawn = WorkerSpawn {
+                    repo,
+                    branch: Some(branch),
+                    prompt: Some(body),
+                    agent,
+                    ..WorkerSpawn::default()
+                };
+                let worker = self.client.call(&spawn)?;
+                self.started(&worker, "");
+            }
+        }
+        if let Some(worker) = self.worker().cloned() {
+            self.find_review(&worker);
+        }
+        Ok(())
+    }
+
+    /// The thread you are in, read again: after you said something in it,
+    /// on its last message.
+    fn conversation_or_reload(&mut self) -> Conversation {
+        let thread = self.thread().cloned();
+        let mut fresh = match thread {
+            Some(thread) => Conversation::load(&self.client, &thread),
+            None => Conversation {
+                thread: String::new(),
+                at: 0,
+                steps: Vec::new(),
+                now: None,
+            },
+        };
+        fresh.at = fresh.steps.len().saturating_sub(1);
+        fresh
+    }
+
+    fn close(&mut self, outcome: Outcome) {
+        let Some(thread) = self.thread().map(|t| t.id.clone()) else {
+            return self.say("no thread here");
+        };
+        let closed = self.client.call(&ThreadClose {
+            thread,
+            outcome,
+            reason: None,
+        });
+        match closed {
+            Ok(thread) => {
+                self.say(format!("thread {}: c in it reopens it", thread.state));
+                self.reread();
+            }
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// `R`, on the worker's diff: start a review, or send the open one.
+    fn review(&mut self) {
+        if !matches!(
+            self.page,
+            Page::Diff(DiffPage {
+                of: DiffOf::Worker,
+                ..
+            })
+        ) {
+            return self.say("reviews are written on the worker's diff (d)");
+        }
+        let Some(worker) = self.worker().cloned() else {
+            return;
+        };
+        let open = self.reviews.get(&worker.id).map(|review| review.id.clone());
+        let result = match open {
+            None => self
+                .client
+                .call(&ReviewStart {
+                    repo: worker.repo.clone(),
+                    branch: worker.branch.clone(),
+                })
+                .map(|review| {
+                    self.reviews.insert(worker.id.clone(), review);
+                    "review started: comments are held in it until you send it (R)".to_string()
+                }),
+            Some(review) => self.client.call(&ReviewSend { review }).map(|review| {
+                self.reviews.remove(&worker.id);
+                match review.threads.len() {
+                    1 => "review sent: 1 thread".to_string(),
+                    n => format!("review sent: {n} threads"),
+                }
+            }),
+        };
+        match result {
+            Ok(said) => {
+                self.say(said);
+                self.reread();
+            }
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    fn find_review(&mut self, worker: &WorktreeInfo) {
+        let found = self.client.call(&ReviewFind {
+            repo: worker.repo.clone(),
+            branch: worker.branch.clone(),
+        });
+        match found {
+            Ok(found) => match found.review {
+                Some(review) => {
+                    self.reviews.insert(worker.id.clone(), review);
+                }
+                None => {
+                    self.reviews.remove(&worker.id);
+                }
+            },
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// `o`: how to open the worker's session, for the loop to run.
+    fn session(&mut self) -> Option<Outside> {
+        let worker = self.worker()?.clone();
+        let opening = self.client.call(&WorkerOpen {
+            repo: worker.repo,
+            branch: worker.branch,
+            in_tmux: env::var_os("TMUX").is_some_and(|v| !v.is_empty()),
+        });
+        match opening {
+            Ok(opening) => Some(Outside::Run {
+                command: opening.command,
+                takes_terminal: opening.takes_terminal,
+            }),
+            Err(error) => {
+                self.fail(error.to_string());
+                None
+            }
+        }
+    }
+
     /// `S`: the new-work screen for the repo, with its issues read now.
     fn open_new_work(&mut self) {
         let Some(repo) = self.repo.clone() else {
@@ -264,231 +830,22 @@ impl App {
                         ..WorkerSpawn::default()
                     };
                     let issue = issue.identifier.clone();
-                    self.spawn(spawn, &issue);
+                    match self.client.call(&spawn) {
+                        Ok(worker) => self.started(&worker, &format!(" on {issue}")),
+                        Err(error) => self.fail(error.to_string()),
+                    }
                 }
             },
             _ => self.say("on new work: enter starts it · a agent · esc back"),
         }
     }
 
-    /// Start a worker on an issue.
-    fn spawn(&mut self, spawn: WorkerSpawn, issue: &str) {
-        match self.client.call(&spawn) {
-            Ok(worker) => self.started(&worker, &format!(" on {issue}")),
-            Err(error) => self.fail(error.to_string()),
-        }
-    }
-
-    /// Back to the list, on the worker just started.
+    /// On the worker just started, out of new work.
     fn started(&mut self, worker: &WorktreeInfo, on: &str) {
         self.new_work = None;
         self.say(format!("started {}/{}{on}", worker.repo, worker.branch));
         self.reread();
-        let id = Entry::Worker(worker.id.clone());
-        if let Some(at) = self.entries.iter().position(|e| *e == id) {
-            self.at = at;
-            self.focus = Focus::List;
-        }
-    }
-
-    pub fn entry(&self) -> Option<&Entry> {
-        self.entries.get(self.at)
-    }
-
-    /// The worker the list's cursor is on, or whose thread it is on.
-    pub fn worker(&self) -> Option<&WorktreeInfo> {
-        match self.entry()? {
-            Entry::Worker(id) | Entry::Stopped(id) => self.feed.worker(id),
-            Entry::Thread(id) => {
-                let thread = self.feed.thread(id)?;
-                self.feed.worker(thread.worktree.as_deref()?)
-            }
-        }
-    }
-
-    /// The opened diff of the worker the list is on.
-    pub fn view(&self) -> Option<&WorkerView> {
-        self.views.get(&self.worker()?.id)
-    }
-
-    fn view_mut(&mut self) -> Option<&mut WorkerView> {
-        let id = self.worker()?.id.clone();
-        self.views.get_mut(&id)
-    }
-
-    /// The threads the bottom pane shows: the one the list is on, or
-    /// those on the diff's cursor row.
-    pub fn threads_here(&self) -> Vec<&ThreadInfo> {
-        match (self.focus, self.entry()) {
-            (Focus::List, Some(Entry::Thread(id))) => self.feed.thread(id).into_iter().collect(),
-            (Focus::Diff, _) => {
-                let (Some(worker), Some(view)) = (self.worker(), self.view()) else {
-                    return Vec::new();
-                };
-                let row = &view.rows()[view.cursor];
-                self.feed
-                    .threads_of(worker)
-                    .filter(|thread| view.is_on(row, thread))
-                    .collect()
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    /// The thread keys act on: of those shown, the one picked.
-    pub fn thread(&self) -> Option<&ThreadInfo> {
-        let here = self.threads_here();
-        here.get(self.pick % here.len().max(1)).copied()
-    }
-
-    /// Do what `action` asks: something for the loop to do off the
-    /// screen, if it needs that.
-    pub fn handle(&mut self, action: Action) -> Option<Outside> {
-        if self.help {
-            self.help = false;
-            return None;
-        }
-        if self.new_work.is_some() {
-            self.new_work_key(action);
-            return None;
-        }
-        match action {
-            Action::Quit => self.quit = true,
-            Action::Help => self.help = true,
-            Action::SwitchPane => match self.focus {
-                Focus::List if self.view().is_some() => self.focus = Focus::Diff,
-                Focus::List => self.say("open a worker first (enter)"),
-                Focus::Diff => self.focus = Focus::List,
-            },
-            Action::Down => self.move_by(1),
-            Action::Up => self.move_by(-1),
-            Action::HalfPageDown => self.move_by(self.half_page()),
-            Action::HalfPageUp => self.move_by(-self.half_page()),
-            Action::Top => self.move_by(isize::MIN / 2),
-            Action::Bottom => self.move_by(isize::MAX / 2),
-            Action::NextFile | Action::PrevFile => {
-                let back = action == Action::PrevFile;
-                self.seek(back, |view| {
-                    view.seek(back, |row| matches!(row.kind, RowKind::File { .. }))
-                });
-            }
-            Action::NextThread | Action::PrevThread => {
-                let back = action == Action::PrevThread;
-                let threads: Vec<ThreadInfo> = match self.worker() {
-                    Some(worker) => self.feed.threads_of(worker).cloned().collect(),
-                    None => Vec::new(),
-                };
-                self.seek(back, |view| view.seek_thread(back, &threads));
-            }
-            Action::Open => self.open(),
-            Action::Back => match self.view_mut() {
-                Some(view) if view.mark.is_some() => view.mark = None,
-                _ => self.focus = Focus::List,
-            },
-            Action::Select => match (self.focus, self.view_mut()) {
-                (Focus::Diff, Some(view)) => {
-                    view.mark = match view.mark {
-                        Some(_) => None,
-                        None => Some(view.cursor),
-                    }
-                }
-                _ => self.say("select lines in a worker's diff"),
-            },
-            Action::Comment => return self.comment(false),
-            Action::CommentWorker => return self.comment(true),
-            Action::Reply => return self.reply(),
-            Action::Resolve => self.close(Outcome::Resolved),
-            Action::Ignore => self.close(Outcome::Ignored),
-            Action::MarkRead => {
-                if let Some(thread) = self.thread().map(|t| t.id.clone()) {
-                    let read = self.client.call(&ThreadRead { thread });
-                    self.done(read.map(|_| "marked read".to_string()));
-                }
-            }
-            Action::NextOfHere => self.pick += 1,
-            Action::Review => self.review(),
-            Action::Since => {
-                let since = self
-                    .view()
-                    .map(|view| (!view.since).then(|| view.snapshot.clone()));
-                match since {
-                    Some(since) => self.load(since),
-                    None => self.say("open a worker first (enter)"),
-                }
-            }
-            Action::Update => {
-                let since = self
-                    .view()
-                    .map(|view| view.since.then(|| view.from.clone()));
-                match since {
-                    Some(since) => self.load(since),
-                    None => self.open(),
-                }
-            }
-            Action::Session => return self.session(),
-            Action::Repos => match self.feed.repos.is_empty() {
-                true => self.say("no repos: add one with `nit repo add`"),
-                false => self.picker = Some(Picker::default()),
-            },
-            Action::NewWork => self.open_new_work(),
-            Action::Agent => self.say("which agent starts new work (S)"),
-        }
-        None
-    }
-
-    /// What the editor gave back for `compose`. The draft's text is kept
-    /// by the caller until this says it was sent.
-    pub fn written(&mut self, compose: Compose, written: &str) -> Result<(), ClientError> {
-        let Some(body) = Compose::body(written) else {
-            self.say("nothing written: nothing sent");
-            return Ok(());
-        };
-        match compose {
-            Compose::Comment {
-                repo,
-                branch,
-                anchor,
-                snapshot,
-            } => {
-                let thread = self.client.call(&ThreadComment {
-                    repo,
-                    branch,
-                    body,
-                    path: anchor.path().map(str::to_string),
-                    lines: anchor.lines(),
-                    snapshot: anchor.lines().map(|_| snapshot),
-                })?;
-                match thread.review {
-                    Some(_) => self.say(format!("on {anchor}: held in your review")),
-                    None => self.say(format!("on {anchor}: sent")),
-                }
-            }
-            Compose::FollowUp { thread } => {
-                self.client.call(&ThreadFollowUp { thread, body })?;
-                self.say("said: it goes back to the agent");
-            }
-            Compose::Spawn {
-                repo,
-                branch,
-                agent,
-            } => {
-                let spawn = WorkerSpawn {
-                    repo,
-                    branch: Some(branch),
-                    prompt: Some(body),
-                    agent,
-                    ..WorkerSpawn::default()
-                };
-                let worker = self.client.call(&spawn)?;
-                self.started(&worker, "");
-                return Ok(());
-            }
-        }
-        self.reread();
-        if let Some(worker) = self.worker().cloned() {
-            self.find_review(&worker);
-        }
-        Ok(())
+        self.on_worker(worker.id.clone());
     }
 
     pub fn say(&mut self, text: impl Into<String>) {
@@ -504,331 +861,7 @@ impl App {
             failed: true,
         };
     }
-
-    fn done(&mut self, result: Result<String, ClientError>) {
-        match result {
-            Ok(said) => {
-                self.say(said);
-                self.reread();
-            }
-            Err(error) => self.fail(error.to_string()),
-        }
-    }
-
-    fn half_page(&self) -> isize {
-        (self.diff_height / 2).max(1) as isize
-    }
-
-    fn move_by(&mut self, rows: isize) {
-        self.pick = 0;
-        match self.focus {
-            Focus::List => {
-                let last = self.entries.len().saturating_sub(1);
-                self.at = self.at.saturating_add_signed(rows).min(last);
-            }
-            Focus::Diff => {
-                if let Some(view) = self.view_mut() {
-                    view.move_by(rows);
-                }
-            }
-        }
-    }
-
-    /// Move the diff's cursor by `to`, which says whether it found
-    /// somewhere to go.
-    fn seek(&mut self, back: bool, to: impl FnOnce(&mut WorkerView) -> bool) {
-        self.pick = 0;
-        if self.focus != Focus::Diff {
-            return self.say("in a worker's diff (tab)");
-        }
-        let found = self.view_mut().map(to);
-        if found == Some(false) {
-            self.say(if back { "none before" } else { "none after" });
-        }
-    }
-
-    /// Enter: open the worker under the list's cursor (a snapshot, if it
-    /// has none yet), or go to the thread under it in its diff.
-    fn open(&mut self) {
-        if self.focus == Focus::Diff {
-            return;
-        }
-        let Some(worker) = self.worker().cloned() else {
-            return self.say("that thread's worker is gone; its thread is kept");
-        };
-        if worker.path.is_none() {
-            return self.say(format!("`{}` has no worktree yet", worker.branch));
-        }
-        if !self.views.contains_key(&worker.id) {
-            self.load(None);
-        }
-        if !self.views.contains_key(&worker.id) {
-            return;
-        }
-        self.focus = Focus::Diff;
-        if let Some(Entry::Thread(id)) = self.entry().cloned() {
-            let row = self
-                .feed
-                .thread(&id)
-                .and_then(|thread| self.views[&worker.id].row_of(thread));
-            if let Some(view) = self.views.get_mut(&worker.id) {
-                view.to(row.unwrap_or(0));
-            }
-            let read = self.client.call(&ThreadRead { thread: id });
-            if let Err(error) = read {
-                self.fail(error.to_string());
-            }
-            self.reread();
-        }
-    }
-
-    /// Snapshot the list's worker and show its diff: from its base, or
-    /// `since` an earlier snapshot.
-    fn load(&mut self, since: Option<String>) {
-        let Some(worker) = self.worker().cloned() else {
-            return;
-        };
-        let snapshot = self.client.call(&WorktreeSnapshot {
-            repo: worker.repo.clone(),
-            branch: worker.branch.clone(),
-            since: since.clone(),
-        });
-        let snapshot = match snapshot {
-            Ok(snapshot) => snapshot,
-            Err(error) => return self.fail(error.to_string()),
-        };
-        let mut view = WorkerView::new(&worker, snapshot, since.is_some(), &self.highlighter);
-        if let Some(was) = self.views.get(&worker.id) {
-            view.keep_place(was);
-        }
-        let files = view.diff.files();
-        self.say(match since {
-            Some(_) => format!("{files} files changed since the snapshot you were looking at"),
-            None => format!("{files} files changed from {}", view.from),
-        });
-        self.views.insert(worker.id.clone(), view);
-        self.find_review(&worker);
-    }
-
-    fn find_review(&mut self, worker: &WorktreeInfo) {
-        let found = self.client.call(&ReviewFind {
-            repo: worker.repo.clone(),
-            branch: worker.branch.clone(),
-        });
-        match found {
-            Ok(found) => match found.review {
-                Some(review) => {
-                    self.reviews.insert(worker.id.clone(), review);
-                }
-                None => {
-                    self.reviews.remove(&worker.id);
-                }
-            },
-            Err(error) => self.fail(error.to_string()),
-        }
-    }
-
-    /// `c` and `C`: write a comment on what is selected, or on the
-    /// worker.
-    fn comment(&mut self, on_worker: bool) -> Option<Outside> {
-        let worker = self.worker()?.clone();
-        let (anchor, snapshot, code) = match self.view().filter(|_| self.focus == Focus::Diff) {
-            Some(view) if !on_worker => match view.anchor() {
-                Ok(anchor) => {
-                    let code: Vec<&str> = view.rows()[view.selection()]
-                        .iter()
-                        .filter(|row| row.is_line())
-                        .map(|row| row.text.as_str())
-                        .collect();
-                    (anchor, view.snapshot.clone(), code.join("\n"))
-                }
-                Err(error) => {
-                    self.fail(error.to_string());
-                    return None;
-                }
-            },
-            _ => (Anchor::Worker, String::new(), String::new()),
-        };
-        if let Some(view) = self.view_mut() {
-            view.mark = None;
-        }
-        let held = match self.reviews.contains_key(&worker.id) {
-            true => ", held in your review until you send it",
-            false => "",
-        };
-        let heading = format!("On {anchor}, for {}/{}{held}:", worker.repo, worker.branch);
-        Some(Outside::Write {
-            template: Compose::template(&heading, &code),
-            compose: Compose::Comment {
-                repo: worker.repo,
-                branch: worker.branch,
-                anchor,
-                snapshot,
-            },
-        })
-    }
-
-    /// `r`: say more in the thread shown.
-    fn reply(&mut self) -> Option<Outside> {
-        let Some(thread) = self.thread().cloned() else {
-            self.say("no thread here");
-            return None;
-        };
-        let mut context = String::new();
-        if let Some(quote) = &thread.quote {
-            context.push_str(quote);
-            context.push_str("\n\n");
-        }
-        for message in &thread.messages {
-            context.push_str(&format!("{}:\n{}\n\n", message.author, message.body));
-        }
-        let reopens = match thread.state {
-            ThreadState::Resolved | ThreadState::Ignored => " (this reopens it)",
-            _ => "",
-        };
-        Some(Outside::Write {
-            template: Compose::template(&format!("Thread, {}{reopens}:", thread.state), &context),
-            compose: Compose::FollowUp { thread: thread.id },
-        })
-    }
-
-    fn close(&mut self, outcome: Outcome) {
-        let Some(thread) = self.thread().map(|t| t.id.clone()) else {
-            return self.say("no thread here");
-        };
-        let closed = self.client.call(&ThreadClose {
-            thread,
-            outcome,
-            reason: None,
-        });
-        self.done(closed.map(|thread| format!("thread {}", thread.state)));
-    }
-
-    /// `R`: start a review of the worker, or send the one open.
-    fn review(&mut self) {
-        let Some(worker) = self.worker().cloned() else {
-            return;
-        };
-        let open = self.reviews.get(&worker.id).map(|review| review.id.clone());
-        let result = match open {
-            None => self
-                .client
-                .call(&ReviewStart {
-                    repo: worker.repo.clone(),
-                    branch: worker.branch.clone(),
-                })
-                .map(|review| {
-                    self.reviews.insert(worker.id.clone(), review);
-                    "review started: comments are held in it until you send it (R)".to_string()
-                }),
-            Some(review) => self.client.call(&ReviewSend { review }).map(|review| {
-                self.reviews.remove(&worker.id);
-                match review.threads.len() {
-                    1 => "review sent: 1 thread".to_string(),
-                    n => format!("review sent: {n} threads"),
-                }
-            }),
-        };
-        self.done(result);
-    }
-
-    /// `o`: how to open the worker's session, for the loop to run.
-    fn session(&mut self) -> Option<Outside> {
-        let worker = self.worker()?.clone();
-        let opening = self.client.call(&WorkerOpen {
-            repo: worker.repo,
-            branch: worker.branch,
-            in_tmux: env::var_os("TMUX").is_some_and(|v| !v.is_empty()),
-        });
-        match opening {
-            Ok(opening) => Some(Outside::Run {
-                command: opening.command,
-                takes_terminal: opening.takes_terminal,
-            }),
-            Err(error) => {
-                self.fail(error.to_string());
-                None
-            }
-        }
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use nit_api::pickup::PickupRepo;
-    use ratatui::crossterm::event::KeyModifiers;
-    use serde_json::json;
-
-    use super::*;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    fn typed(app: &mut App, text: &str) {
-        for c in text.chars() {
-            assert!(app.typing());
-            app.type_key(key(KeyCode::Char(c)));
-        }
-    }
-
-    /// On `app`, with `zim` too. Nothing is called: no daemon.
-    fn app() -> App {
-        let repo =
-            |name: &str| json!({ "name": name, "path": format!("/code/{name}"), "created_at": "" });
-        let feed = Feed {
-            repos: serde_json::from_value(json!([repo("app"), repo("zim")])).unwrap(),
-            ..Feed::default()
-        };
-        let mut app = App::new(Client::new("/nowhere".as_ref()), feed);
-        app.go_to(Some("app".to_string()));
-        app
-    }
-
-    #[test]
-    fn p_then_a_name_then_enter_moves_the_tui_to_that_repo_and_esc_doesn_t() {
-        let mut app = app();
-        app.handle(Action::Repos);
-        typed(&mut app, "zi");
-        app.type_key(key(KeyCode::Esc));
-        assert_eq!((app.repo.as_deref(), app.typing()), (Some("app"), false));
-
-        app.handle(Action::Repos);
-        typed(&mut app, "zi");
-        app.type_key(key(KeyCode::Enter));
-        assert_eq!((app.repo.as_deref(), app.typing()), (Some("zim"), false));
-    }
-
-    #[test]
-    fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
-        let mut app = app();
-        let board = PickupRepo {
-            repo: "app".to_string(),
-            error: None,
-            issues: Vec::new(),
-        };
-        app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
-        app.handle(Action::Agent);
-        app.handle(Action::Open);
-        app.type_key(key(KeyCode::Enter));
-        assert_eq!(app.status.text, "name the branch first");
-        typed(&mut app, "try/one");
-        let outside = app.type_key(key(KeyCode::Enter));
-        let Some(Outside::Write { compose, template }) = outside else {
-            panic!("{outside:?}");
-        };
-        assert_eq!(
-            compose,
-            Compose::Spawn {
-                repo: "app".into(),
-                branch: "try/one".into(),
-                agent: Some("opus".into()),
-            }
-        );
-        assert!(template.contains("app/try/one"), "{template}");
-        assert!(!app.typing());
-        // Esc leaves the screen.
-        app.handle(Action::Back);
-        assert!(app.new_work.is_none());
-    }
-}
+mod tests;

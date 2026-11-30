@@ -2,6 +2,7 @@
 //! tracks. Starting an agent in one is `worker_spawn` ([`super::workers`]).
 
 pub mod create;
+pub mod diff;
 pub mod ls;
 pub mod rm;
 pub mod snapshot;

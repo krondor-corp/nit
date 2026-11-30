@@ -9,7 +9,7 @@ use nit_api::threads::ThreadInfo;
 use nit_core::git::git;
 use nit_core::names::CommitId;
 
-use super::{answerable, info, thread_id};
+use super::{answerable, info, snapshot_now, thread_id};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::threads::Thread;
 use crate::worktrees::Worktree;
@@ -35,7 +35,10 @@ impl Procedure for ThreadResolve {
             Some(raw) => Some(full_id(&thread, raw, ctx).await?),
             None => None,
         };
-        thread.resolve(&self.how, commit.as_ref(), db).await?;
+        let snapshot = snapshot_now(thread.worktree(), ctx).await;
+        thread
+            .resolve(&self.how, commit.as_ref(), snapshot.as_ref(), db)
+            .await?;
         info(&thread, db).await
     }
 }

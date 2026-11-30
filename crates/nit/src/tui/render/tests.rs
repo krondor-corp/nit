@@ -1,0 +1,235 @@
+//! The TUI drawn into a test terminal, from a canned feed, and read.
+
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+use serde_json::json;
+
+use super::*;
+use crate::cli::client::Client;
+use crate::tui::app::{Conversation, DiffPage, DiffView, NewWork, Picker, Step};
+use crate::tui::feed::Feed;
+use crate::tui::highlight::Highlighter;
+
+const DIFF: &str = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,2 +1,2 @@
+ fn one() {}
+-fn two() {}
++fn deux() {}
+";
+
+fn worker(id: &str, repo: &str, branch: &str, state: &str) -> serde_json::Value {
+    json!({
+        "id": id, "repo": repo, "branch": branch, "state": state, "activity": "idle",
+        "agent": "claude", "path": format!("/tmp/{branch}"),
+        "created_at": format!("2026-11-30T0{}:00:00Z", id.len()), "updated_at": "",
+    })
+}
+
+/// On `app`: worker `a` with an answered thread on line 2 of its diff and
+/// a resolved one on the worker, and worker `b`; and in `zim`, a worker
+/// that stopped.
+fn app() -> App {
+    let lines = json!({
+        "id": "t1", "repo": "app", "branch": "a", "worktree": "w1",
+        "path": "src/lib.rs", "lines": { "start": 2, "end": 2 }, "snapshot": "0123456789abcdef",
+        "quote": "fn deux() {}", "state": "answered", "unread": true,
+        "messages": [
+            { "author": "you", "body": "why deux?", "snapshot": "s1",
+              "created_at": "2026-11-24T10:00:00Z" },
+            { "author": "agent", "body": "it is French", "snapshot": "s2",
+              "created_at": "2026-11-24T10:01:00Z" },
+            { "author": "you", "body": "call it two", "snapshot": "s3",
+              "path": "src/lib.rs", "lines": { "start": 2, "end": 2 }, "quote": "fn deux() {}",
+              "created_at": "2026-11-24T10:02:00Z" },
+        ],
+        "created_at": "", "updated_at": "2026-11-24T10:02:00Z",
+    });
+    let closed = json!({
+        "id": "t2", "repo": "app", "branch": "a", "worktree": "w1", "state": "resolved",
+        "unread": false, "created_at": "", "updated_at": "2026-11-24T11:00:00Z",
+        "messages": [{ "author": "agent", "body": "done", "created_at": "" }],
+    });
+    let stopped = worker("w33", "zim", "z", "exited");
+    let repo =
+        |name: &str| json!({ "name": name, "path": format!("/code/{name}"), "created_at": "" });
+    let feed = Feed {
+        repos: serde_json::from_value(json!([repo("app"), repo("zim")])).unwrap(),
+        workers: serde_json::from_value(json!([
+            worker("w1", "app", "a", "running"),
+            worker("w22", "app", "b", "running"),
+            stopped.clone(),
+        ]))
+        .unwrap(),
+        inbox: serde_json::from_value(json!({ "threads": [lines.clone()], "stopped": [stopped] }))
+            .unwrap(),
+        threads: serde_json::from_value(json!([closed, lines])).unwrap(),
+    };
+    // Nothing is called: a client of no daemon will do.
+    let mut app = App::new(Client::new("/nowhere".as_ref()), feed);
+    app.go_to(Some("app".to_string()));
+    app
+}
+
+fn screen(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    terminal.draw(|frame| draw(frame, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let width = buffer.area.width as usize;
+    let cells: Vec<&str> = buffer.content.iter().map(|cell| cell.symbol()).collect();
+    cells
+        .chunks(width)
+        .map(|row| row.concat())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn step(from: &str, to: &str, diff: &str, summary: &str) -> Option<Step> {
+    Some(Step {
+        from: from.into(),
+        to: to.into(),
+        diff: diff.into(),
+        summary: summary.into(),
+    })
+}
+
+#[test]
+fn the_top_line_is_the_repo_s_workers_as_numbered_tabs_and_what_waits_elsewhere() {
+    let shown = screen(&mut app());
+    let top = shown.lines().next().unwrap();
+    assert!(top.contains(" app "), "{top}");
+    let (a, b) = (top.find("1 a ●1").expect(top), top.find("2 b").expect(top));
+    assert!(a < b, "{top}");
+    assert!(top.contains("● 1 in other repos (p)"), "{top}");
+    assert!(!top.contains(" z "), "{top}");
+}
+
+#[test]
+fn a_worker_s_threads_are_listed_with_what_waits_on_you_first() {
+    let shown = screen(&mut app());
+    assert!(
+        shown.contains("a · running · idle · claude · threads by state (s)"),
+        "{shown}"
+    );
+    let answered = shown.find("answered  src/lib.rs:2").expect(&shown);
+    let resolved = shown.find("resolved  the worker").expect(&shown);
+    assert!(answered < resolved, "{shown}");
+    assert!(shown.contains("you: call it two"), "{shown}");
+}
+
+#[test]
+fn a_thread_reads_as_its_messages_with_what_changed_by_each_and_since() {
+    let mut app = app();
+    app.page = Page::Thread(Conversation {
+        thread: "t1".into(),
+        at: 1,
+        steps: vec![
+            step("main", "s1", DIFF, "src/lib.rs +1 -1"),
+            step("s1", "s2", "", "no changes"),
+            step("s2", "s3", DIFF, "src/lib.rs +1 -1"),
+        ],
+        now: None,
+    });
+    let shown = screen(&mut app);
+    assert!(shown.contains("src/lib.rs:2 · answered"), "{shown}");
+    let first = shown.find("why deux?").expect(&shown);
+    let answer = shown.find("▸ agent").expect(&shown);
+    let quoted = shown.find("on src/lib.rs:2").expect(&shown);
+    assert!(first < answer && answer < quoted, "{shown}");
+    assert!(
+        shown.contains("◇ changed by then: src/lib.rs +1 -1"),
+        "{shown}"
+    );
+    assert!(shown.contains("◇ changed by then: no changes"), "{shown}");
+    assert!(shown.contains("◇ since, up to now: unknown"), "{shown}");
+}
+
+#[test]
+fn a_message_s_changes_are_its_own_diff() {
+    let mut app = app();
+    let conversation = Conversation {
+        thread: "t1".into(),
+        at: 1,
+        steps: vec![None, step("s1", "s2", DIFF, "src/lib.rs +1 -1"), None],
+        now: None,
+    };
+    app.page = Page::Diff(DiffPage {
+        view: DiffView::new("s2".into(), "s1".into(), DIFF, &Highlighter::default()),
+        of: DiffOf::Message(conversation),
+    });
+    let shown = screen(&mut app);
+    assert!(shown.contains("what changed by agent's message"), "{shown}");
+    assert!(shown.contains("fn deux() {}"), "{shown}");
+    assert!(shown.contains("c reply quoting it"), "{shown}");
+}
+
+#[test]
+fn the_worker_s_diff_marks_the_lines_a_thread_is_on() {
+    let mut app = app();
+    app.page = Page::Diff(DiffPage {
+        view: DiffView::new(
+            "0123456789abcdef".into(),
+            "main".into(),
+            DIFF,
+            &Highlighter::default(),
+        ),
+        of: DiffOf::Worker,
+    });
+    let shown = screen(&mut app);
+    assert!(
+        shown.contains("a · main → now · src/lib.rs +1 -1 · snapshot 0123456"),
+        "{shown}"
+    );
+    let marked = shown.lines().find(|line| line.contains("+ fn deux"));
+    assert!(marked.is_some_and(|line| line.contains('●')), "{shown}");
+}
+
+#[test]
+fn the_picker_lists_the_repos_that_match_what_was_typed_and_what_each_has_waiting() {
+    let mut app = app();
+    let mut picker = Picker::default();
+    app.picker = Some(picker.clone());
+    let shown = screen(&mut app);
+    assert!(shown.contains("• app"), "{shown}");
+    assert!(
+        shown.contains("zim") && shown.contains("● 1 waiting"),
+        "{shown}"
+    );
+    picker.type_char('z');
+    app.picker = Some(picker);
+    let shown = screen(&mut app);
+    assert!(shown.contains("> z") && !shown.contains("• app"), "{shown}");
+}
+
+#[test]
+fn new_work_offers_a_task_first_then_the_issues_marking_those_pickup_would_start() {
+    let mut app = app();
+    let board = serde_json::from_value(json!({
+        "repo": "app",
+        "issues": [
+            { "identifier": "KRO-1", "title": "add multiply", "state": "Todo",
+              "decision": "take", "rule": 1, "agent": "opus" },
+            { "identifier": "KRO-2", "title": "refactor greet", "state": "Todo",
+              "decision": "blocked", "blocked_by": ["KRO-9"] },
+            { "identifier": "KRO-3", "title": "someday", "state": "Backlog",
+              "decision": "not_unstarted" },
+        ],
+    }))
+    .unwrap();
+    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+    let shown = screen(&mut app);
+    let task = shown.find("+ a task…").expect(&shown);
+    let first = shown.find("KRO-1").expect(&shown);
+    assert!(task < first, "{shown}");
+    let line = |id: &str| shown.lines().find(|l| l.contains(id)).unwrap().to_string();
+    assert!(
+        line("KRO-1").contains("◆") && line("KRO-1").contains("rule 1 → opus"),
+        "{shown}"
+    );
+    assert!(line("KRO-2").contains("blocked by KRO-9") && !line("KRO-2").contains("◆"));
+    assert!(line("KRO-3").contains("Backlog") && !line("KRO-3").contains("◆"));
+    app.new_work.as_mut().unwrap().branch = Some("try/one".into());
+    assert!(screen(&mut app).contains("branch: try/one"));
+}

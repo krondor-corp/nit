@@ -70,6 +70,79 @@ fn commit_in(dir: &Path, message: &str) -> String {
 }
 
 #[tokio::test]
+async fn each_message_keeps_the_worktree_as_it_was_so_what_changed_between_two_can_be_shown() {
+    let (server, worker) = worker().await;
+    let dir = Path::new(worker["path"].as_str().unwrap()).to_path_buf();
+    fs::write(dir.join("src.rs"), "fn sub() {}\n").unwrap();
+    let snap = server
+        .ok("worktree_snapshot", json!({ "repo": "app", "branch": "a" }))
+        .await;
+    let made = server
+        .ok(
+            "thread_comment",
+            json!({
+                "repo": "app", "branch": "a", "body": "reuse add?",
+                "path": "src.rs", "lines": { "start": 1, "end": 1 },
+                "snapshot": snap["snapshot"],
+            }),
+        )
+        .await;
+    let thread = id(&made).to_string();
+    // The first message is the code you were looking at.
+    assert_eq!(made["messages"][0]["snapshot"], snap["snapshot"]);
+
+    // The agent changes the code, then answers.
+    fs::write(dir.join("src.rs"), "fn sub() { add() }\n").unwrap();
+    let answered = server
+        .ok(
+            "thread_reply",
+            json!({ "thread": thread, "body": "it does now" }),
+        )
+        .await;
+    let (asked, said) = (
+        answered["messages"][0]["snapshot"].as_str().unwrap(),
+        answered["messages"][1]["snapshot"].as_str().unwrap(),
+    );
+    let between = server
+        .ok(
+            "worktree_diff",
+            json!({ "repo": "app", "branch": "a", "from": asked, "to": said }),
+        )
+        .await;
+    let diff = between["diff"].as_str().unwrap();
+    assert!(
+        diff.contains("-fn sub() {}") && diff.contains("+fn sub() { add() }"),
+        "{diff}"
+    );
+    // From the base, the first message's is everything up to then.
+    let first = server
+        .ok(
+            "worktree_diff",
+            json!({ "repo": "app", "branch": "a", "to": asked }),
+        )
+        .await;
+    assert_eq!(first["from"], "main");
+    assert!(first["diff"].as_str().unwrap().contains("+fn sub() {}"));
+
+    // You reply about the line it changed, quoting it: the same thread.
+    let followed = server
+        .ok(
+            "thread_follow_up",
+            json!({
+                "thread": thread, "body": "call it with -b",
+                "path": "src.rs", "lines": { "start": 1, "end": 1 }, "snapshot": said,
+            }),
+        )
+        .await;
+    let reply = &followed["messages"][2];
+    assert_eq!(reply["quote"], "fn sub() { add() }");
+    assert_eq!(reply["lines"], json!({ "start": 1, "end": 1 }));
+    assert!(reply["snapshot"].is_string());
+    let threads = server.ok("thread_ls", json!({})).await;
+    assert_eq!(threads["threads"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn a_worker_s_diff_includes_what_it_committed_from_where_its_branch_forked() {
     // The repo has no remote, so nothing names a default branch: the
     // base is the main checkout's branch, never the worker's own HEAD.

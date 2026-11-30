@@ -1,10 +1,12 @@
 //! The terminal UI: `nit` with no command.
 //!
-//! Workers and the inbox on the left; the opened worker's diff, from a
-//! snapshot of its worktree; the thread under the cursor below it. You
-//! comment on lines, files or the worker, alone or in a review, and
-//! answer what agents said. It is a client like the CLI: everything it
-//! shows and does is a procedure call to this user's daemon.
+//! On one repo, its workers as tabs; for the worker you are on, its
+//! threads, then one thread as a conversation (each message with what
+//! changed by then), then one message's changes, or the worker's whole
+//! diff. `c` writes what fits where you are: a new thread, or the next
+//! message in one, quoting the lines selected. It is a client like the
+//! CLI: everything it shows and does is a procedure call to this user's
+//! daemon.
 //!
 //! - [`feed`]: what it reads, every second, on a thread of its own.
 //! - [`app`]: its state, and what each key does ([`keys`]).

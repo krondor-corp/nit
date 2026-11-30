@@ -1,0 +1,184 @@
+//! What keys do to the app, with no daemon: nothing here calls one.
+
+use nit_api::pickup::PickupRepo;
+use ratatui::crossterm::event::KeyModifiers;
+use serde_json::json;
+
+use super::*;
+
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+fn typed(app: &mut App, text: &str) {
+    for c in text.chars() {
+        assert!(app.typing());
+        app.type_key(key(KeyCode::Char(c)));
+    }
+}
+
+fn worker(id: &str, repo: &str, branch: &str, created: &str) -> serde_json::Value {
+    json!({
+        "id": id, "repo": repo, "branch": branch, "state": "running", "activity": "idle",
+        "path": format!("/tmp/{branch}"), "created_at": created, "updated_at": created,
+    })
+}
+
+/// On `app`, which has two workers, with a thread on the first; and
+/// `zim`, with one.
+fn app() -> App {
+    let repo =
+        |name: &str| json!({ "name": name, "path": format!("/code/{name}"), "created_at": "" });
+    let thread = json!({
+        "id": "t1", "repo": "app", "branch": "one", "worktree": "w1", "state": "answered",
+        "unread": true, "created_at": "", "updated_at": "",
+        "messages": [{ "author": "you", "body": "why?", "created_at": "" }],
+    });
+    let feed = Feed {
+        repos: serde_json::from_value(json!([repo("app"), repo("zim")])).unwrap(),
+        workers: serde_json::from_value(json!([
+            worker("w2", "app", "two", "2026-11-30T10:00:00Z"),
+            worker("w1", "app", "one", "2026-11-30T09:00:00Z"),
+            worker("w3", "zim", "z", "2026-11-30T08:00:00Z"),
+        ]))
+        .unwrap(),
+        threads: vec![serde_json::from_value(thread).unwrap()],
+        ..Feed::default()
+    };
+    let mut app = App::new(Client::new("/nowhere".as_ref()), feed);
+    app.go_to(Some("app".to_string()));
+    app
+}
+
+#[test]
+fn the_workers_are_tabs_in_the_order_they_were_started() {
+    let mut app = app();
+    let branches: Vec<&str> = app.workers().iter().map(|w| w.branch.as_str()).collect();
+    assert_eq!(branches, ["one", "two"]);
+    assert_eq!(app.worker().unwrap().branch, "one");
+    assert_eq!(app.threads().len(), 1);
+    app.handle(Action::NextWorker);
+    assert_eq!(app.worker().unwrap().branch, "two");
+    assert!(app.threads().is_empty());
+    app.handle(Action::NextWorker);
+    assert_eq!(app.worker().unwrap().branch, "one");
+    app.handle(Action::Worker(2));
+    assert_eq!(app.worker().unwrap().branch, "two");
+    app.handle(Action::Worker(7));
+    assert_eq!(app.status.text, "there is no worker 7");
+}
+
+#[test]
+fn c_on_the_threads_of_a_worker_starts_a_thread_on_it() {
+    let mut app = app();
+    let Some(Outside::Write { compose, .. }) = app.handle(Action::Comment) else {
+        panic!("no editor");
+    };
+    assert!(matches!(
+        compose,
+        Compose::Comment { anchor: Anchor::Worker, ref branch, .. } if branch == "one"
+    ));
+}
+
+#[test]
+fn c_inside_a_thread_is_its_next_message_and_on_a_message_s_lines_quotes_them() {
+    let mut app = app();
+    app.page = Page::Thread(Conversation {
+        thread: "t1".into(),
+        at: 0,
+        steps: vec![None],
+        now: None,
+    });
+    let Some(Outside::Write { compose, .. }) = app.handle(Action::Comment) else {
+        panic!("no editor");
+    };
+    assert_eq!(
+        compose,
+        Compose::Reply {
+            thread: "t1".into(),
+            quote: None
+        }
+    );
+
+    let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-x\n+y\n";
+    let conversation = Conversation {
+        thread: "t1".into(),
+        at: 0,
+        steps: vec![None],
+        now: None,
+    };
+    let mut view = DiffView::new("s2".into(), "s1".into(), diff, &Highlighter::default());
+    view.to(3);
+    app.page = Page::Diff(DiffPage {
+        view,
+        of: DiffOf::Message(conversation),
+    });
+    let Some(Outside::Write { compose, .. }) = app.handle(Action::Comment) else {
+        panic!("no editor");
+    };
+    assert_eq!(
+        compose,
+        Compose::Reply {
+            thread: "t1".into(),
+            quote: Some((
+                Anchor::Lines {
+                    path: "a.rs".into(),
+                    lines: nit_api::threads::Lines { start: 1, end: 1 }
+                },
+                "s2".into()
+            )),
+        }
+    );
+    // Esc goes back to the conversation, not the list.
+    app.handle(Action::Back);
+    assert!(matches!(app.page, Page::Thread(_)));
+    app.handle(Action::Back);
+    assert!(matches!(app.page, Page::Threads));
+}
+
+#[test]
+fn p_then_a_name_then_enter_moves_the_tui_to_that_repo_and_its_first_worker() {
+    let mut app = app();
+    app.handle(Action::Repos);
+    typed(&mut app, "zi");
+    app.type_key(key(KeyCode::Esc));
+    assert_eq!((app.repo.as_deref(), app.typing()), (Some("app"), false));
+
+    app.handle(Action::Repos);
+    typed(&mut app, "zi");
+    app.type_key(key(KeyCode::Enter));
+    assert_eq!(app.repo.as_deref(), Some("zim"));
+    assert_eq!(app.worker().unwrap().branch, "z");
+}
+
+#[test]
+fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
+    let mut app = app();
+    let board = PickupRepo {
+        repo: "app".to_string(),
+        error: None,
+        issues: Vec::new(),
+    };
+    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+    app.handle(Action::Agent);
+    app.handle(Action::Open);
+    app.type_key(key(KeyCode::Enter));
+    assert_eq!(app.status.text, "name the branch first");
+    typed(&mut app, "try/one");
+    let outside = app.type_key(key(KeyCode::Enter));
+    let Some(Outside::Write { compose, template }) = outside else {
+        panic!("{outside:?}");
+    };
+    assert_eq!(
+        compose,
+        Compose::Spawn {
+            repo: "app".into(),
+            branch: "try/one".into(),
+            agent: Some("opus".into()),
+        }
+    );
+    assert!(template.contains("app/try/one"), "{template}");
+    assert!(!app.typing());
+    app.handle(Action::Back);
+    assert!(app.new_work.is_none());
+}

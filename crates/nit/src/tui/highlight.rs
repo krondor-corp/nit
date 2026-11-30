@@ -105,9 +105,9 @@ diff --git a/src/main.rs b/src/main.rs
         );
         let coloured = Highlighter::default().rows(diff.rows());
         assert_eq!(coloured.len(), diff.rows().len());
-        // The worker, file and hunk rows have no code.
-        assert!(coloured[..3].iter().all(Vec::is_empty));
-        let added = &coloured[4];
+        // The file and hunk rows have no code.
+        assert!(coloured[..2].iter().all(Vec::is_empty));
+        let added = &coloured[3];
         let text: String = added.iter().map(|span| span.content.as_ref()).collect();
         assert_eq!(text, "fn main() { println!(\"hi\"); }");
         // Rust's grammar splits it into more than one colour.

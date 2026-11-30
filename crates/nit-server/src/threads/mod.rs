@@ -15,6 +15,6 @@ mod review;
 mod thread;
 
 pub use delivery::{Delivery, DeliveryError};
-pub use message::Message;
+pub use message::{Message, Said};
 pub use review::{Review, ReviewError};
 pub use thread::{Anchor, NewThread, Thread, ThreadError};

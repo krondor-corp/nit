@@ -3,9 +3,6 @@
 /// What a row of the diff pane is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowKind {
-    /// The worker itself, above every file: where threads on no code
-    /// are.
-    Worker,
     /// A file's header, with what changed in it.
     File { added: usize, removed: usize },
     /// `@@ -a,b +c,d @@`, as git wrote it.
@@ -25,8 +22,7 @@ pub enum Change {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub kind: RowKind,
-    /// The file it is in, relative to the worktree. None on the worker
-    /// row.
+    /// The file it is in, relative to the worktree.
     pub path: Option<String>,
     /// Its number in the old file (a removed or unchanged line).
     pub old: Option<u32>,
@@ -38,16 +34,6 @@ pub struct Row {
 }
 
 impl Row {
-    pub fn worker() -> Self {
-        Self {
-            kind: RowKind::Worker,
-            path: None,
-            old: None,
-            new: None,
-            text: String::new(),
-        }
-    }
-
     pub fn is_line(&self) -> bool {
         matches!(self.kind, RowKind::Line(_))
     }

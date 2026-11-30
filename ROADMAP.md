@@ -138,6 +138,15 @@ those pickup would start by itself; `a` picks the agent. The daemon's
 `repo_issues` lists a repo's open issues with what pickup would do with
 each.
 
+Threads as conversations (2026-11-30): every message keeps a snapshot
+of the worktree as it was said, so what changed by each message (from
+the one before; the first, from the base) and since the last, up to
+now, can be shown. A reply may quote lines and stays in its thread. The
+TUI shows a repo's workers as tabs, and for one worker its threads
+(those waiting on you first), a thread as its messages with what
+changed by each, and a message's changes as a diff; `c` writes a new
+thread or the next message by where you are.
+
 Not built yet: the service install; moving an issue past started;
 GitHub as a source of threads (see "The feedback loop"); a worker's
 open PR in the TUI.
@@ -549,6 +558,12 @@ check on a timer for as long as it failed, whatever the agent did.
   from it (ad hoc tasks, mostly) and starting an issue are one screen,
   where every open issue is listed and those pickup would take are
   marked.
+- **Threads are linear conversations about change** (decided
+  2026-11-30): a thread is listed by worker, read as its messages in
+  order, and each message opens what had changed by then. A reply
+  quoting lines is the next message, never a sub-thread. One key writes
+  (`c`); where you are says whether it starts a thread or continues
+  one.
 - **Where you see it**: the terminal UI (moved up from "Later"), whose
   inbox is the only notification for now. Notifications on other
   devices come later.
