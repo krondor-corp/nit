@@ -14,6 +14,7 @@
 
 use uuid::Uuid;
 
+use nit_api::linear::StateKind;
 use nit_api::workers::WorkerSpawn;
 use nit_core::config::{Candidate, Priority, RepoRules};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
@@ -23,12 +24,6 @@ use crate::repos::Repo;
 use crate::server::procedures::{Caller, Ctx, Procedure};
 use crate::state::AppState;
 use crate::worktrees::Worktree;
-
-/// The kind of state an issue must be in to be picked up.
-const ELIGIBLE: &str = "unstarted";
-
-/// The kinds of state an issue is open in: what a repo's board shows.
-const OPEN: [&str; 4] = ["triage", "backlog", "unstarted", "started"];
 
 /// What would happen to an issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +72,7 @@ impl Surveyed {
                 format!("repos.{repo} in the config names no Linear team: `nit config edit`"),
             );
         };
-        match Self::of(repo, rules, &OPEN, state).await {
+        match Self::of(repo, rules, &StateKind::OPEN, state).await {
             Ok(issues) => Self {
                 repo: repo.clone(),
                 error: None,
@@ -100,7 +95,7 @@ impl Surveyed {
     async fn of(
         repo: &RepoName,
         rules: &RepoRules,
-        kinds: &[&str],
+        kinds: &[StateKind],
         state: &AppState,
     ) -> Result<Vec<Considered>, String> {
         let db = &state.db;
@@ -116,7 +111,7 @@ impl Surveyed {
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
             projects: rules.project.iter().cloned().collect(),
-            state_types: kinds.iter().map(ToString::to_string).collect(),
+            state_types: kinds.to_vec(),
             ..IssueFilter::team(team)
         };
         let mut issues = linear.issues(&wanted).await.map_err(|e| said(&e))?;
@@ -129,7 +124,7 @@ impl Surveyed {
                 .map_err(|e| said(&e))?;
             let decision = if let Some(worktree) = tracked {
                 Decision::Tracked(worktree.branch().clone())
-            } else if issue.state_type != ELIGIBLE {
+            } else if issue.state_type != StateKind::Unstarted {
                 Decision::NotUnstarted
             } else if issue.is_blocked() {
                 Decision::Blocked(issue.open_blockers().cloned().collect())
@@ -196,10 +191,11 @@ impl Survey {
             if rules.pickup.is_empty() {
                 continue;
             }
-            let (issues, error) = match Surveyed::of(repo, rules, &[ELIGIBLE], state).await {
-                Ok(issues) => (issues, None),
-                Err(error) => (Vec::new(), Some(error)),
-            };
+            let (issues, error) =
+                match Surveyed::of(repo, rules, &[StateKind::Unstarted], state).await {
+                    Ok(issues) => (issues, None),
+                    Err(error) => (Vec::new(), Some(error)),
+                };
             repos.push(Surveyed {
                 repo: repo.clone(),
                 error,

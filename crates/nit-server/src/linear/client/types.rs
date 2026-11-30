@@ -1,5 +1,6 @@
 //! The shapes Linear answers in. Ported from jig, with documents added.
 
+use nit_api::linear::StateKind;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -41,7 +42,7 @@ pub struct RawParentRef {
 pub struct RawState {
     pub name: String,
     #[serde(rename = "type")]
-    pub state_type: String,
+    pub state_type: StateKind,
 }
 
 #[derive(Debug, Deserialize)]

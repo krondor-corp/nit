@@ -1,5 +1,6 @@
 //! [`Linear`] — Linear as one connection sees it: what nit asks of it.
 
+use nit_api::linear::StateKind;
 use serde_json::{json, Map, Value};
 
 use nit_core::names::IssueId;
@@ -100,7 +101,7 @@ impl Linear {
     pub async fn start(&self, issue: &Issue) -> Result<String, LinearError> {
         let filter = json!({
             "team": { "key": { "eq": issue.team.as_str() } },
-            "type": { "eq": "started" },
+            "type": { "eq": StateKind::Started },
         });
         let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
         states.sort_by(|a, b| a.position.total_cmp(&b.position));

@@ -187,6 +187,7 @@ fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use nit_api::linear::StateKind;
     use nit_core::names::TeamKey;
 
     use super::*;
@@ -201,7 +202,7 @@ mod tests {
             url: "https://linear.app/k/issue/KRO-12".to_string(),
             branch_name: None,
             state: "Todo".to_string(),
-            state_type: "unstarted".to_string(),
+            state_type: StateKind::Unstarted,
             priority: 2,
             sort_order: 0.0,
             assignee: None,

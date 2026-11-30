@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::pickup::{PickupIssue, PickupLsOutput, PickupRepo};
+use nit_api::pickup::{PickupDecision, PickupIssue, PickupLsOutput, PickupRepo};
 
 use crate::pickup::{Considered, Decision, Survey};
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
@@ -12,34 +12,26 @@ pub use nit_api::pickup::PickupLs;
 
 impl From<Considered> for PickupIssue {
     fn from(considered: Considered) -> Self {
-        let mut out = PickupIssue {
+        let decision = match considered.decision {
+            Decision::Take { rule, agent } => PickupDecision::Take {
+                rule,
+                agent: agent.to_string(),
+            },
+            Decision::Blocked(by) => PickupDecision::Blocked {
+                blocked_by: by.iter().map(ToString::to_string).collect(),
+            },
+            Decision::Tracked(branch) => PickupDecision::Tracked {
+                branch: branch.to_string(),
+            },
+            Decision::NoRule => PickupDecision::NoRule,
+            Decision::NotUnstarted => PickupDecision::NotUnstarted,
+        };
+        PickupIssue {
             identifier: considered.issue.id.to_string(),
             title: considered.issue.title,
             state: considered.issue.state,
-            decision: String::new(),
-            rule: None,
-            agent: None,
-            blocked_by: Vec::new(),
-            branch: None,
-        };
-        match considered.decision {
-            Decision::Take { rule, agent } => {
-                out.decision = "take".to_string();
-                out.rule = Some(rule);
-                out.agent = Some(agent.to_string());
-            }
-            Decision::Blocked(by) => {
-                out.decision = "blocked".to_string();
-                out.blocked_by = by.iter().map(ToString::to_string).collect();
-            }
-            Decision::Tracked(branch) => {
-                out.decision = "tracked".to_string();
-                out.branch = Some(branch.to_string());
-            }
-            Decision::NoRule => out.decision = "no_rule".to_string(),
-            Decision::NotUnstarted => out.decision = "not_unstarted".to_string(),
+            decision,
         }
-        out
     }
 }
 

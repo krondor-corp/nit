@@ -1,7 +1,7 @@
 //! The new-work screen: a task to write, then the repo's open issues,
 //! with ◆ on each that pickup would start by itself.
 
-use nit_api::pickup::PickupIssue;
+use nit_api::pickup::{PickupDecision, PickupIssue};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -65,7 +65,7 @@ fn line<'a>(pick: &Pick<'a>) -> Line<'a> {
 }
 
 fn issue_line(issue: &PickupIssue) -> Line<'_> {
-    let auto = issue.decision == "take";
+    let auto = matches!(issue.decision, PickupDecision::Take { .. });
     let mut spans = vec![
         Span::styled(
             if auto {
@@ -79,24 +79,16 @@ fn issue_line(issue: &PickupIssue) -> Line<'_> {
         Span::raw(format!("{:<44} ", clip(&issue.title, 44))),
         Span::styled(format!("{:<12}", issue.state), palette::DIM),
     ];
-    let said = match issue.decision.as_str() {
-        "take" => Some((
-            format!(
-                "rule {} → {}",
-                issue.rule.unwrap_or(0),
-                issue.agent.as_deref().unwrap_or("?")
-            ),
-            palette::WAITING,
-        )),
-        "blocked" => Some((
-            format!("blocked by {}", issue.blocked_by.join(", ")),
+    let said = match &issue.decision {
+        PickupDecision::Take { rule, agent } => {
+            Some((format!("rule {rule} → {agent}"), palette::WAITING))
+        }
+        PickupDecision::Blocked { blocked_by } => Some((
+            format!("blocked by {}", blocked_by.join(", ")),
             palette::FAILED,
         )),
-        "tracked" => Some((
-            format!("worked in {}", issue.branch.as_deref().unwrap_or("?")),
-            palette::DIM,
-        )),
-        _ => None,
+        PickupDecision::Tracked { branch } => Some((format!("worked in {branch}"), palette::DIM)),
+        PickupDecision::NoRule | PickupDecision::NotUnstarted => None,
     };
     if let Some((said, colour)) = said {
         spans.push(Span::styled(said, colour));

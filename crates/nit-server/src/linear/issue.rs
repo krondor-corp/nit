@@ -1,14 +1,12 @@
 //! [`Issue`] — a Linear issue, as nit uses it.
 
+use nit_api::linear::StateKind;
 use nit_core::config::Person;
 use nit_core::names::{IssueId, TeamKey};
 
 use super::client::types::RawIssue;
 use super::client::LinearError;
 use super::document::DocumentSlug;
-
-/// The kinds of state that mean an issue is finished.
-const DONE: [&str; 2] = ["completed", "canceled"];
 
 /// An issue that blocks another.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,10 +29,8 @@ pub struct Issue {
     pub branch_name: Option<String>,
     /// What the team calls the state: `In Progress`.
     pub state: String,
-    /// Linear's own kind for the state, which is what rules go by:
-    /// `triage`, `backlog`, `unstarted`, `started`, `completed`,
-    /// `canceled`.
-    pub state_type: String,
+    /// Linear's own kind for the state, which is what nit goes by.
+    pub state_type: StateKind,
     /// 0 is none; 1 is urgent, 4 is low.
     pub priority: u8,
     /// Where it sits on the team's board: lower is higher up.
@@ -86,7 +82,7 @@ impl TryFrom<RawIssue> for Issue {
                 done: blocker
                     .state
                     .as_ref()
-                    .is_some_and(|state| DONE.contains(&state.state_type.as_str())),
+                    .is_some_and(|state| state.state_type.is_done()),
             });
         }
         let mut documents: Vec<DocumentSlug> = raw
@@ -133,8 +129,8 @@ pub struct IssueFilter {
     pub projects: Vec<String>,
     /// Every one of these labels.
     pub labels: Vec<String>,
-    /// Linear's kinds of state: `unstarted`, `started`, …. Empty is all.
-    pub state_types: Vec<String>,
+    /// Only these kinds of state. Empty is all.
+    pub state_types: Vec<StateKind>,
     /// Only those assigned to the key's own user.
     pub mine: bool,
 }

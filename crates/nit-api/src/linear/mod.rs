@@ -6,6 +6,7 @@ pub mod connections;
 pub mod disconnect;
 pub mod issue_get;
 pub mod issue_ls;
+pub mod state_kind;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,7 @@ pub use connections::{LinearLs, LinearLsOutput};
 pub use disconnect::{LinearDisconnect, LinearDisconnectOutput};
 pub use issue_get::IssueGet;
 pub use issue_ls::{IssueLs, IssueLsOutput};
+pub use state_kind::{StateKind, StateKindParseError};
 
 /// A Linear API key nit holds, by name. The key itself is never sent back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -59,9 +61,8 @@ pub struct IssueInfo {
     pub branch_name: Option<String>,
     /// What the team calls its state: `In Progress`.
     pub state: String,
-    /// Linear's kind for that state: `triage`, `backlog`, `unstarted`,
-    /// `started`, `completed` or `canceled`.
-    pub state_type: String,
+    /// Linear's kind for that state.
+    pub state_type: StateKind,
     /// 0 is none; 1 is urgent, 4 is low.
     pub priority: u8,
     /// The team's key: `KRO`.

@@ -3,7 +3,7 @@
 
 use std::iter;
 
-use nit_api::pickup::{PickupIssue, PickupRepo};
+use nit_api::pickup::{PickupDecision, PickupIssue, PickupRepo};
 
 /// A line of the new-work screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +74,10 @@ impl NewWork {
     pub fn agent_for(&self, pick: &Pick<'_>) -> Option<String> {
         match (&self.agent, pick) {
             (Some(agent), _) => Some(agent.clone()),
-            (None, Pick::Issue(issue)) => issue.agent.clone(),
+            (None, Pick::Issue(issue)) => match &issue.decision {
+                PickupDecision::Take { agent, .. } => Some(agent.clone()),
+                _ => None,
+            },
             (None, Pick::Task) => None,
         }
     }
@@ -89,11 +92,13 @@ mod tests {
             identifier: identifier.to_string(),
             title: String::new(),
             state: "Todo".to_string(),
-            decision: if agent.is_some() { "take" } else { "no_rule" }.to_string(),
-            rule: agent.map(|_| 1),
-            agent: agent.map(str::to_string),
-            blocked_by: Vec::new(),
-            branch: None,
+            decision: match agent {
+                Some(agent) => PickupDecision::Take {
+                    rule: 1,
+                    agent: agent.to_string(),
+                },
+                None => PickupDecision::NoRule,
+            },
         }
     }
 

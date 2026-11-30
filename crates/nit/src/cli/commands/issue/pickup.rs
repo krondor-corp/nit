@@ -5,7 +5,7 @@
 use std::fmt;
 
 use clap::Args;
-use nit_api::pickup::{PickupLs, PickupLsOutput};
+use nit_api::pickup::{PickupDecision, PickupLs, PickupLsOutput};
 
 use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
@@ -35,18 +35,14 @@ impl Render for PickupLsOutput {
             let width = repo.issues.iter().map(|i| i.identifier.len()).max();
             let width = width.unwrap_or(0);
             for issue in &repo.issues {
-                let what = match issue.decision.as_str() {
-                    "take" => format!(
-                        "rule {} -> {}",
-                        issue.rule.unwrap_or(0),
-                        issue.agent.as_deref().unwrap_or("?")
-                    ),
-                    "blocked" => format!("blocked by {}", issue.blocked_by.join(", ")),
-                    "tracked" => format!(
-                        "already on {}",
-                        issue.branch.as_deref().unwrap_or("a worktree")
-                    ),
-                    _ => "no rule matches".to_string(),
+                let what = match &issue.decision {
+                    PickupDecision::Take { rule, agent } => format!("rule {rule} -> {agent}"),
+                    PickupDecision::Blocked { blocked_by } => {
+                        format!("blocked by {}", blocked_by.join(", "))
+                    }
+                    PickupDecision::Tracked { branch } => format!("already on {branch}"),
+                    PickupDecision::NoRule => "no rule matches".to_string(),
+                    PickupDecision::NotUnstarted => format!("not unstarted ({})", issue.state),
                 };
                 write!(
                     f,

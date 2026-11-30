@@ -53,10 +53,7 @@ pub async fn handler(task: StartIssue, state: Data<AppState>) -> Result<(), BoxD
         return Ok(());
     };
     // In Review is not set back to In Progress; Done is not reopened.
-    if !matches!(
-        issue.state_type.as_str(),
-        "triage" | "backlog" | "unstarted"
-    ) {
+    if !issue.state_type.is_before_started() {
         tracing::info!("{} is {}: not moved", task.issue, issue.state);
         return Ok(());
     }

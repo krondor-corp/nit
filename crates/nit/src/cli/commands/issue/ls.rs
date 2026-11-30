@@ -3,7 +3,7 @@
 use std::fmt;
 
 use clap::Args;
-use nit_api::linear::{IssueLs, IssueLsOutput};
+use nit_api::linear::{IssueLs, IssueLsOutput, StateKind};
 
 use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
@@ -26,7 +26,7 @@ pub struct Ls {
     /// Only this kind of state (repeatable): triage, backlog, unstarted,
     /// started, completed, canceled
     #[arg(short, long = "state")]
-    pub states: Vec<String>,
+    pub states: Vec<StateKind>,
 
     /// Only issues assigned to the connection's own user
     #[arg(long)]

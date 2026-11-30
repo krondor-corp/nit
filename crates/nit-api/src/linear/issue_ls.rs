@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::IssueInfo;
+use super::{IssueInfo, StateKind};
 use crate::Method;
 
 pub const NAME: &str = "issue_ls";
@@ -18,10 +18,9 @@ pub struct IssueLs {
     /// Only issues with every one of these labels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
-    /// Only these kinds of state: `triage`, `backlog`, `unstarted`,
-    /// `started`, `completed`, `canceled`. Omit for all.
+    /// Only these kinds of state. Omit for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub states: Vec<String>,
+    pub states: Vec<StateKind>,
     /// Only those assigned to the connection's own user.
     #[serde(default)]
     pub mine: bool,
