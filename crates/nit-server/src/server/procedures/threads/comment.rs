@@ -47,6 +47,7 @@ impl Procedure for ThreadComment {
             author: Author::You,
             body: &self.body,
             snapshot: snapshot.as_ref(),
+            task: false,
         };
         let thread = Thread::create(&new, db).await?;
         if review.is_none() {

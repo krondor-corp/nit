@@ -15,13 +15,14 @@ pub struct Send {
 
     pub branch: String,
 
-    /// Typed into the worker's session, followed by Enter
+    /// What to say: the next message in its task thread, delivered as
+    /// threads are
     pub text: String,
 }
 
 impl Render for WorkerSendOutput {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "sent to {}", self.session)
+        write!(f, "said in its task thread {}", self.thread)
     }
 }
 

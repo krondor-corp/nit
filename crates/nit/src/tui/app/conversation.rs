@@ -44,7 +44,8 @@ pub struct Conversation {
     /// What changed by each message. None for one with no snapshot (said
     /// by nit, or before messages had them) or whose diff can't be read.
     pub steps: Vec<Option<Step>>,
-    /// What changed since the last message with a snapshot, up to now.
+    /// What changed since the last message with a snapshot (or, with
+    /// none, since the base), up to now.
     pub now: Option<Step>,
 }
 
@@ -71,14 +72,14 @@ impl Conversation {
             );
             before = Some(to);
         }
-        let now = before.and_then(|last| {
-            let read = client.call(&WorktreeSnapshot {
-                repo: thread.repo.clone(),
-                branch: thread.branch.clone(),
-                since: Some(last.clone()),
-            });
-            read.ok().map(|out| Step::new(last, out.snapshot, out.diff))
+        let read = client.call(&WorktreeSnapshot {
+            repo: thread.repo.clone(),
+            branch: thread.branch.clone(),
+            since: before,
         });
+        let now = read
+            .ok()
+            .map(|out| Step::new(out.from, out.snapshot, out.diff));
         Self {
             thread: thread.id.clone(),
             at: thread.messages.len().saturating_sub(1),

@@ -42,6 +42,9 @@ How to proceed
   A person is watching what you report.
 
 Feedback
+- Your task is a thread too: nit gives you its id with it. Answer it
+  when you stop, as any thread: what you did, or a question. More said
+  about the task comes to you in that thread.
 - Feedback comes to you as threads: a person's comment on your work (on
   the whole of it, a file, or some lines), or a review of several.
   nit tells you their ids; read each with nit's `thread_get` tool.

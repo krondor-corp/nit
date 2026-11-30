@@ -34,14 +34,18 @@ async fn with_repo() -> Server {
 /// variables, program and arguments), in a new session of its own, and
 /// ends by giving it `prompt`. Between the two is the system prompt,
 /// which has its own tests.
+/// Whether `command` starts the agent `started`, in a session of its
+/// own, told `prompt` (as quoted) and then of its task thread.
 fn runs(command: &str, started: &str, prompt: &str) -> bool {
     let Some(at) = command.find(started) else {
         return false;
     };
     let rest = &command[at + started.len()..];
+    let told = format!(" --{}", prompt.trim_end_matches('\''));
     rest.starts_with(" --session-id '")
         && rest.contains("' --append-system-prompt ")
-        && command.ends_with(prompt)
+        && command.contains(&told)
+        && command.contains("this task is thread")
 }
 
 fn spawn(branch: &str) -> Value {
@@ -173,10 +177,16 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     assert_eq!(spawned["agent"], "plain");
     server.settled("app", "a").await;
     let command = &server.mux.sessions()[0].command;
-    // No prompt: the line ends with what every worker is given.
+    // No prompt: the line ends with what every worker is given, and
+    // there is no task.
     let ending = Provider::ClaudeCode.mcp_words();
-    let started = format!("&& CLAUDE_CONFIG_DIR='{}' '{bin}'", server.claude_dir());
-    assert!(runs(command, &started, &ending), "{command}");
+    let started = format!(
+        "&& CLAUDE_CONFIG_DIR='{}' '{bin}' --session-id '",
+        server.claude_dir()
+    );
+    assert!(command.contains(&started), "{command}");
+    assert!(command.ends_with(&ending), "{command}");
+    assert!(!command.contains("this task is thread"), "{command}");
 
     let unknown = json!({ "repo": "app", "branch": "b", "agent": "codex" });
     let refused = server.refused("worker_spawn", unknown).await;
@@ -537,13 +547,6 @@ async fn a_worker_whose_session_ended_is_seen_as_exited_when_it_is_next_read() {
 
     let after = server.settled("app", "a").await;
     assert_eq!(after["state"], "exited");
-    let typed = server
-        .refused(
-            "worker_send",
-            json!({ "repo": "app", "branch": "a", "text": "hello" }),
-        )
-        .await;
-    assert!(typed.contains("it is exited"), "{typed}");
     let opened = server
         .refused("worker_open", json!({ "repo": "app", "branch": "a" }))
         .await;
@@ -566,17 +569,45 @@ async fn a_running_worker_s_session_is_opened_by_a_command_you_run() {
 }
 
 #[tokio::test]
-async fn text_sent_to_a_worker_is_typed_into_its_session() {
+async fn a_spawn_opens_the_worker_s_task_thread_and_a_nudge_is_said_in_it() {
     let server = with_repo().await;
-    server.ok("worker_spawn", spawn("a")).await;
+    let mut params = spawn("a");
+    params["prompt"] = json!("fix the login");
+    server.ok("worker_spawn", params).await;
     server.settled("app", "a").await;
-    server
+
+    let listed = server.ok("thread_ls", json!({})).await;
+    let task = &listed["threads"][0];
+    assert_eq!(task["task"], true, "{task}");
+    assert_eq!(task["messages"][0]["body"], "fix the login");
+    // The agent was given it as it started: it waits on its answer.
+    assert_eq!(task["state"], "delivered");
+    let command = &server.mux.sessions()[0].command;
+    assert!(command.contains(task["id"].as_str().unwrap()), "{command}");
+
+    let sent = server
         .ok(
             "worker_send",
             json!({ "repo": "app", "branch": "a", "text": "also run the tests" }),
         )
         .await;
-    assert_eq!(server.mux.sessions()[0].sent, ["also run the tests"]);
+    assert_eq!(sent["thread"], task["id"]);
+    let task = server
+        .ok("thread_get", json!({ "thread": sent["thread"] }))
+        .await;
+    assert_eq!(task["messages"][1]["body"], "also run the tests");
+    assert!(task["messages"][1]["snapshot"].is_string(), "{task}");
+
+    // A worker started with nothing to do has no task to say it in.
+    server.ok("worker_spawn", spawn("b")).await;
+    server.settled("app", "b").await;
+    let refused = server
+        .refused(
+            "worker_send",
+            json!({ "repo": "app", "branch": "b", "text": "hello" }),
+        )
+        .await;
+    assert!(refused.contains("no task thread"), "{refused}");
 }
 
 #[tokio::test]
@@ -668,7 +699,7 @@ async fn a_worktree_that_was_already_there_is_not_the_worker_s_to_remove() {
 /// The real thing: a session in a tmux server of this test's own, which
 /// it ends. Skipped where there is no tmux.
 #[tokio::test]
-async fn a_worker_runs_in_a_real_tmux_session_and_can_be_typed_into() {
+async fn a_worker_runs_in_a_real_tmux_session() {
     if Command::new("tmux").arg("-V").output().is_err() {
         eprintln!("skipped: no tmux");
         return;
@@ -695,18 +726,8 @@ async fn a_worker_runs_in_a_real_tmux_session_and_can_be_typed_into() {
         assert_eq!(worker["session"], "nit-app-fix-a-b");
         let dir = Path::new(worker["path"].as_str().unwrap());
         let started = wait_for(&dir.join("started")).await;
-        assert_eq!(
-            started.trim(),
-            format!("{} do the thing", worker["id"].as_str().unwrap())
-        );
-
-        server
-            .ok(
-                "worker_send",
-                json!({ "repo": "app", "branch": "fix/a.b", "text": "hello agent" }),
-            )
-            .await;
-        assert_eq!(wait_for(&dir.join("typed")).await.trim(), "hello agent");
+        let told = format!("{} do the thing", worker["id"].as_str().unwrap());
+        assert!(started.starts_with(&told), "{started}");
 
         server
             .ok(

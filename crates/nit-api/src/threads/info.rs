@@ -37,6 +37,10 @@ pub struct ThreadInfo {
     pub addressed_by: Option<String>,
     /// Whether something happened in it that you have not seen.
     pub unread: bool,
+    /// Whether it is its worker's task: opened at spawn with what the
+    /// agent was told, and where nudges go.
+    #[serde(default)]
+    pub task: bool,
     pub messages: Vec<MessageInfo>,
     pub created_at: String,
     pub updated_at: String,

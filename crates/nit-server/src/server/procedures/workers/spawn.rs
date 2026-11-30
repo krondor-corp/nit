@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tokio::task::spawn_blocking;
 
+use nit_api::threads::Author;
 use nit_api::worktrees::{Phase, WorktreeInfo};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
@@ -12,6 +13,7 @@ use crate::repos::Repo;
 use crate::server::procedures::linear::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::tasks::StartIssue;
+use crate::threads::{Anchor, NewThread, Said, Thread};
 use crate::worktrees::{check_start, NewAgent, NewWorktree, Want, Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerSpawn;
@@ -86,11 +88,6 @@ impl Procedure for WorkerSpawn {
             ));
         };
 
-        let wanted = NewAgent {
-            parent: parent.as_ref(),
-            prompt: prompt.as_deref(),
-            agent: agent.as_ref(),
-        };
         // A worktree nit already tracks for the branch is used; its
         // setup is not run again.
         let tracked = Worktree::find_by_branch(repo.name(), &branch, db).await?;
@@ -137,7 +134,25 @@ impl Procedure for WorkerSpawn {
                 }
             }
         };
+        // The task is a thread on the worker, opened with what the agent
+        // is told; a spawn on a worker that has one says it there.
+        let mut task = match &prompt {
+            Some(text) => Some(task(&worktree, text, issue_id.is_some(), ctx).await?),
+            None => None,
+        };
+        let prompt = match (&prompt, &task) {
+            (Some(text), Some(thread)) => Some(format!("{text}\n\n{}", task_line(thread))),
+            _ => prompt,
+        };
+        let wanted = NewAgent {
+            parent: parent.as_ref(),
+            prompt: prompt.as_deref(),
+            agent: agent.as_ref(),
+        };
         worktree.want_agent(&wanted, from, db).await?;
+        if let Some(thread) = &mut task {
+            thread.given_at_start(db).await?;
+        }
         if let Some(issue) = &issue_id {
             worktree.set_issue(issue, db).await?;
         }
@@ -155,6 +170,41 @@ impl Procedure for WorkerSpawn {
         }
         Ok(WorktreeInfo::from(&worktree))
     }
+}
+
+/// The worker's task thread, opened with `text` (by nit, when it is an
+/// issue's brief); or, when it has one, `text` said in it.
+async fn task(
+    worktree: &Worktree,
+    text: &str,
+    from_issue: bool,
+    ctx: &Ctx<'_>,
+) -> Result<Thread, ProcedureError> {
+    let db = &ctx.state.db;
+    let author = if from_issue { Author::Nit } else { Author::You };
+    if let Some(mut thread) = Thread::task_of(worktree.id(), db).await? {
+        thread.follow_up(&Said::just(author, text), db).await?;
+        return Ok(thread);
+    }
+    let new = NewThread {
+        worktree,
+        review: None,
+        anchor: Anchor::Worker,
+        author,
+        body: text,
+        snapshot: None,
+        task: true,
+    };
+    Ok(Thread::create(&new, db).await?)
+}
+
+/// What the agent is told of its task thread, after its prompt.
+fn task_line(thread: &Thread) -> String {
+    format!(
+        "nit: this task is thread {}. Answer it before you stop, as you would any thread: \
+         thread_reply with what you did, or a question; thread_resolve when it is done.",
+        thread.id()
+    )
 }
 
 /// What an agent is told when it is started on an issue: the issue, the

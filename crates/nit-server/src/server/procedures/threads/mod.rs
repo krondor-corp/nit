@@ -74,7 +74,7 @@ fn answerable(thread: &Thread, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
 /// changed between two messages is the diff between theirs. None when
 /// there is no worktree or it can't be taken; a message is never refused
 /// for want of one.
-async fn snapshot_now(worktree: Option<Uuid>, ctx: &Ctx<'_>) -> Option<CommitId> {
+pub(crate) async fn snapshot_now(worktree: Option<Uuid>, ctx: &Ctx<'_>) -> Option<CommitId> {
     let worktree = Worktree::find_by_id(worktree?, &ctx.state.db)
         .await
         .ok()??;
@@ -186,6 +186,7 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
         state: thread.state(),
         addressed_by: thread.addressed_by().map(ToString::to_string),
         unread: thread.unread(),
+        task: thread.task(),
         messages,
         created_at: timestamp(&thread.created_at()),
         updated_at: timestamp(&thread.updated_at()),
@@ -194,7 +195,7 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
 
 /// Have whatever is waiting for a worker delivered, by a job: now if its
 /// agent can take it, else when it stops.
-pub(super) async fn deliver(worktree: Uuid, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
+pub(crate) async fn deliver(worktree: Uuid, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
     ctx.state
         .tasks
         .push(DeliverThreads { worktree })

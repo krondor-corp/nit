@@ -98,11 +98,44 @@ tests![
     comments_in_a_review_are_held_until_it_is_sent_then_given_together,
     a_permission_prompt_is_waiting_on_you_until_a_tool_runs,
     an_agent_cannot_answer_another_worker_s_thread,
+    a_nudge_is_the_next_message_in_the_task_and_is_answered_there,
 ];
 
 /// The notice an agent got names `thread`.
 fn names(prompt: &serde_json::Value, thread: &str) -> bool {
     prompt["text"].as_str().is_some_and(|t| t.contains(thread))
+}
+
+/// The worker's task thread: opened at spawn with its prompt.
+fn task(world: &World, agent: &Agent) -> String {
+    let listed = world.rpc("thread_ls", json!({}));
+    let task = listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["task"] == true && t["worktree"] == json!(agent.worker));
+    task.expect("no task thread")["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// The agent answers its task, as it must before it stops: the thread
+/// it was opened with.
+fn answer_task(world: &World, agent: &Agent) -> String {
+    let task = task(world, agent);
+    agent
+        .call("thread_reply", json!({ "thread": task, "body": "done" }))
+        .unwrap();
+    task
+}
+
+/// The prompt was `text`, then what nit says of the task thread.
+fn told(prompt: &serde_json::Value, via: &str, text: &str) -> bool {
+    prompt["via"] == via
+        && prompt["text"]
+            .as_str()
+            .is_some_and(|t| t.starts_with(text) && t.contains("this task is thread"))
 }
 
 /// Long enough for nit to have done something it should not have.
@@ -114,10 +147,10 @@ fn a_spawned_agent_is_told_its_task_and_where_it_is_and_reports_its_turn() {
     let world = World::new();
     let agent = world.spawn("feat", "rename two");
     let look = agent.look();
-    assert_eq!(
-        look["prompts"][0],
-        json!({ "via": "start", "text": "rename two" })
-    );
+    assert!(told(&look["prompts"][0], "start", "rename two"), "{look}");
+    let task = task(&world, &agent);
+    assert!(names(&look["prompts"][0], &task), "{look}");
+    assert_eq!(world.thread(&task)["state"], "delivered");
     let system = look["system_prompt"].as_str().unwrap();
     assert!(system.contains("feat"), "{system}");
     assert_eq!(look["env"]["NIT_WORKER"], json!(agent.worker));
@@ -126,6 +159,11 @@ fn a_spawned_agent_is_told_its_task_and_where_it_is_and_reports_its_turn() {
         Some(world.worktree(&agent))
     );
     world.activity_is(&agent, "working");
+    // It answers its task before it stops, as any thread.
+    let held = agent.stop().expect("let stop with its task unanswered");
+    assert!(held.contains(&task), "{held}");
+    answer_task(&world, &agent);
+    assert_eq!(world.thread(&task)["state"], "answered");
     assert_eq!(agent.stop(), None);
     world.activity_is(&agent, "idle");
 }
@@ -155,6 +193,7 @@ fn a_comment_on_a_working_agent_waits_until_it_stops_and_then_keeps_it_going() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
     world.activity_is(&agent, "working");
+    answer_task(&world, &agent);
     let thread = world.comment(&agent, "why two?");
     a_moment();
     assert_eq!(agent.prompts().len(), 1, "typed into a working agent");
@@ -183,6 +222,7 @@ fn a_comment_on_a_working_agent_waits_until_it_stops_and_then_keeps_it_going() {
 fn a_comment_on_an_idle_agent_is_typed_into_its_session() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
+    answer_task(&world, &agent);
     agent.stop();
     world.activity_is(&agent, "idle");
     let thread = world.comment(&agent, "why two?");
@@ -196,6 +236,7 @@ fn a_comment_on_an_idle_agent_is_typed_into_its_session() {
 fn an_answer_waits_on_you_in_the_inbox_and_your_reply_goes_back_to_the_agent() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
+    answer_task(&world, &agent);
     agent.stop();
     world.activity_is(&agent, "idle");
     let thread = world.comment(&agent, "why two?");
@@ -230,6 +271,7 @@ fn an_agent_that_stops_without_answering_is_held_then_its_thread_goes_to_you() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
     world.activity_is(&agent, "working");
+    answer_task(&world, &agent);
     let thread = world.comment(&agent, "why two?");
     assert!(
         agent.stop().is_some_and(|r| r.contains(&thread)),
@@ -257,6 +299,7 @@ fn an_agent_that_stops_without_answering_is_held_then_its_thread_goes_to_you() {
 fn a_resolution_names_the_commit_that_did_it() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
+    answer_task(&world, &agent);
     agent.stop();
     let thread = world.comment(&agent, "rename two to deux");
     agent.prompt(2);
@@ -299,6 +342,7 @@ fn a_comment_for_a_worker_whose_agent_exited_resumes_its_session() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
     let before = agent.look();
+    answer_task(&world, &agent);
     agent.stop();
     exited(&world, &agent);
     let thread = world.comment(&agent, "one more thing");
@@ -310,7 +354,7 @@ fn a_comment_for_a_worker_whose_agent_exited_resumes_its_session() {
     assert_eq!(look["session"], before["session"]);
     assert_eq!(look["resumed"], true);
     // It still knows what it was first told.
-    assert_eq!(look["prompts"][0]["text"], "go", "{look}");
+    assert!(told(&look["prompts"][0], "start", "go"), "{look}");
     world.activity_is(&agent, "working");
     agent
         .call("thread_reply", json!({ "thread": thread, "body": "on it" }))
@@ -326,10 +370,19 @@ fn a_spawn_on_a_worker_whose_agent_exited_resumes_it_with_the_new_prompt() {
     assert_eq!(again.worker, agent.worker);
     let look = again.look();
     assert_eq!(look["session"], session);
-    assert_eq!(
-        look["prompts"][1],
-        json!({ "via": "resume", "text": "and then this" })
+    assert!(
+        told(&look["prompts"][1], "resume", "and then this"),
+        "{look}"
     );
+    // Said in the same task thread, not a new one.
+    let task = world.thread(&task(&world, &again));
+    let said: Vec<&str> = task["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["body"].as_str().unwrap())
+        .collect();
+    assert_eq!(said, ["go", "and then this"]);
 }
 
 fn a_worker_told_nothing_yet_is_started_again_in_the_same_session() {
@@ -457,6 +510,7 @@ fn a_session_nit_did_not_start_can_read_threads_but_not_answer_them() {
 fn comments_in_a_review_are_held_until_it_is_sent_then_given_together() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
+    answer_task(&world, &agent);
     agent.stop();
     world.activity_is(&agent, "idle");
     let review = world.rpc("review_start", json!({ "repo": "app", "branch": "feat" }));
@@ -501,4 +555,30 @@ fn an_agent_cannot_answer_another_worker_s_thread() {
     let answered = two.call("thread_reply", json!({ "thread": thread, "body": "me!" }));
     assert!(answered.is_err(), "two answered one's thread: {answered:?}");
     assert_eq!(world.thread(&thread)["state"], "pending");
+}
+
+fn a_nudge_is_the_next_message_in_the_task_and_is_answered_there() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let task = answer_task(&world, &agent);
+    assert_eq!(agent.stop(), None);
+    world.activity_is(&agent, "idle");
+
+    let sent = world.rpc(
+        "worker_send",
+        json!({ "repo": "app", "branch": "feat", "text": "also negatives" }),
+    );
+    assert_eq!(sent["thread"], json!(task));
+    let typed = agent.prompt(2);
+    assert_eq!(typed["via"], "typed", "{typed}");
+    assert!(names(&typed, &task), "{typed}");
+    let held = agent.stop().expect("let stop with the nudge unanswered");
+    assert!(held.contains(&task), "{held}");
+    agent
+        .call("thread_reply", json!({ "thread": task, "body": "handled" }))
+        .unwrap();
+    assert_eq!(agent.stop(), None);
+    let messages = world.thread(&task)["messages"].clone();
+    assert_eq!(messages.as_array().unwrap().len(), 4, "{messages}");
+    assert_eq!(messages[2]["body"], "also negatives");
 }

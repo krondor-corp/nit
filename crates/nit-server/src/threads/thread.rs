@@ -20,7 +20,7 @@ use crate::database::{Database, DbText, DbUuid};
 use crate::worktrees::Worktree;
 
 const COLUMNS: &str = "id, worktree_id, repo, branch, review_id, path, line_start, line_end, \
-                       snapshot, quote, state, addressed_by, unread, created_at, updated_at";
+                       snapshot, quote, state, addressed_by, unread, task, created_at, updated_at";
 
 /// States the agent can still act in. The rest are closed: only you
 /// reopen them, by following up.
@@ -45,6 +45,7 @@ pub struct Thread {
     state: DbText<ThreadState>,
     addressed_by: Option<DbText<CommitId>>,
     unread: bool,
+    task: bool,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -88,6 +89,8 @@ pub struct NewThread<'a> {
     pub body: &'a str,
     /// The worktree as they saw it: its first message's snapshot.
     pub snapshot: Option<&'a CommitId>,
+    /// Whether it is the worker's task, opened at spawn.
+    pub task: bool,
 }
 
 impl Thread {
@@ -143,6 +146,11 @@ impl Thread {
         self.unread
     }
 
+    /// Whether it is its worker's task.
+    pub fn task(&self) -> bool {
+        self.task
+    }
+
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
@@ -178,7 +186,7 @@ impl Thread {
             ),
         };
         sqlx::query(&format!(
-            "INSERT INTO threads ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)"
+            "INSERT INTO threads ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?)"
         ))
         .bind(id)
         .bind(DbUuid::from(new.worktree.id()))
@@ -191,6 +199,7 @@ impl Thread {
         .bind(snapshot)
         .bind(quote)
         .bind(ThreadState::Pending.as_str())
+        .bind(new.task)
         .bind(now)
         .bind(now)
         .execute(&**db)
@@ -260,6 +269,39 @@ impl Thread {
     }
 
     /// The threads a worker's agent was given and has not answered.
+    /// A worker's task thread, if it has one.
+    pub async fn task_of(worktree: Uuid, db: &Database) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE worktree_id = ? AND task = 1"
+        ))
+        .bind(DbUuid::from(worktree))
+        .fetch_optional(&**db)
+        .await
+    }
+
+    /// It was given to the agent as its session started, with its prompt:
+    /// nothing is left to deliver, and it waits on the agent's answer.
+    pub async fn given_at_start(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        let now = Utc::now();
+        sqlx::query("UPDATE threads SET state = ?, updated_at = ? WHERE id = ?")
+            .bind(ThreadState::Delivered.as_str())
+            .bind(now)
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        sqlx::query(
+            "INSERT INTO deliveries (id, thread_id, how, delivered_at) VALUES (?, ?, ?, ?)",
+        )
+        .bind(DbUuid::new())
+        .bind(self.id)
+        .bind(DeliveredBy::Started.as_str())
+        .bind(now)
+        .execute(&**db)
+        .await?;
+        *self = Self::by_id(self.id, db).await?;
+        Ok(())
+    }
+
     pub async fn ls_unanswered(worktree: Uuid, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
             "SELECT {COLUMNS} FROM threads WHERE worktree_id = ? AND state = ? \

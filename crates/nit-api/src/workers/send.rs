@@ -11,7 +11,7 @@ pub const NAME: &str = "worker_send";
 pub struct WorkerSend {
     pub repo: String,
     pub branch: String,
-    /// Typed into the worker's session, followed by Enter.
+    /// The next message in its task thread.
     pub text: String,
 }
 
@@ -22,6 +22,6 @@ impl Method for WorkerSend {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerSendOutput {
-    /// The session it was typed into.
-    pub session: String,
+    /// The task thread it was said in.
+    pub thread: String,
 }

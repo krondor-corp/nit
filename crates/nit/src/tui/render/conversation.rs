@@ -32,7 +32,13 @@ pub fn draw(frame: &mut Frame, area: Rect, conversation: &Conversation, thread: 
         }
         message_lines(&mut lines, message, here);
         let step = conversation.steps.get(at).and_then(Option::as_ref);
-        lines.push(change_line(step, "changed by then", here));
+        match (at, step) {
+            // A task's first message is where the work starts from.
+            (0, None) if thread.task => {
+                lines.push(Line::styled("    ◇ the start", palette::DIM));
+            }
+            _ => lines.push(change_line(step, "changed by then", here)),
+        }
         lines.push(Line::raw(""));
     }
     let here = conversation.on_now();

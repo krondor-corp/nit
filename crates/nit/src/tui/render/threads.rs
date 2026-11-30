@@ -52,6 +52,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
 
 /// What a thread is on, briefly.
 pub fn on(thread: &ThreadInfo) -> String {
+    if thread.task {
+        return "task".to_string();
+    }
     match (&thread.path, thread.lines) {
         (Some(path), Some(l)) if l.start == l.end => format!("{path}:{}", l.start),
         (Some(path), Some(l)) => format!("{path}:{}-{}", l.start, l.end),

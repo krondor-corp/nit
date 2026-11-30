@@ -147,6 +147,14 @@ TUI shows a repo's workers as tabs, and for one worker its threads
 changed by each, and a message's changes as a diff; `c` writes a new
 thread or the next message by where you are.
 
+The task is a thread (2026-11-30): a spawn with a prompt (or an issue's
+brief, said by nit) opens a thread on the worker marked as its task,
+given to the agent with the prompt, which must answer it as any thread
+before it stops. `nit worker send` is the next message in it, delivered
+as threads are (typed when idle, at its stop when working, resuming an
+ended session), not typed at once. A spawn on a worker that has one
+says its prompt there.
+
 Not built yet: the service install; moving an issue past started;
 GitHub as a source of threads (see "The feedback loop"); a worker's
 open PR in the TUI.
@@ -558,6 +566,10 @@ check on a timer for as long as it failed, whatever the agent did.
   from it (ad hoc tasks, mostly) and starting an issue are one screen,
   where every open issue is listed and those pickup would take are
   marked.
+- **The task is the worker's first thread** (decided 2026-11-30), and
+  nudges are messages in it: the agent answers both as any thread, and
+  each answer shows what changed for it. Other threads stay separate:
+  each is a concern resolved on its own.
 - **Threads are linear conversations about change** (decided
   2026-11-30): a thread is listed by worker, read as its messages in
   order, and each message opens what had changed by then. A reply
@@ -713,8 +725,6 @@ propose, a person decides".
   running.** Claude Code's trust prompt in a new worktree comes before
   any hook fires, so that worker reads `running` with no activity, not
   `waiting`.
-- **`worker_send` types at once**, whatever the agent is doing. Queueing
-  until idle (the decision for GitHub feedback) is not built.
 - **Making a key needs a shell on the server.** There is no way to mint
   one remotely.
 
