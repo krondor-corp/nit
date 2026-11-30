@@ -25,13 +25,17 @@ fn issue(identifier: &str, labels: &[&str], order: f64) -> Value {
 /// two agents (`opus` and `sonnet`, both the stand-in harness), and
 /// these pickup rules for `app`.
 async fn with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> Server {
-    let server = Server::with_linear(&linear(json!(issues), json!([])).await).await;
-    server
-        .call(
-            "linear_connect",
-            json!({ "name": "krondor", "api_key": LINEAR_KEY }),
-        )
-        .await;
+    with_rules_and_key(issues, max_workers, rules, Some(LINEAR_KEY)).await
+}
+
+async fn with_rules_and_key(
+    issues: Vec<Value>,
+    max_workers: u32,
+    rules: &str,
+    key: Option<&str>,
+) -> Server {
+    let url = linear(json!(issues), json!([])).await;
+    let server = Server::with_linear_key(&url, key).await;
     let path = server.git_repo("app");
     server
         .ok("repo_add", json!({ "name": "app", "path": path }))
@@ -214,13 +218,11 @@ async fn no_more_picked_up_workers_run_at_once_than_the_cap_and_a_person_s_do_no
 
 #[tokio::test]
 async fn a_repo_pickup_cannot_look_at_says_why() {
-    let server = with_rules(vec![issue("KRO-1", &["bot"], 1.0)], 5, TWO_RULES).await;
-    server
-        .call("linear_disconnect", json!({ "name": "krondor" }))
-        .await;
+    let issues = vec![issue("KRO-1", &["bot"], 1.0)];
+    let server = with_rules_and_key(issues, 5, TWO_RULES, None).await;
     let listed = server.ok("pickup_ls", json!({})).await;
     let error = listed["repos"][0]["error"].as_str().unwrap();
-    assert!(error.contains("nit config linear connect"), "{error}");
+    assert!(error.contains("LINEAR_API_KEY"), "{error}");
     let ran = pick_up(&server).await;
     assert_eq!(ran["started"], json!([]));
 }

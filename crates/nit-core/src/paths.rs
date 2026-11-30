@@ -16,6 +16,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{self, Path, PathBuf};
 
 /// The variable that says where the daemon's socket is. A worker's
@@ -116,7 +117,9 @@ impl AppPaths {
     /// Make the two directories. Best effort is the caller's to choose.
     pub fn ensure(&self) -> io::Result<()> {
         fs::create_dir_all(&self.config)?;
-        fs::create_dir_all(&self.data)
+        fs::create_dir_all(&self.data)?;
+        // nit's data is this account's alone.
+        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700))
     }
 
     // ── config ──

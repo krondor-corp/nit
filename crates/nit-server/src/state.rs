@@ -14,6 +14,7 @@ use nit_api::{agents, linear, repos, server, threads, worktrees};
 
 use crate::database::Database;
 use crate::environment::Environment;
+use crate::linear::{Linear, NoKey};
 use crate::mux::Multiplexer;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
@@ -85,6 +86,12 @@ impl AppState {
     /// The machine's config, as the file says now: an edit needs no
     /// restart. Reading it runs nothing, but it is file work, so it is
     /// done off the async threads.
+    /// Linear, with the daemon's key.
+    pub fn linear(&self) -> Result<Linear, NoKey> {
+        let key = self.environment.linear_key.as_deref().ok_or(NoKey)?;
+        Ok(Linear::new(&self.environment.linear_url, key))
+    }
+
     pub async fn config(&self) -> Result<Config, ConfigError> {
         let path = self.paths.config_file();
         spawn_blocking(move || Config::load_from(&path))

@@ -24,13 +24,15 @@ use crate::state::AppState;
 use crate::tasks::SetUpWorktree;
 
 /// What a worktree is being set up for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Want {
     /// The worktree, and nothing in it.
     Worktree,
-    /// An agent's session in it.
-    Agent,
+    /// An agent's session in it, told `prompt` as it starts: its task, or
+    /// the threads it is given as it is resumed. Carried by the job, not
+    /// kept: what it was told is in its threads.
+    Agent { prompt: Option<String> },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -125,7 +127,7 @@ impl Worktree {
         }
         match want {
             Want::Worktree => self.ready(&state.db).await,
-            Want::Agent => self.start_agent(state).await,
+            Want::Agent { prompt } => self.start_agent(prompt.as_deref(), state).await,
         }
     }
 
@@ -214,7 +216,11 @@ impl Worktree {
     /// The session phase: the worker's agent, as it was started if it has
     /// been (resumed in its session), else chosen now (in a new one); then
     /// what its session reads, and the session, in the worktree.
-    async fn start_agent(&mut self, state: &AppState) -> Result<(), sqlx::Error> {
+    async fn start_agent(
+        &mut self,
+        prompt: Option<&str>,
+        state: &AppState,
+    ) -> Result<(), sqlx::Error> {
         let db = &state.db;
         self.enter(Phase::Session, db).await?;
         let Some(cwd) = self.path().map(Path::to_path_buf) else {
@@ -269,7 +275,7 @@ impl Worktree {
         if let Err(error) = files.write(self, &cwd, state) {
             return self.fail(&error, db).await;
         }
-        let line = files.line(&run.line, run.provider, &session, self.prompt());
+        let line = files.line(&run.line, run.provider, &session, prompt);
         let launch = Launch {
             group: &self.group(),
             label: self.branch().as_str(),

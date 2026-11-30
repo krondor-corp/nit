@@ -45,8 +45,7 @@ use serde_json::{json, Map, Value};
 pub use nit_api::Method;
 
 use nit_core::names::{
-    AgentNameError, BranchError, CommitIdError, ConnectionNameError, IssueIdError, RepoNameError,
-    TeamKeyError,
+    AgentNameError, BranchError, CommitIdError, IssueIdError, RepoNameError, TeamKeyError,
 };
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
@@ -141,7 +140,6 @@ caller_s_mistake!(
     AgentNameError,
     BranchError,
     CommitIdError,
-    ConnectionNameError,
     IssueIdError,
     RepoNameError,
     TeamKeyError,
@@ -294,9 +292,6 @@ pub fn registry() -> ProcedureRegistry {
         .with::<prompt::get::PromptGet>()
         .with::<prompt::set::PromptSet>()
         .with::<prompt::reset::PromptReset>()
-        .with::<linear::connect::LinearConnect>()
-        .with::<linear::connections::LinearLs>()
-        .with::<linear::disconnect::LinearDisconnect>()
         .with::<linear::issue_get::IssueGet>()
         .with::<linear::issue_ls::IssueLs>()
         .with::<pickup::ls::PickupLs>()

@@ -17,10 +17,6 @@ pub struct Show {
     /// The issue: KRO-12, or a branch name with one in it. Left out, it
     /// is the issue this directory's branch is for
     pub issue: Option<String>,
-
-    /// Which Linear connection (default: whichever has the issue)
-    #[arg(long)]
-    pub connection: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -89,7 +85,6 @@ impl Op for Show {
         Ok(Output(ctx.client.call(&IssueGet {
             issue: self.issue.clone(),
             path,
-            connection: self.connection.clone(),
         })?))
     }
 }

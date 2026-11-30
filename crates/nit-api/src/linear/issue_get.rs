@@ -19,9 +19,6 @@ pub struct IssueGet {
     /// name contains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// Which Linear connection to ask. Omit to ask each until one has it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub connection: Option<String>,
 }
 
 impl Method for IssueGet {

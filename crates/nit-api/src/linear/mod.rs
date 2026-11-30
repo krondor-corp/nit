@@ -1,9 +1,6 @@
-//! Linear wire contracts: the connections nit reads Linear through, and
-//! the issues and documents it reads.
+//! Linear wire contracts: the issues nit reads, with the daemon's key, and
+//! the documents they link to.
 
-pub mod connect;
-pub mod connections;
-pub mod disconnect;
 pub mod issue_get;
 pub mod issue_ls;
 pub mod state_kind;
@@ -11,24 +8,9 @@ pub mod state_kind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use connect::LinearConnect;
-pub use connections::{LinearLs, LinearLsOutput};
-pub use disconnect::{LinearDisconnect, LinearDisconnectOutput};
 pub use issue_get::IssueGet;
 pub use issue_ls::{IssueLs, IssueLsOutput};
 pub use state_kind::{StateKind, StateKindParseError};
-
-/// A Linear API key nit holds, by name. The key itself is never sent back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConnectionInfo {
-    pub name: String,
-    /// Who the key is, as Linear says. Only filled in when it was just
-    /// checked.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account: Option<String>,
-    /// RFC 3339.
-    pub created_at: String,
-}
 
 /// An issue that blocks another.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

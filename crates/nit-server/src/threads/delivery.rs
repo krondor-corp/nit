@@ -34,27 +34,6 @@ use crate::worktrees::{NewAgent, Want, Worktree, WorktreeError};
 /// answered, before nit escalates them.
 pub const MAX_HELD: u32 = 3;
 
-/// How a thread reached the agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeliveredBy {
-    /// Given to it as it stopped.
-    Stop,
-    /// Typed into its idle session.
-    Typed,
-    /// The prompt its session was resumed with.
-    Started,
-}
-
-impl DeliveredBy {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            DeliveredBy::Stop => "stop",
-            DeliveredBy::Typed => "typed",
-            DeliveredBy::Started => "started",
-        }
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum DeliveryError {
     #[error(transparent)]
@@ -110,7 +89,7 @@ impl Delivery {
             }
         }
         worktree.release_stops(db).await?;
-        let given = Thread::claim_deliverable(worktree.id(), DeliveredBy::Stop, db).await?;
+        let given = Thread::claim_deliverable(worktree.id(), db).await?;
         if given.is_empty() {
             return Ok(None);
         }
@@ -150,8 +129,7 @@ impl Delivery {
         let Some(session) = worktree.session() else {
             return Ok(());
         };
-        let mut given =
-            Thread::claim_deliverable(worktree.id(), DeliveredBy::Typed, &state.db).await?;
+        let mut given = Thread::claim_deliverable(worktree.id(), &state.db).await?;
         if given.is_empty() {
             return Ok(());
         }
@@ -169,7 +147,7 @@ impl Delivery {
     /// one, started as a spawn would.)
     async fn resume(worktree: &mut Worktree, state: &AppState) -> Result<(), DeliveryError> {
         let db = &state.db;
-        let mut given = Thread::claim_deliverable(worktree.id(), DeliveredBy::Started, db).await?;
+        let mut given = Thread::claim_deliverable(worktree.id(), db).await?;
         if given.is_empty() {
             return Ok(());
         }
@@ -181,7 +159,6 @@ impl Delivery {
         let agent = worktree.agent().cloned();
         let wanted = NewAgent {
             parent: parent.as_ref(),
-            prompt: Some(&notice),
             agent: agent.as_ref(),
         };
         if let Err(e) = worktree.want_agent(&wanted, Phase::Session, db).await {
@@ -195,7 +172,10 @@ impl Delivery {
                 e => Err(e.into()),
             };
         }
-        worktree.queue_set_up(Want::Agent, state).await?;
+        let want = Want::Agent {
+            prompt: Some(notice),
+        };
+        worktree.queue_set_up(want, state).await?;
         Ok(())
     }
 }

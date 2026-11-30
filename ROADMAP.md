@@ -54,7 +54,12 @@ and still describe a central server with workspaces and shared context.
 - **Hooks are installed once per harness**, into its own settings.
 
 - **Everything the user sets is under `nit config`**: the config
-  file, agents and hooks, the system prompt, Linear connections.
+  file, agents and hooks, the system prompt. Secrets are not: the
+  Linear key is the daemon's environment (`LINEAR_API_KEY`), one per
+  nit, stored nowhere (decided 2026-11-30).
+- **The schema is one initial migration while nit has one user**, who
+  wipes and resets a server at will (decided 2026-11-30): a change is
+  made to it, not added after it, until there is data worth keeping.
 - **The daemon picks issues up; a person does not trigger it.** `nit
   issue pickup` shows what the rules would do.
 
@@ -169,7 +174,7 @@ folded in.
 
 Linear specifically: no provider trait between nit and its API.
 
-Built: connections (a key by name, several per user), `nit issue ls
+Built: one key, from the daemon's environment, `nit issue ls
 | show` with linked documents, `nit spawn --issue` (Linear's branch
 name, the issue and its documents as the prompt, the issue recorded on
 the worktree, one worktree per issue).

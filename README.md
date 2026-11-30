@@ -63,7 +63,6 @@ Everything configurable is under one command:
 nit config show | edit                    # the config file: harnesses, agents, repos' pickup rules
 nit config agent ls | setup | status      # what the daemon finds installed, and nit's hooks in it
 nit config prompt show | edit | reset   # what every worker's agent is told first
-nit config linear connect | ls | disconnect
 ```
 
 ## Spawning work
@@ -197,13 +196,13 @@ prompt, or a Linear issue and its documents) is given after it.
 
 ## Linear
 
-nit reads issues from Linear, and the documents they link to, through
-API keys you give it. A key reaches one Linear workspace, so there can
-be several, each under a name:
+nit reads issues from Linear, and the documents they link to, with one
+API key, which its daemon is started with: `LINEAR_API_KEY`, or
+`LINEAR_API_KEY_FILE` naming a file that holds it. nit keeps it
+nowhere. A daemon started in the background has the environment of the
+shell that started it; installed as a service, it is the service's.
 
 ```bash
-nit config linear connect krondor     # asks for the key (or reads it from stdin); Linear must accept it
-nit config linear ls
 nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
 nit issue show                 # the same, for the issue this directory's branch is for
@@ -227,7 +226,6 @@ issues it matches to an agent:
 max_workers = 5                      # top of the file; counts only what pickup starts
 
 [repos.zim]
-linear = "krondor"                   # may be left out with one connection
 team = "KRO"
 project = "zim"
 

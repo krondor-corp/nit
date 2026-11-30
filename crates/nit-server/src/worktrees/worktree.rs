@@ -17,16 +17,23 @@ use crate::database::{Database, DbText, DbUuid};
 use crate::mux::Multiplexer;
 use crate::repos::Repo;
 
-/// A worktree, with its repo's name and checkout and its parent's
-/// branch joined in: what every read gives.
+/// A worktree, with its repo's name and checkout, its worker's session
+/// (the `sessions` row, if it has one) and its parent's branch joined
+/// in: what every read gives. A worktree has one worker for now, so the
+/// two are read as one.
 const SELECT: &str = r#"
     SELECT w.id, r.name AS repo, r.path AS repo_path, w.branch, w.base,
-           p.branch AS parent, w.path, w.issue, w.state, w.phase, w.error, w.prompt,
-           w.agent, w.run, w.harness_session, w.session_used, w.picked_up, w.mux, w.session, w.activity, w.stops_held, w.created_at,
-           w.updated_at
+           p.branch AS parent, w.path, w.issue, w.state, w.phase, w.error,
+           s.agent, s.run, s.harness_session,
+           COALESCE(s.session_used, 0) AS session_used,
+           COALESCE(s.picked_up, 0) AS picked_up,
+           s.mux, s.mux_session AS session, s.activity,
+           COALESCE(s.stops_held, 0) AS stops_held,
+           w.created_at, w.updated_at
     FROM worktrees w
     JOIN repos r ON r.id = w.repo_id
-    LEFT JOIN worktrees p ON p.id = w.parent_id
+    LEFT JOIN sessions s ON s.worktree_id = w.id
+    LEFT JOIN worktrees p ON p.id = s.parent_id
 "#;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -42,7 +49,6 @@ pub struct Worktree {
     state: DbText<WorktreeState>,
     phase: Option<DbText<Phase>>,
     error: Option<String>,
-    prompt: Option<String>,
     agent: Option<DbText<AgentName>>,
     /// JSON: [`AgentRun`].
     run: Option<String>,
@@ -92,7 +98,6 @@ pub struct NewWorktree<'a> {
 pub struct NewAgent<'a> {
     /// The worktree whose agent this one reports to.
     pub parent: Option<&'a Worktree>,
-    pub prompt: Option<&'a str>,
     /// Which agent, when the spawn names one.
     pub agent: Option<&'a AgentName>,
 }
@@ -148,10 +153,6 @@ impl Worktree {
 
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
-    }
-
-    pub fn prompt(&self) -> Option<&str> {
-        self.prompt.as_deref()
     }
 
     /// The agent in it: the one its spawn named, or, once setup has
@@ -342,7 +343,8 @@ impl Worktree {
     /// How many workers pickup started are starting or running now.
     pub async fn count_picked_up(db: &Database) -> Result<u32, sqlx::Error> {
         let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM worktrees WHERE picked_up = 1 AND state IN (?, ?)",
+            "SELECT COUNT(*) FROM worktrees w JOIN sessions s ON s.worktree_id = w.id \
+             WHERE s.picked_up = 1 AND w.state IN (?, ?)",
         )
         .bind(WorktreeState::Starting.as_str())
         .bind(WorktreeState::Running.as_str())
@@ -354,6 +356,16 @@ impl Worktree {
     async fn reload(&mut self, db: &Database) -> Result<(), sqlx::Error> {
         *self = Self::by_id(self.id, db).await?;
         Ok(())
+    }
+
+    /// Something of its worker's changed: so has it.
+    async fn touch(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET updated_at = ? WHERE id = ?")
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.reload(db).await
     }
 
     /// Setup has reached `phase`.
@@ -430,20 +442,17 @@ impl Worktree {
                 Phase::Session.as_str()
             ),
         };
+        let now = Utc::now();
+        let mut tx = db.begin().await?;
         let asked = sqlx::query(&format!(
-            "UPDATE worktrees \
-             SET parent_id = ?, prompt = ?, agent = ?, state = ?, phase = ?, activity = NULL, \
-                 error = NULL, session = NULL, picked_up = 0, updated_at = ? \
+            "UPDATE worktrees SET state = ?, phase = ?, error = NULL, updated_at = ? \
              WHERE id = ? AND ({free})"
         ))
-        .bind(agent.parent.map(|parent| parent.id))
-        .bind(agent.prompt)
-        .bind(agent.agent.map(AgentName::as_str))
         .bind(WorktreeState::Starting.as_str())
         .bind(from.as_str())
-        .bind(Utc::now())
+        .bind(now)
         .bind(self.id)
-        .execute(&**db)
+        .execute(&mut *tx)
         .await?;
         if asked.rows_affected() == 0 {
             return Err(WorktreeError::Busy {
@@ -451,6 +460,17 @@ impl Worktree {
                 branch: self.branch().clone(),
             });
         }
+        sqlx::query(
+            "INSERT INTO sessions (worktree_id, parent_id, agent) VALUES (?, ?, ?) \
+             ON CONFLICT (worktree_id) DO UPDATE SET parent_id = excluded.parent_id, \
+             agent = excluded.agent, activity = NULL, mux_session = NULL, picked_up = 0",
+        )
+        .bind(self.id)
+        .bind(agent.parent.map(|parent| parent.id))
+        .bind(agent.agent.map(AgentName::as_str))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
         Ok(self.reload(db).await?)
     }
 
@@ -463,17 +483,16 @@ impl Worktree {
     ) -> Result<(), sqlx::Error> {
         let run_json = serde_json::to_string(run).expect("an AgentRun is JSON");
         sqlx::query(
-            "UPDATE worktrees SET run = ?, harness_session = ?, session_used = 0, agent = ?, \
-             updated_at = ? WHERE id = ?",
+            "UPDATE sessions SET run = ?, harness_session = ?, session_used = 0, agent = ? \
+             WHERE worktree_id = ?",
         )
         .bind(run_json)
         .bind(session.to_string())
         .bind(&run.agent)
-        .bind(Utc::now())
         .bind(self.id)
         .execute(&**db)
         .await?;
-        self.reload(db).await
+        self.touch(db).await
     }
 
     /// The Linear issue it is for.
@@ -490,7 +509,7 @@ impl Worktree {
     /// Pickup started this one's agent: it counts against the cap.
     /// Its agent was kept from stopping once more.
     pub async fn hold_stop(&mut self, db: &Database) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE worktrees SET stops_held = stops_held + 1 WHERE id = ?")
+        sqlx::query("UPDATE sessions SET stops_held = stops_held + 1 WHERE worktree_id = ?")
             .bind(self.id)
             .execute(&**db)
             .await?;
@@ -502,7 +521,7 @@ impl Worktree {
         if self.stops_held == 0 {
             return Ok(());
         }
-        sqlx::query("UPDATE worktrees SET stops_held = 0 WHERE id = ?")
+        sqlx::query("UPDATE sessions SET stops_held = 0 WHERE worktree_id = ?")
             .bind(self.id)
             .execute(&**db)
             .await?;
@@ -510,7 +529,7 @@ impl Worktree {
     }
 
     pub async fn mark_picked_up(&mut self, db: &Database) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE worktrees SET picked_up = 1 WHERE id = ?")
+        sqlx::query("UPDATE sessions SET picked_up = 1 WHERE worktree_id = ?")
             .bind(self.id)
             .execute(&**db)
             .await?;
@@ -524,35 +543,30 @@ impl Worktree {
         session: &str,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            r#"
-            UPDATE worktrees
-            SET state = ?, phase = NULL, mux = ?, session = ?, updated_at = ?
-            WHERE id = ?
-            "#,
-        )
-        .bind(WorktreeState::Running.as_str())
-        .bind(mux)
-        .bind(session)
-        .bind(Utc::now())
-        .bind(self.id)
-        .execute(&**db)
-        .await?;
+        sqlx::query("UPDATE sessions SET mux = ?, mux_session = ? WHERE worktree_id = ?")
+            .bind(mux)
+            .bind(session)
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        sqlx::query("UPDATE worktrees SET state = ?, phase = NULL, updated_at = ? WHERE id = ?")
+            .bind(WorktreeState::Running.as_str())
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
         self.reload(db).await
     }
 
     /// What the agent's hook says it is doing.
     pub async fn report(&mut self, activity: Activity, db: &Database) -> Result<(), sqlx::Error> {
         // A hook ran in its session: the session has been used.
-        sqlx::query(
-            "UPDATE worktrees SET activity = ?, session_used = 1, updated_at = ? WHERE id = ?",
-        )
-        .bind(activity.as_str())
-        .bind(Utc::now())
-        .bind(self.id)
-        .execute(&**db)
-        .await?;
-        self.reload(db).await
+        sqlx::query("UPDATE sessions SET activity = ?, session_used = 1 WHERE worktree_id = ?")
+            .bind(activity.as_str())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.touch(db).await
     }
 
     /// Look at a running worker's session, and record it as exited if it
@@ -569,19 +583,23 @@ impl Worktree {
         match mux.alive(&session).await {
             Ok(true) => {}
             Ok(false) => {
-                let marked = sqlx::query(
-                    r#"
-                    UPDATE worktrees SET state = ?, activity = NULL, updated_at = ?
-                    WHERE id = ? AND state = ?
-                    "#,
-                )
-                .bind(WorktreeState::Exited.as_str())
-                .bind(Utc::now())
-                .bind(self.id)
-                .bind(WorktreeState::Running.as_str())
-                .execute(&**db)
-                .await;
-                if let Err(e) = marked.and(self.reload(db).await) {
+                let marked = async {
+                    sqlx::query(
+                        "UPDATE worktrees SET state = ?, updated_at = ? WHERE id = ? AND state = ?",
+                    )
+                    .bind(WorktreeState::Exited.as_str())
+                    .bind(Utc::now())
+                    .bind(self.id)
+                    .bind(WorktreeState::Running.as_str())
+                    .execute(&**db)
+                    .await?;
+                    sqlx::query("UPDATE sessions SET activity = NULL WHERE worktree_id = ?")
+                        .bind(self.id)
+                        .execute(&**db)
+                        .await?;
+                    self.reload(db).await
+                };
+                if let Err(e) = marked.await {
                     tracing::warn!("could not record {} as exited: {e}", self.label());
                 }
             }

@@ -28,13 +28,9 @@ pub struct Ls {
     #[arg(short, long = "state")]
     pub states: Vec<StateKind>,
 
-    /// Only issues assigned to the connection's own user
+    /// Only issues assigned to the key's own user
     #[arg(long)]
     pub mine: bool,
-
-    /// Which Linear connection, when there is more than one
-    #[arg(long)]
-    pub connection: Option<String>,
 }
 
 impl Render for IssueLsOutput {
@@ -84,7 +80,6 @@ impl Op for Ls {
             labels: self.labels.clone(),
             states: self.states.clone(),
             mine: self.mine,
-            connection: self.connection.clone(),
         })?))
     }
 }

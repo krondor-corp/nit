@@ -10,14 +10,12 @@ use apalis_sqlite::SqliteStorage;
 use nit_core::names::{IssueId, RepoName};
 use serde::{Deserialize, Serialize};
 
-use crate::linear::Connection;
 use crate::state::AppState;
 use crate::tasks::{config, worker_name, Task};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartIssue {
-    /// The repo it is worked in: its config says which Linear connection
-    /// it is read through.
+    /// The repo it is worked in.
     pub repo: RepoName,
     pub issue: IssueId,
 }
@@ -38,15 +36,7 @@ impl Task for StartIssue {
 }
 
 pub async fn handler(task: StartIssue, state: Data<AppState>) -> Result<(), BoxDynError> {
-    let config = state.config().await?;
-    let named = config
-        .pickup()
-        .repos
-        .get(&task.repo)
-        .and_then(|rules| rules.linear.clone());
-    let linear = Connection::pick(named.as_ref(), &state.db)
-        .await?
-        .open(&state.environment.linear_url);
+    let linear = state.linear()?;
     let Some(issue) = linear.issue(&task.issue).await? else {
         // Gone from Linear: there is nothing to move.
         tracing::warn!("{} is no longer in Linear: not moved", task.issue);

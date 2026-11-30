@@ -5,7 +5,6 @@
 //! max_workers = 5                      # counts only what pickup starts
 //!
 //! [repos.zim]
-//! linear = "krondor"                   # a Linear connection, if there are several
 //! team = "KRO"
 //! project = "zim"
 //!
@@ -34,7 +33,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::names::{AgentName, ConnectionName, RepoName, TeamKey};
+use crate::names::{AgentName, RepoName, TeamKey};
 
 /// How many workers pickup runs at once when the config doesn't say.
 pub const DEFAULT_MAX_WORKERS: u32 = 3;
@@ -151,9 +150,6 @@ impl Rule {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RepoRules {
-    /// The Linear connection to read through. May be left out when
-    /// there is only one.
-    pub linear: Option<ConnectionName>,
     /// The team's key: `KRO`.
     pub team: Option<TeamKey>,
     /// Only this project's issues.

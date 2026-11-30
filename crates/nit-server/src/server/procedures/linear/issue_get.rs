@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use nit_api::linear::IssueInfo;
 use nit_core::git::git;
-use nit_core::names::{ConnectionName, IssueId};
+use nit_core::names::IssueId;
 
 use super::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
@@ -68,12 +68,7 @@ impl Procedure for IssueGet {
                 ))
             }
         };
-        let named = self
-            .connection
-            .as_deref()
-            .map(ConnectionName::parse)
-            .transpose()?;
-        let (issue, documents) = Found::find(ctx, &id, named.as_ref()).await?;
+        let (issue, documents) = Found::find(ctx, &id).await?;
         Ok(Found::info(issue, documents))
     }
 }

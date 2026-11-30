@@ -11,12 +11,10 @@
 //! * [`client`] is the GraphQL underneath, ported from jig.
 
 pub mod client;
-mod connection;
 mod document;
 mod issue;
 mod workspace;
 
-pub use connection::{Connection, ConnectionError};
 pub use document::{Document, DocumentSlug};
 pub use issue::{Blocker, Issue, IssueFilter};
-pub use workspace::{Account, Linear};
+pub use workspace::{Account, Linear, NoKey};

@@ -66,14 +66,14 @@ impl Reply {
 
 impl Server {
     pub async fn new() -> Self {
-        Self::with_linear(NO_LINEAR).await
+        Self::with_linear_key(NO_LINEAR, None).await
     }
 
     /// A server whose job workers have not started: what is queued
     /// waits, as it would for a daemon that is not running.
     pub async fn without_tasks() -> Self {
         let mux = Arc::new(Memory::default());
-        Self::build(mux.clone(), mux, NO_LINEAR).await
+        Self::build(mux.clone(), mux, NO_LINEAR, None).await
     }
 
     /// Start the job workers, as the daemon does. The scheduler is not
@@ -82,22 +82,33 @@ impl Server {
         tokio::spawn(TaskWorker::run(self.state.clone(), self.stop.subscribe()));
     }
 
-    /// A server that takes `url` for Linear's API.
+    /// A server that takes `url` for Linear's API, with the key it
+    /// accepts.
     pub async fn with_linear(url: &str) -> Self {
+        Self::with_linear_key(url, Some(LINEAR_KEY)).await
+    }
+
+    /// A server that takes `url` for Linear's API, started with `key`.
+    pub async fn with_linear_key(url: &str, key: Option<&str>) -> Self {
         let mux = Arc::new(Memory::default());
-        let server = Self::build(mux.clone(), mux, url).await;
+        let server = Self::build(mux.clone(), mux, url, key).await;
         server.start_tasks();
         server
     }
 
     /// A server whose sessions go to a real multiplexer.
     pub async fn on(mux: Arc<dyn Multiplexer>) -> Self {
-        let server = Self::build(mux, Arc::new(Memory::default()), NO_LINEAR).await;
+        let server = Self::build(mux, Arc::new(Memory::default()), NO_LINEAR, None).await;
         server.start_tasks();
         server
     }
 
-    async fn build(mux: Arc<dyn Multiplexer>, memory: Arc<Memory>, linear_url: &str) -> Self {
+    async fn build(
+        mux: Arc<dyn Multiplexer>,
+        memory: Arc<Memory>,
+        linear_url: &str,
+        linear_key: Option<&str>,
+    ) -> Self {
         let dir = TempDir::new().unwrap();
         // The real path: macOS's temporary directory is behind a link.
         let root = dir.path().canonicalize().unwrap();
@@ -111,6 +122,7 @@ impl Server {
             mux_server: None,
             linear_url: linear_url.to_string(),
             pickup_interval_secs: 3600,
+            linear_key: linear_key.map(str::to_string),
         };
         let state = AppState::new(db, paths, environment, mux);
         let (stop, _) = watch::channel(());

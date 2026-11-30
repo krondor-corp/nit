@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use sqlx::migrate::{MigrateError, Migrator};
@@ -27,6 +28,9 @@ pub enum DatabaseSetupError {
 pub(super) async fn open(path: &Path) -> Result<SqlitePool, DatabaseSetupError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
+        // Only this account reads it: the database, its WAL and the
+        // files beside it are its own.
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
     }
     let options = SqliteConnectOptions::new()
         .filename(path)

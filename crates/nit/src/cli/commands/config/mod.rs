@@ -1,12 +1,11 @@
 //! `nit config …` — everything the user sets, in one place: the
 //! config file (harnesses, agents, each repo's pickup rules), the system
-//! prompt workers are given, the Linear connections, and nit's hooks in
-//! each harness. All of it is the daemon's to read and write; these
+//! prompt workers are given, and nit's hooks in each harness. (The
+//! Linear key is the daemon's environment: `LINEAR_API_KEY`.) All of it is the daemon's to read and write; these
 //! commands ask it to.
 
 pub mod agent;
 pub mod edit;
-pub mod linear;
 pub mod prompt;
 pub mod show;
 
@@ -15,7 +14,7 @@ use clap::Args;
 use crate::cli::op::{LogSink, Op};
 use crate::context::AppCtx;
 
-/// Everything you set: harnesses, agents, pickup rules, the system prompt, Linear
+/// Everything you set: harnesses, agents, pickup rules, the system prompt
 #[derive(Args, Debug, Clone)]
 pub struct Config {
     #[command(subcommand)]
@@ -31,8 +30,6 @@ crate::command_enum! {
     (Agent, agent::Agent),
     /// What every worker's agent is told first: show, edit, reset
     (Prompt, prompt::Prompt),
-    /// The Linear API keys nit reads issues through
-    (Linear, linear::Linear),
 }
 
 impl Op for Config {

@@ -21,12 +21,9 @@ pub struct IssueLs {
     /// Only these kinds of state. Omit for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<StateKind>,
-    /// Only those assigned to the connection's own user.
+    /// Only those assigned to the key's own user.
     #[serde(default)]
     pub mine: bool,
-    /// Which Linear connection. Omit when there is only one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub connection: Option<String>,
 }
 
 impl Method for IssueLs {

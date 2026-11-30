@@ -37,7 +37,6 @@ harness = "claude"
 # `nit issue pickup` shows what the rules would do, without doing it.
 #
 # [repos.app]                       # a repo's name, as in `nit repo ls`
-# linear = "work"                   # a connection, as in `nit config linear ls`
 # team = "ENG"
 # project = "App"
 #

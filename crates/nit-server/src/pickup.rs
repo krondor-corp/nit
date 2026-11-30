@@ -19,7 +19,7 @@ use nit_api::workers::WorkerSpawn;
 use nit_core::config::{Candidate, Priority, RepoRules};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
-use crate::linear::{Connection, Issue, IssueFilter};
+use crate::linear::{Issue, IssueFilter};
 use crate::repos::Repo;
 use crate::server::procedures::{Caller, Ctx, Procedure};
 use crate::state::AppState;
@@ -104,10 +104,7 @@ impl Surveyed {
         let Some(team) = rules.team.clone() else {
             return Err(format!("repos.{repo} has no Linear `team`"));
         };
-        let linear = Connection::pick(rules.linear.as_ref(), db)
-            .await
-            .map_err(|e| said(&e))?
-            .open(&state.environment.linear_url);
+        let linear = state.linear().map_err(|e| said(&e))?;
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
             projects: rules.project.iter().cloned().collect(),

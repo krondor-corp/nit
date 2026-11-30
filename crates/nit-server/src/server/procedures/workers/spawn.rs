@@ -58,7 +58,7 @@ impl Procedure for WorkerSpawn {
         let mut issue_id = None;
         let mut prompt = self.prompt.clone();
         if let Some(asked) = &self.issue {
-            let (issue, documents) = Found::find(ctx, &IssueId::parse(asked)?, None).await?;
+            let (issue, documents) = Found::find(ctx, &IssueId::parse(asked)?).await?;
             // It is worked in one place: the worktree it already has.
             if let Some(tracked) = Worktree::find_by_issue(&issue.id, db).await? {
                 let same = tracked.repo() == repo.name()
@@ -146,7 +146,6 @@ impl Procedure for WorkerSpawn {
         };
         let wanted = NewAgent {
             parent: parent.as_ref(),
-            prompt: prompt.as_deref(),
             agent: agent.as_ref(),
         };
         worktree.want_agent(&wanted, from, db).await?;
@@ -156,7 +155,9 @@ impl Procedure for WorkerSpawn {
         if let Some(issue) = &issue_id {
             worktree.set_issue(issue, db).await?;
         }
-        worktree.queue_set_up(Want::Agent, ctx.state).await?;
+        worktree
+            .queue_set_up(Want::Agent { prompt }, ctx.state)
+            .await?;
         // Someone is on it now: Linear says so. Queued once the worker
         // is, so an issue is never left started with nobody on it.
         if let Some(issue) = issue_id {

@@ -8,8 +8,11 @@
 //! | `NIT_MUX_SERVER` | Which of its servers: Rex's `--server`, tmux's `-L` socket | the user's own |
 //! | `NIT_LINEAR_URL` | Linear's GraphQL endpoint, for a stand-in | Linear's own |
 //! | `NIT_PICKUP_INTERVAL` | Seconds between looks for issues to pick up | `60` |
+//! | `LINEAR_API_KEY` | The Linear API key nit reads and moves issues with | none: Linear is not read |
+//! | `LINEAR_API_KEY_FILE` | A file holding it, when it is not set itself | |
 
 use std::env;
+use std::fs;
 
 use crate::linear::client::LINEAR_API_URL;
 
@@ -26,6 +29,8 @@ pub struct Environment {
     pub linear_url: String,
     /// How often pickup looks for issues.
     pub pickup_interval_secs: u64,
+    /// The Linear API key: one per nit, kept nowhere but here.
+    pub linear_key: Option<String>,
 }
 
 impl Environment {
@@ -38,6 +43,13 @@ impl Environment {
             pickup_interval_secs: set("NIT_PICKUP_INTERVAL")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(PICKUP_INTERVAL_SECS),
+            linear_key: set("LINEAR_API_KEY").or_else(|| {
+                let file = set("LINEAR_API_KEY_FILE")?;
+                fs::read_to_string(file)
+                    .ok()
+                    .map(|key| key.trim().to_string())
+                    .filter(|key| !key.is_empty())
+            }),
         }
     }
 }

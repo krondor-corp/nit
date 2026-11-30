@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::time::sleep;
 
-use common::{linear, linear_issue, Server, LINEAR_KEY};
+use common::{linear, linear_issue, Server};
 
 /// A Linear with one issue that links to one document, and a server
 /// connected to it with a repo `app`.
@@ -33,13 +33,6 @@ async fn connected_with(issues: Value) -> Server {
         "content": "Keep a log of edits and replay it.",
     }]);
     let server = Server::with_linear(&linear(issues, documents).await).await;
-    let connected = server
-        .call(
-            "linear_connect",
-            json!({ "name": "krondor", "api_key": LINEAR_KEY }),
-        )
-        .await;
-    assert_eq!(connected["result"]["account"], "Ada <ada@example.com>");
     let path = server.git_repo("app");
     server
         .ok("repo_add", json!({ "name": "app", "path": path }))
@@ -48,34 +41,22 @@ async fn connected_with(issues: Value) -> Server {
 }
 
 #[tokio::test]
-async fn a_key_linear_accepts_is_kept_and_never_shown_again() {
-    let server = connected().await;
-    let listed = server.ok("linear_ls", json!({})).await;
-    assert_eq!(listed["connections"][0]["name"], "krondor");
-    assert!(!listed.to_string().contains(LINEAR_KEY), "{listed}");
-
-    server
-        .call("linear_disconnect", json!({ "name": "krondor" }))
-        .await;
+async fn without_a_key_reading_linear_says_how_to_give_it_one() {
+    let server = Server::new().await;
     let none = server
         .refused("issue_get", json!({ "issue": "KRO-12" }))
         .await;
-    assert!(none.contains("nit config linear connect"), "{none}");
+    assert!(none.contains("LINEAR_API_KEY"), "{none}");
 }
 
 #[tokio::test]
-async fn a_key_linear_refuses_is_not_kept() {
-    let server = Server::with_linear(&linear(json!([]), json!([])).await).await;
+async fn a_key_linear_refuses_is_said_as_linear_says_it() {
+    let url = linear(json!([]), json!([])).await;
+    let server = Server::with_linear_key(&url, Some("lin_api_wrong")).await;
     let refused = server
-        .call(
-            "linear_connect",
-            json!({ "name": "krondor", "api_key": "lin_api_wrong" }),
-        )
+        .refused("issue_get", json!({ "issue": "KRO-12" }))
         .await;
-    let message = refused["error"]["message"].as_str().unwrap();
-    assert!(message.contains("Authentication required"), "{message}");
-    let listed = server.call("linear_ls", json!({})).await;
-    assert_eq!(listed["result"]["connections"], json!([]));
+    assert!(refused.contains("Authentication required"), "{refused}");
 }
 
 #[tokio::test]

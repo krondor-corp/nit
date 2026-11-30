@@ -17,6 +17,11 @@ use super::issue::{Issue, IssueFilter};
 /// How many issues one listing asks Linear for.
 const PAGE: i32 = 100;
 
+/// nit was started without a Linear key.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("nit has no Linear key: start its daemon with LINEAR_API_KEY (or LINEAR_API_KEY_FILE) set")]
+pub struct NoKey;
+
 /// Who a key is, as Linear says.
 #[derive(Debug, Clone)]
 pub struct Account {

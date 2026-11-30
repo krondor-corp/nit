@@ -13,7 +13,6 @@ use nit_api::reviews::ReviewState;
 use nit_api::threads::{Author, Outcome, ThreadState};
 use nit_core::names::{Branch, CommitId, RepoName};
 
-use super::delivery::DeliveredBy;
 use super::message::{Message, Said};
 use super::review::Review;
 use crate::database::{Database, DbText, DbUuid};
@@ -308,15 +307,6 @@ impl Thread {
         .bind(self.id)
         .execute(&**db)
         .await?;
-        sqlx::query(
-            "INSERT INTO deliveries (id, thread_id, how, delivered_at) VALUES (?, ?, ?, ?)",
-        )
-        .bind(DbUuid::new())
-        .bind(self.id)
-        .bind(DeliveredBy::Started.as_str())
-        .bind(now)
-        .execute(&**db)
-        .await?;
         *self = Self::by_id(self.id, db).await?;
         Ok(())
     }
@@ -344,12 +334,11 @@ impl Thread {
         Ok(count > 0)
     }
 
-    /// Take every thread waiting to be delivered to a worker, as being
-    /// delivered `how`: they are the agent's now. A thread is taken once,
-    /// however many deliveries race for it.
+    /// Take every thread waiting to be delivered to a worker: they are
+    /// the agent's now. A thread is taken once, however many deliveries
+    /// race for it.
     pub async fn claim_deliverable(
         worktree: Uuid,
-        how: DeliveredBy,
         db: &Database,
     ) -> Result<Vec<Self>, sqlx::Error> {
         let mut tx = db.begin().await?;
@@ -377,15 +366,6 @@ impl Thread {
             if taken.rows_affected() == 0 {
                 continue;
             }
-            sqlx::query(
-                "INSERT INTO deliveries (id, thread_id, how, delivered_at) VALUES (?, ?, ?, ?)",
-            )
-            .bind(DbUuid::new())
-            .bind(id)
-            .bind(how.as_str())
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
             claimed.push(id);
         }
         tx.commit().await?;
