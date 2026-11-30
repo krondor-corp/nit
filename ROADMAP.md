@@ -198,8 +198,8 @@ Still to do here:
 
 1. **nit moves the issue** as work progresses. Picking up moves it to
    started; which states follow, and when, is to be defined.
-2. **nit's MCP server is installed by `nit config agent setup`**, beside the
-   hooks.
+2. ~~nit's MCP server is installed by `nit config agent setup`~~, beside
+   the hooks: built.
 3. ~~The repo's `nit.toml`~~: its settings (`base`, `copy`,
    `on_create`, `agent`) are its section of the config, and nothing is
    read from a repo (decided 2026-11-30).
