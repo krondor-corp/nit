@@ -48,7 +48,7 @@ pub use view::DiffView;
 
 use crate::cli::client::{Client, ClientError};
 use crate::tui::diff::{Row, RowKind};
-use crate::tui::feed::Feed;
+use crate::tui::feed::{Feed, Watching};
 use crate::tui::highlight::Highlighter;
 use crate::tui::keys::Action;
 use crate::tui::memory::Memory;
@@ -94,6 +94,8 @@ pub struct App {
     pub repo: Option<String>,
     /// Where it was: the repo, and the worker in each.
     pub memory: Memory,
+    /// The repo it is on, told to the thread that reads the feed.
+    pub watching: Watching,
     /// The worker the TUI is on, by id.
     pub worker: Option<String>,
     pub page: Page,
@@ -121,6 +123,7 @@ impl App {
             feed,
             repo: None,
             memory: Memory::default(),
+            watching: Watching::default(),
             worker: None,
             page: Page::Threads,
             threads_at: 0,
@@ -164,7 +167,7 @@ impl App {
     /// The feed, read now: after you change something, so it shows at
     /// once.
     fn reread(&mut self) {
-        match Feed::read(&self.client) {
+        match Feed::read(&self.client, self.repo.as_deref()) {
             Ok(feed) => self.set_feed(feed),
             Err(error) => self.fail(error.to_string()),
         }
@@ -172,7 +175,15 @@ impl App {
 
     /// Be on `repo`, on its first worker.
     pub fn go_to(&mut self, repo: Option<String>) {
+        let changed = repo != self.repo;
         self.repo = repo;
+        if let Ok(mut watching) = self.watching.lock() {
+            watching.clone_from(&self.repo);
+        }
+        if changed {
+            // Its threads, now: not the last repo's until the next read.
+            self.reread();
+        }
         let last = self
             .repo
             .as_deref()

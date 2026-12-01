@@ -53,14 +53,14 @@ pub enum TuiError {
 pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
     // Read once before taking the screen, so a daemon that won't answer
     // is said plainly, on a terminal left as it was.
-    let feed = Feed::read(&ctx.client)?;
+    let feed = Feed::read(&ctx.client, None)?;
     let socket = ctx.paths.socket();
     let mut app = App::new(Client::new(socket), feed);
     let here = env::current_dir().unwrap_or_default();
     let data = ctx.paths.data_dir().to_path_buf();
     app.memory = Memory::load(&data);
     app.go_to(app.memory.open_on(&app.feed.repos, &here));
-    let updates = Feed::follow(socket);
+    let updates = Feed::follow(socket, app.watching.clone());
     let mut screen = Screen::enter()?;
     while !app.quit {
         screen

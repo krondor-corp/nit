@@ -1,8 +1,11 @@
 //! [`Feed`] — what the TUI shows of the daemon, read about once a second
-//! by a thread of its own, so the screen never waits on it.
+//! by a thread of its own, so the screen never waits on it. Threads are
+//! read for the repo it is on ([`Watching`]): they are kept for good, and
+//! the other repos' are only counted, from the inbox.
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -12,11 +15,14 @@ use nit_api::worktrees::{WorktreeInfo, WorktreeLs};
 
 use crate::cli::client::{Client, ClientError};
 
+/// The repo the TUI is on, shared with the thread that reads the feed.
+pub type Watching = Arc<Mutex<Option<String>>>;
+
 /// How often the daemon is read.
 const EVERY: Duration = Duration::from_secs(1);
 
-/// The repos, the workers, the inbox, and every thread, as the daemon
-/// last said.
+/// The repos, the workers, the inbox, and the threads of the repo it is
+/// on, as the daemon last said.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Feed {
     pub repos: Vec<RepoInfo>,
@@ -26,8 +32,12 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// Read it now.
-    pub fn read(client: &Client) -> Result<Self, ClientError> {
+    /// Read it now, with `repo`'s threads (every repo's, with none).
+    pub fn read(client: &Client, repo: Option<&str>) -> Result<Self, ClientError> {
+        let threads = ThreadLs {
+            repo: repo.map(str::to_string),
+            ..ThreadLs::default()
+        };
         Ok(Self {
             repos: client.call(&RepoLs {})?.repos,
             workers: client
@@ -37,18 +47,19 @@ impl Feed {
                 })?
                 .worktrees,
             inbox: client.call(&Inbox {})?,
-            threads: client.call(&ThreadLs::default())?.threads,
+            threads: client.call(&threads)?.threads,
         })
     }
 
     /// Read it every second, on a thread, until what it is sent to is
     /// dropped. A read that fails is sent as what it said.
-    pub fn follow(socket: &Path) -> Receiver<Result<Self, String>> {
+    pub fn follow(socket: &Path, watching: Watching) -> Receiver<Result<Self, String>> {
         let (send, receive) = mpsc::channel();
         let client = Client::new(socket);
         thread::spawn(move || loop {
             thread::sleep(EVERY);
-            let read = Self::read(&client).map_err(|e| e.to_string());
+            let repo = watching.lock().map(|repo| repo.clone()).unwrap_or_default();
+            let read = Self::read(&client, repo.as_deref()).map_err(|e| e.to_string());
             if send.send(read).is_err() {
                 return;
             }
