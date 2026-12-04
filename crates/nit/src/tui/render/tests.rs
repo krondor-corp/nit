@@ -6,9 +6,9 @@ use serde_json::json;
 
 use super::*;
 use crate::cli::client::Client;
-use crate::tui::app::{Conversation, DiffPage, DiffView, NewWork, Picker, Step};
+use crate::tui::app::{Changes, ChangesPage, Conversation, NewWork, Picker, Step};
 use crate::tui::feed::Feed;
-use crate::tui::highlight::Highlighter;
+use crate::tui::keys::Action;
 
 const DIFF: &str = "\
 diff --git a/src/lib.rs b/src/lib.rs
@@ -212,7 +212,7 @@ fn a_thread_reads_as_its_messages_with_what_changed_by_each_and_since() {
 }
 
 #[test]
-fn a_message_s_changes_are_its_own_diff() {
+fn a_message_s_changes_are_its_files_and_one_changed_opens_straight_into_it() {
     let mut app = app();
     let conversation = Conversation {
         thread: "t1".into(),
@@ -220,35 +220,63 @@ fn a_message_s_changes_are_its_own_diff() {
         steps: vec![None, step("s1", "s2", DIFF, "src/lib.rs +1 -1"), None],
         now: None,
     };
-    app.page = Page::Diff(DiffPage {
-        view: DiffView::new("s2".into(), "s1".into(), DIFF, &Highlighter::default()),
+    app.page = Page::Changes(ChangesPage {
+        changes: Changes::new("s2".into(), "s1".into(), DIFF),
         of: DiffOf::Message(conversation),
+        open: None,
     });
+    app.handle(Action::Open);
     let shown = screen(&mut app);
+    assert!(shown.contains("src/lib.rs · 1 of 1"), "{shown}");
     assert!(shown.contains("what changed by agent's message"), "{shown}");
     assert!(shown.contains("fn deux() {}"), "{shown}");
     assert!(shown.contains("c reply quoting it"), "{shown}");
 }
 
-#[test]
-fn the_worker_s_diff_marks_the_lines_a_thread_is_on() {
-    let mut app = app();
-    app.page = Page::Diff(DiffPage {
-        view: DiffView::new(
-            "0123456789abcdef".into(),
-            "main".into(),
-            DIFF,
-            &Highlighter::default(),
-        ),
+/// The worker's changes tab, on [`DIFF`] at its snapshot.
+fn worker_changes(app: &mut App) {
+    app.page = Page::Changes(ChangesPage {
+        changes: Changes::new("0123456789abcdef".into(), "main".into(), DIFF),
         of: DiffOf::Worker,
+        open: None,
     });
+}
+
+#[test]
+fn the_worker_s_changes_are_its_files_with_the_threads_on_each_as_a_list_or_a_tree() {
+    let mut app = app();
+    worker_changes(&mut app);
     let shown = screen(&mut app);
+    assert!(shown.contains("a │ threads  changes"), "{shown}");
+    let row = shown
+        .lines()
+        .find(|l| l.contains("M src/lib.rs"))
+        .expect(&shown);
+    assert!(row.contains("+1 -1") && row.contains('●'), "{shown}");
     assert!(
-        shown.contains("a · main → now · src/lib.rs +1 -1 · snapshot 0123456"),
+        shown.contains("1 file +1 -1 · main → now · snapshot 0123456"),
         "{shown}"
     );
+    assert!(shown.contains("t tree"), "{shown}");
+
+    app.handle(Action::Tree);
+    let shown = screen(&mut app);
+    assert!(shown.contains("▾ src/"), "{shown}");
+    assert!(shown.contains("M lib.rs"), "{shown}");
+}
+
+#[test]
+fn a_file_of_the_worker_s_changes_opens_on_its_own_marking_the_lines_a_thread_is_on() {
+    let mut app = app();
+    worker_changes(&mut app);
+    app.handle(Action::Open);
+    let shown = screen(&mut app);
+    assert!(shown.contains("src/lib.rs · 1 of 1"), "{shown}");
     let marked = shown.lines().find(|line| line.contains("+ fn deux"));
     assert!(marked.is_some_and(|line| line.contains('●')), "{shown}");
+    assert!(shown.contains("esc files"), "{shown}");
+    app.handle(Action::Back);
+    assert!(screen(&mut app).contains("M src/lib.rs"));
 }
 
 #[test]

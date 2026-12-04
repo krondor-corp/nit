@@ -4,8 +4,10 @@
 //! Each file is a header row, then its hunks; every code row knows its
 //! line numbers, so a selection of rows is a span of lines to comment on.
 
+mod files;
 mod row;
 
+pub use files::{split, FileDiff, FileStatus};
 pub use row::{Change, Row, RowKind};
 
 /// A diff, read.

@@ -12,6 +12,7 @@ use ratatui::widgets::{Block, List, ListItem, ListState};
 use ratatui::Frame;
 
 use super::palette;
+use super::tabs::{self, Tab};
 use super::when::when;
 use crate::tui::app::{App, Doing, Group, Tally, ThreadRow};
 
@@ -42,8 +43,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         items.push(ListItem::new(Span::styled("  no threads", palette::DIM)));
     }
     let title = match app.worker() {
-        Some(worker) => format!(" {} ", worker.branch),
-        None => " no worker ".to_string(),
+        Some(worker) => tabs::title(&worker.branch, Tab::Threads),
+        None => Line::raw(" no worker "),
     };
     let list = List::new(items)
         .block(

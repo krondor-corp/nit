@@ -166,14 +166,22 @@ resolved thread reopens it. Below the list is what the agent is on and
 how much waits where. `enter` on a thread opens it: its
 messages in order, and under each what had changed in the worktree by
 then (every message keeps a snapshot of it); last, what changed since,
-up to now. `enter` on a message opens its changes as a diff; `esc` goes
-back up. `d` shows the worker's whole diff, from its base to now,
-uncommitted work included.
+up to now. `enter` on a message opens its changes; `esc` goes back up.
+
+A worker has two tabs, switched with `tab`: its threads, and its
+changes, from its base to now, uncommitted work included. Changes are
+a list of files, each with what happened to it (A, M, D, R), the lines
+it adds and removes, and the open threads on it; `t` shows them as a
+tree of folders instead (`enter` opens and closes one). `enter` opens a
+file's own diff; `]` `[` go to the next and previous file, `esc` back
+to the list. A message's changes are shown the same way, and a message
+that changed one file opens straight into it.
 
 `c` writes, and where you are decides what: on the worker's threads, a
-new thread on the worker; on its diff, a new thread on the lines
-selected (`v`) or the file; inside a thread, the next message in it; on
-a message's changes, the next message, quoting the lines selected.
+new thread on the worker; on a file in its changes, a new thread on the
+file; in a file's diff, on the lines selected (`v`); inside a thread,
+the next message in it; on a message's changes, the next message,
+quoting the lines selected.
 Replies never branch: a thread is one conversation. It goes to the
 agent when it next stops, or straight away if it is idle; a closed
 thread is reopened. Agents answer through nit's MCP tools, each only

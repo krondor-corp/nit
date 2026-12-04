@@ -113,8 +113,9 @@ last), opening on its workers, a card each with what it is doing, its
 PR and its last commit (`space w` from anywhere); for a worker, its
 threads (labelled held,
 queued, given, on it, answered, …; what the agent is on summed up), a
-thread as its messages with what changed by each, a message's changes as
-a diff, the worker's whole diff; `c` writes a new thread or the next
+thread as its messages with what changed by each; a worker's threads
+and its changes as tabs (`tab`), changes a list or tree of files (`t`),
+each file's diff opened on its own; `c` writes a new thread or the next
 message by where you are, quoting the lines selected; `S` starts new
 work, a task or any open issue (◆ marks what pickup would take); `o`
 opens a session. It remembers its repo and the worker in each.

@@ -123,12 +123,19 @@ fn c_inside_a_thread_is_its_next_message_and_on_a_message_s_lines_quotes_them() 
         steps: vec![None],
         now: None,
     };
-    let mut view = DiffView::new("s2".into(), "s1".into(), diff, &Highlighter::default());
-    view.to(3);
-    app.page = Page::Diff(DiffPage {
-        view,
+    app.page = Page::Changes(ChangesPage {
+        changes: Changes::new("s2".into(), "s1".into(), diff),
         of: DiffOf::Message(conversation),
+        open: None,
     });
+    app.handle(Action::Open);
+    let Page::Changes(ChangesPage {
+        open: Some(open), ..
+    }) = &mut app.page
+    else {
+        panic!("the file is not open");
+    };
+    open.view.to(3);
     let Some(Outside::Write { compose, .. }) = app.handle(Action::Comment) else {
         panic!("no editor");
     };
@@ -145,7 +152,13 @@ fn c_inside_a_thread_is_its_next_message_and_on_a_message_s_lines_quotes_them() 
             )),
         }
     );
-    // Esc goes back to the conversation, not the list.
+    // Esc closes the file, then goes back to the conversation, not the
+    // list.
+    app.handle(Action::Back);
+    assert!(matches!(
+        app.page,
+        Page::Changes(ChangesPage { open: None, .. })
+    ));
     app.handle(Action::Back);
     assert!(matches!(app.page, Page::Thread(_)));
     app.handle(Action::Back);
@@ -236,4 +249,35 @@ fn p_opens_the_worker_s_pr_once_nit_has_found_one() {
     };
     assert_eq!(command.last().map(String::as_str), Some(url));
     assert!(!takes_terminal);
+}
+
+#[test]
+fn tab_leaves_a_worker_s_changes_for_its_threads_and_esc_closes_a_file_before_leaving() {
+    let mut app = app();
+    let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-x\n+y\n\
+                diff --git a/b.rs b/b.rs\n--- a/b.rs\n+++ b/b.rs\n@@ -1 +1 @@\n-x\n+y\n";
+    app.page = Page::Changes(ChangesPage {
+        changes: Changes::new("s".into(), "main".into(), diff),
+        of: DiffOf::Worker,
+        open: None,
+    });
+    app.handle(Action::Open);
+    app.handle(Action::NextFile);
+    let Page::Changes(page) = &app.page else {
+        panic!("not on changes");
+    };
+    assert_eq!(page.open.as_ref().map(|open| open.file), Some(1));
+    assert_eq!(
+        page.changes.file(),
+        Some(1),
+        "the list follows the file open"
+    );
+
+    app.handle(Action::Back);
+    assert!(matches!(
+        app.page,
+        Page::Changes(ChangesPage { open: None, .. })
+    ));
+    app.handle(Action::Tab);
+    assert!(matches!(app.page, Page::Threads));
 }

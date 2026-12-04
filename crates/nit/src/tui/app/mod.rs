@@ -1,10 +1,11 @@
 //! [`App`] — the TUI's state, and what each key does to it.
 //!
-//! It is on one repo, and in it on one worker (the tabs). For that
-//! worker it shows a [`Page`]: its threads; one thread, as a
-//! conversation; or a diff, the worker's own or what changed by one
-//! message. `c` writes whatever fits where you are: a new thread from the
-//! worker, the next message from inside a thread.
+//! It is on one repo, and in it on one worker. For that worker it shows
+//! a [`Page`]: its two tabs, its threads and its changes (`tab`); one
+//! thread, as a conversation; or what changed by one of its messages.
+//! Changes are a list of files, each opened on its own. `c` writes
+//! whatever fits where you are: a new thread from the worker, the next
+//! message from inside a thread.
 //!
 //! Everything it shows is the daemon's: the [`Feed`] it is given about
 //! once a second, and diffs it reads as you open them. Everything it does
@@ -12,6 +13,7 @@
 //! worker's session) it hands back as an [`Outside`] for the loop to run.
 
 mod anchor;
+mod changes;
 mod compose;
 mod conversation;
 mod doing;
@@ -37,6 +39,7 @@ use nit_api::workers::{PrMode, WorkerOpen, WorkerSpawn};
 use nit_api::worktrees::{WorktreeDiff, WorktreeInfo};
 
 pub use anchor::{Anchor, AnchorError};
+pub use changes::{Changes, Entry};
 pub use compose::Compose;
 pub use conversation::{Conversation, Step};
 pub use doing::{Doing, Tally};
@@ -47,7 +50,6 @@ pub use picker::Picker;
 pub use view::DiffView;
 
 use crate::cli::client::{Client, ClientError};
-use crate::tui::diff::{Row, RowKind};
 use crate::tui::feed::{Feed, Watching};
 use crate::tui::highlight::Highlighter;
 use crate::tui::keys::Action;
@@ -65,17 +67,28 @@ pub enum Page {
     Threads,
     /// One thread: its messages, and what changed by each.
     Thread(Conversation),
-    Diff(DiffPage),
+    /// A diff's files, or one of them open.
+    Changes(ChangesPage),
 }
 
-pub struct DiffPage {
-    pub view: DiffView,
+pub struct ChangesPage {
+    pub changes: Changes,
     pub of: DiffOf,
+    /// The file open, if one is.
+    pub open: Option<Box<FileView>>,
 }
 
-/// Whose diff a [`DiffPage`] is.
+/// One file's diff, open.
+pub struct FileView {
+    /// Which, in `changes.files`.
+    pub file: usize,
+    pub view: DiffView,
+}
+
+/// Whose changes a [`ChangesPage`] is.
 pub enum DiffOf {
-    /// The worker's, from its base to now: `c` starts a thread.
+    /// The worker's, from its base to now: its changes tab. `c` starts
+    /// a thread.
     Worker,
     /// What changed by a message of a thread (or since the last): `c`
     /// replies in it. Going back is to the conversation.
@@ -102,6 +115,9 @@ pub struct App {
     /// The worker the TUI is on, by id.
     pub worker: Option<String>,
     pub page: Page,
+    /// The changes tab of the worker, by id, as you left it: where you
+    /// come back to.
+    left_changes: Option<(String, ChangesPage)>,
     /// The cursor in the worker's threads.
     /// The cursor in the worker's threads, as listed (`thread_rows`).
     pub threads_at: usize,
@@ -133,6 +149,7 @@ impl App {
             watching: Watching::default(),
             worker: None,
             page: Page::Workers,
+            left_changes: None,
             threads_at: 0,
             show_resolved: false,
             reviews: HashMap::new(),
@@ -246,7 +263,7 @@ impl App {
     pub fn thread(&self) -> Option<&ThreadInfo> {
         let id = match &self.page {
             Page::Thread(conversation)
-            | Page::Diff(DiffPage {
+            | Page::Changes(ChangesPage {
                 of: DiffOf::Message(conversation),
                 ..
             }) => &conversation.thread,
@@ -257,15 +274,15 @@ impl App {
                 }
             }
             Page::Workers => return None,
-            Page::Diff(_) => return None,
+            Page::Changes(_) => return None,
         };
         self.feed.thread(id)
     }
 
-    /// The diff shown, if one is.
-    pub fn diff(&self) -> Option<&DiffPage> {
+    /// The changes shown, if they are.
+    pub fn changes(&self) -> Option<&ChangesPage> {
         match &self.page {
-            Page::Diff(page) => Some(page),
+            Page::Changes(page) => Some(page),
             _ => None,
         }
     }
@@ -352,7 +369,8 @@ impl App {
             Action::Session => return self.session(),
             Action::OpenPr => return self.open_pr(),
             Action::Leader => self.leader = true,
-            Action::WorkerDiff => self.open_worker_diff(),
+            Action::Tab => self.tab(),
+            Action::Draft => self.say("draft or ready, for new work (S)"),
             Action::Resolve => self.close(Outcome::Resolved),
             Action::Ignore => self.close(Outcome::Ignored),
             Action::Comment => return self.write(),
@@ -380,31 +398,32 @@ impl App {
                 self.threads_at = self.threads_at.saturating_add_signed(rows).min(last);
             }
             (Page::Thread(conversation), Some(rows)) => conversation.move_by(rows),
-            (Page::Diff(page), Some(rows)) => page.view.move_by(rows),
+            (Page::Changes(page), Some(rows)) => match &mut page.open {
+                Some(open) => open.view.move_by(rows),
+                None => page.changes.move_by(rows),
+            },
             (_, None) => match action {
                 Action::Open => self.open(),
                 Action::Back => self.back(),
                 Action::Select => match &mut self.page {
-                    Page::Diff(page) => {
-                        let view = &mut page.view;
+                    Page::Changes(ChangesPage {
+                        open: Some(open), ..
+                    }) => {
+                        let view = &mut open.view;
                         view.mark = match view.mark {
                             Some(_) => None,
                             None => Some(view.cursor),
                         }
                     }
-                    _ => self.say("select lines in a diff"),
+                    _ => self.say("select lines in a file's diff"),
+                },
+                Action::Tree => match &mut self.page {
+                    Page::Changes(page) if page.open.is_none() => page.changes.toggle_tree(),
+                    _ => self.say("a list or a tree, of changed files"),
                 },
                 Action::NextFile | Action::PrevFile => {
                     let back = action == Action::PrevFile;
-                    match &mut self.page {
-                        Page::Diff(page) => {
-                            let file = |row: &Row| matches!(row.kind, RowKind::File { .. });
-                            if !page.view.seek(back, file) {
-                                self.say(if back { "none before" } else { "none after" });
-                            }
-                        }
-                        _ => self.say("in a diff"),
-                    }
+                    self.next_file(back);
                 }
                 Action::Review => self.review(),
                 Action::Update => self.update(),
@@ -414,7 +433,7 @@ impl App {
     }
 
     /// On the workers screen: the worker `by` away is the one keys act
-    /// on (`o`, `P`, `d`, `enter`).
+    /// on (`o`, `P`, `enter`).
     fn move_worker(&mut self, by: isize) {
         let workers = self.workers();
         let Some(last) = workers.len().checked_sub(1) else {
@@ -492,33 +511,118 @@ impl App {
                         false => "this message has no snapshot to show changes from",
                     });
                 };
-                let view = DiffView::new(step.to, step.from, &step.diff, &self.highlighter);
+                let changes = Changes::new(step.to, step.from, &step.diff);
                 let Page::Thread(conversation) = mem::replace(&mut self.page, Page::Threads) else {
                     return;
                 };
-                self.page = Page::Diff(DiffPage {
-                    view,
+                self.page = Page::Changes(ChangesPage {
+                    changes,
                     of: DiffOf::Message(conversation),
+                    open: None,
                 });
+                // One file changed: straight into it.
+                if let Page::Changes(page) = &self.page {
+                    if page.changes.files.len() == 1 {
+                        self.open_file(0);
+                    }
+                }
             }
-            Page::Diff(_) => {}
+            Page::Changes(page) if page.open.is_none() => {
+                if let Some(index) = page.changes.file() {
+                    return self.open_file(index);
+                }
+                if let Page::Changes(page) = &mut self.page {
+                    if !page.changes.toggle_dir() {
+                        self.say("no changes");
+                    }
+                }
+            }
+            Page::Changes(_) => {}
+        }
+    }
+
+    /// Open file `index` of the changes shown.
+    fn open_file(&mut self, index: usize) {
+        let Page::Changes(page) = &mut self.page else {
+            return;
+        };
+        let changes = &mut page.changes;
+        let Some(file) = changes.files.get(index) else {
+            return;
+        };
+        let view = DiffView::new(
+            changes.to.clone(),
+            changes.from.clone(),
+            &file.text,
+            &self.highlighter,
+        );
+        changes.point_at(index);
+        page.open = Some(Box::new(FileView { file: index, view }));
+    }
+
+    /// `]` `[`: the next file shown, or the one before.
+    fn next_file(&mut self, back: bool) {
+        let Page::Changes(page) = &mut self.page else {
+            return self.say("next file: in a diff");
+        };
+        let on = match &page.open {
+            Some(open) => Some(open.file),
+            None => page.changes.file(),
+        };
+        let beside = match on {
+            Some(on) => page.changes.beside(on, back),
+            None => page.changes.in_order().first().copied(),
+        };
+        let Some(index) = beside else {
+            return self.say(if back {
+                "the first file"
+            } else {
+                "the last file"
+            });
+        };
+        match page.open.is_some() {
+            true => self.open_file(index),
+            false => page.changes.point_at(index),
+        }
+    }
+
+    /// `tab`: a worker's threads, or its changes.
+    fn tab(&mut self) {
+        match &self.page {
+            Page::Threads => self.open_worker_changes(),
+            Page::Changes(ChangesPage {
+                of: DiffOf::Worker, ..
+            }) => {
+                let Page::Changes(page) = mem::replace(&mut self.page, Page::Threads) else {
+                    return;
+                };
+                self.left_changes = self.worker.clone().map(|id| (id, page));
+            }
+            _ => self.say("tab: a worker's threads, or its changes"),
         }
     }
 
     /// `esc`: leave a selection, else go back up.
     fn back(&mut self) {
-        if let Page::Diff(page) = &mut self.page {
-            if page.view.mark.take().is_some() {
+        if let Page::Changes(page) = &mut self.page {
+            if let Some(open) = &mut page.open {
+                if open.view.mark.take().is_none() {
+                    page.open = None;
+                }
                 return;
             }
         }
         self.page = match mem::replace(&mut self.page, Page::Threads) {
-            Page::Diff(DiffPage {
+            Page::Changes(ChangesPage {
                 of: DiffOf::Message(conversation),
                 ..
             }) => Page::Thread(conversation),
+            Page::Changes(page) => {
+                self.left_changes = self.worker.clone().map(|id| (id, page));
+                Page::Threads
+            }
             Page::Threads | Page::Workers => Page::Workers,
-            _ => Page::Threads,
+            Page::Thread(_) => Page::Threads,
         };
     }
 
@@ -527,10 +631,10 @@ impl App {
         match &self.page {
             Page::Workers | Page::Threads => self.reread(),
             Page::Thread(_) => self.reload_conversation(),
-            Page::Diff(DiffPage {
+            Page::Changes(ChangesPage {
                 of: DiffOf::Worker, ..
-            }) => self.open_worker_diff(),
-            Page::Diff(_) => self.say("this is what changed by a message: it doesn't change"),
+            }) => self.open_worker_changes(),
+            Page::Changes(_) => self.say("this is what changed by a message: it doesn't change"),
         }
     }
 
@@ -546,9 +650,9 @@ impl App {
         self.page = Page::Thread(fresh);
     }
 
-    /// `d`: the worker's whole diff, from its base to now, from a new
-    /// snapshot.
-    fn open_worker_diff(&mut self) {
+    /// The worker's changes tab, from its base to now, from a new
+    /// snapshot: where you were in it, if you have been.
+    fn open_worker_changes(&mut self) {
         let Some(worker) = self.worker().cloned() else {
             return self.say("no worker: S starts one");
         };
@@ -565,15 +669,43 @@ impl App {
             Ok(now) => now,
             Err(error) => return self.fail(error.to_string()),
         };
-        let mut view = DiffView::new(now.to, now.from, &now.diff, &self.highlighter);
-        if let Some(was) = self.diff().filter(|page| matches!(page.of, DiffOf::Worker)) {
-            view.keep_place(&was.view);
+        let was = match mem::replace(&mut self.page, Page::Threads) {
+            Page::Changes(page) if matches!(page.of, DiffOf::Worker) => Some(page),
+            other => {
+                self.page = other;
+                self.left_changes
+                    .take()
+                    .filter(|(id, _)| *id == worker.id)
+                    .map(|(_, page)| page)
+            }
+        };
+        let mut changes = Changes::new(now.to, now.from, &now.diff);
+        if let Some(was) = &was {
+            changes.keep_place(&was.changes);
         }
-        self.say(format!("{} from {}", view.diff.summary(), view.from));
-        self.page = Page::Diff(DiffPage {
-            view,
+        self.page = Page::Changes(ChangesPage {
+            changes,
             of: DiffOf::Worker,
+            open: None,
         });
+        // The file that was open, open again where it was.
+        if let Some(ChangesPage {
+            changes: was,
+            open: Some(open),
+            ..
+        }) = was
+        {
+            let path = &was.files[open.file].path;
+            if let Some(index) = self.changes().and_then(|page| page.changes.index_of(path)) {
+                self.open_file(index);
+                if let Page::Changes(ChangesPage {
+                    open: Some(now), ..
+                }) = &mut self.page
+                {
+                    now.view.keep_place(&open.view);
+                }
+            }
+        }
         self.find_review(&worker);
     }
 
@@ -606,14 +738,33 @@ impl App {
                 Some(on_worker(Anchor::Worker, String::new(), String::new()))
             }
             Page::Thread(_) => self.reply(None),
-            Page::Diff(page) => {
-                let picked = page.view.anchor().map(|anchor| {
-                    let code: Vec<&str> = page.view.rows()[page.view.selection()]
+            Page::Changes(ChangesPage {
+                changes,
+                of,
+                open: None,
+            }) => {
+                let Some(index) = changes.file() else {
+                    self.say("on a folder: comment on a file, or lines of one");
+                    return None;
+                };
+                let anchor = Anchor::File(changes.files[index].path.clone());
+                let snapshot = changes.to.clone();
+                match of {
+                    DiffOf::Worker => Some(on_worker(anchor, snapshot, String::new())),
+                    DiffOf::Message(_) => self.reply(Some((anchor, snapshot, String::new()))),
+                }
+            }
+            Page::Changes(ChangesPage {
+                open: Some(open), ..
+            }) => {
+                let view = &open.view;
+                let picked = view.anchor().map(|anchor| {
+                    let code: Vec<&str> = view.rows()[view.selection()]
                         .iter()
                         .filter(|row| row.is_line())
                         .map(|row| row.text.as_str())
                         .collect();
-                    (anchor, page.view.snapshot.clone(), code.join("\n"))
+                    (anchor, view.snapshot.clone(), code.join("\n"))
                 });
                 let (anchor, snapshot, code) = match picked {
                     Ok(picked) => picked,
@@ -622,9 +773,12 @@ impl App {
                         return None;
                     }
                 };
-                let worker_diff = matches!(page.of, DiffOf::Worker);
-                if let Page::Diff(page) = &mut self.page {
-                    page.view.mark = None;
+                let worker_diff = matches!(self.changes().map(|p| &p.of), Some(DiffOf::Worker));
+                if let Page::Changes(ChangesPage {
+                    open: Some(open), ..
+                }) = &mut self.page
+                {
+                    open.view.mark = None;
                 }
                 match worker_diff {
                     true => Some(on_worker(anchor, snapshot, code)),
@@ -781,16 +935,16 @@ impl App {
         }
     }
 
-    /// `R`, on the worker's diff: start a review, or send the open one.
+    /// `R`, on the worker's changes: start a review, or send the open one.
     fn review(&mut self) {
         if !matches!(
             self.page,
-            Page::Diff(DiffPage {
+            Page::Changes(ChangesPage {
                 of: DiffOf::Worker,
                 ..
             })
         ) {
-            return self.say("reviews are written on the worker's diff (d)");
+            return self.say("reviews are written on the worker's changes (tab)");
         }
         let Some(worker) = self.worker().cloned() else {
             return;
@@ -915,7 +1069,7 @@ impl App {
             Action::Top => work.move_by(isize::MIN / 2),
             Action::Bottom => work.move_by(isize::MAX / 2),
             Action::Agent => work.next_agent(),
-            Action::WorkerDiff => work.draft = !work.draft,
+            Action::Draft => work.draft = !work.draft,
             Action::Update | Action::NewWork => self.open_new_work(),
             Action::Open => match work.pick() {
                 Pick::Task => work.branch = Some(String::new()),

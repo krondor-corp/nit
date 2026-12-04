@@ -1,7 +1,7 @@
 //! Keys: vim's where vim has one. What each key does is [`Action`]; the
 //! help screen ([`HELP`]) is the same table, read by a person. What a key
 //! means can depend on where you are (`c` starts a thread on a worker's
-//! diff, and replies inside one); `App::handle` decides.
+//! changes, and replies inside one); `App::handle` decides.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -44,8 +44,12 @@ pub enum Action {
     Agent,
     /// The leader: the next key is its (`space w`: the workers).
     Leader,
-    /// The worker's whole diff, from its base to now.
-    WorkerDiff,
+    /// A worker's threads, or its changes.
+    Tab,
+    /// Changed files as a list, or a tree.
+    Tree,
+    /// In new work: a draft PR, or one ready for review.
+    Draft,
 }
 
 /// The help screen: keys, and what they do.
@@ -54,20 +58,22 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-d ctrl-u", "half a page down, up"),
     ("g G", "top, bottom"),
     ("space w", "your workers"),
-    ("enter l", "into a thread; into a message's changes"),
+    ("tab", "a worker's threads, or its changes"),
+    ("enter l", "into a thread, a file, a message's changes"),
     ("esc h", "leave a selection, or go back"),
     ("c", "write: a new thread on a worker, a reply in a thread"),
     ("v", "select lines (c then quotes them)"),
     ("x", "resolve the thread"),
     ("i", "ignore the thread"),
-    ("d", "the worker's whole diff, base to now"),
+    ("t", "changed files as a list, or a tree"),
     ("] [", "next, previous file"),
-    ("R", "start a review on the worker's diff, or send it"),
+    ("R", "start a review on the worker's changes, or send it"),
     ("u", "look again (a new snapshot)"),
     ("o", "open the worker's session"),
     ("P", "open the worker's PR in your browser"),
     ("S", "new work: a task, or one of the repo's issues"),
     ("a", "in new work: which agent starts it"),
+    ("d", "in new work: a draft PR, or ready"),
     ("p", "choose the repo"),
     ("?", "this help"),
     ("q", "quit"),
@@ -84,6 +90,8 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('q') => Action::Quit,
         KeyCode::Char('?') => Action::Help,
         KeyCode::Char(' ') => Action::Leader,
+        KeyCode::Tab | KeyCode::BackTab => Action::Tab,
+        KeyCode::Char('t') => Action::Tree,
         KeyCode::Char('j') | KeyCode::Down => Action::Down,
         KeyCode::Char('k') | KeyCode::Up => Action::Up,
         KeyCode::PageDown => Action::HalfPageDown,
@@ -98,7 +106,7 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('c') => Action::Comment,
         KeyCode::Char('x') => Action::Resolve,
         KeyCode::Char('i') => Action::Ignore,
-        KeyCode::Char('d') => Action::WorkerDiff,
+        KeyCode::Char('d') => Action::Draft,
         KeyCode::Char('R') => Action::Review,
         KeyCode::Char('u') => Action::Update,
         KeyCode::Char('o') => Action::Session,
@@ -153,6 +161,7 @@ mod tests {
             for word in keys.split(' ') {
                 let event = match word {
                     "enter" => key(KeyCode::Enter),
+                    "tab" => key(KeyCode::Tab),
                     "esc" => key(KeyCode::Esc),
                     w if w.starts_with("ctrl-") => ctrl(w.chars().last().unwrap()),
                     w => key(KeyCode::Char(w.chars().next().unwrap())),

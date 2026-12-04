@@ -1,14 +1,17 @@
-//! Drawing the TUI: the repo and its workers as tabs on the top line;
-//! below, the worker's threads, one thread as a conversation, or a diff;
-//! a status line at the bottom. Or, in place of the middle, the new-work
-//! screen; and the repo picker over it.
+//! Drawing the TUI: the repo and the worker on the top line; below, the
+//! workers, a worker's two tabs (its threads, its changes), one thread
+//! as a conversation, or one file's diff; a status line at the bottom.
+//! Or, in place of the middle, the new-work screen; and the repo picker
+//! over it.
 
+mod changes;
 mod conversation;
 mod diff;
 mod header;
 mod new_work;
 mod palette;
 mod picker;
+mod tabs;
 mod threads;
 mod when;
 mod workers;
@@ -44,7 +47,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                     conversation::draw(frame, body, conversation, thread, doing);
                 }
             }
-            Page::Diff(_) => diff::draw(frame, body, app),
+            Page::Changes(page) if page.open.is_some() => diff::draw(frame, body, app),
+            Page::Changes(_) => changes::draw(frame, body, app),
         }
     }
     if let Some(picker) = &app.picker {
@@ -72,7 +76,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Workers) => "enter open · S new · o session · P PR · p repo · ? help",
         (None, Page::Threads) => {
-            "enter open · c new thread · d diff · P PR · tab worker · p repo · S new · ? help"
+            "enter open · c new thread · tab changes · P PR · p repo · S new · ? help"
         }
         (None, Page::Thread(_)) => match app.thread().map(|t| t.state) {
             Some(ThreadState::Resolved | ThreadState::Ignored) => {
@@ -80,9 +84,17 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             }
             _ => "enter changes · c reply · x resolve · esc back · ? help",
         },
-        (None, Page::Diff(page)) => match page.of {
-            DiffOf::Worker => "v select · c new thread · R review · ] file · esc back · ? help",
-            DiffOf::Message(_) => "v select · c reply quoting it · ] file · esc back · ? help",
+        (None, Page::Changes(page)) => match (&page.of, page.open.is_some()) {
+            (DiffOf::Worker, false) => {
+                "enter open · t tree · c comment on file · R review · tab threads · ? help"
+            }
+            (DiffOf::Message(_), false) => "enter open · t tree · c reply · esc back · ? help",
+            (DiffOf::Worker, true) => {
+                "v select · c new thread · R review · ] [ file · esc files · ? help"
+            }
+            (DiffOf::Message(_), true) => {
+                "v select · c reply quoting it · ] [ file · esc files · ? help"
+            }
         },
     };
     let [said, keys] =

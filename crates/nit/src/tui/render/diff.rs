@@ -1,5 +1,6 @@
-//! A diff, unified and coloured: the worker's, with a mark beside every
-//! line a thread is on; or what changed by one message of a thread.
+//! One file's diff, unified and coloured: in the worker's changes, with
+//! a mark beside every line a thread is on; or in what changed by one
+//! message of a thread.
 
 use nit_api::threads::{ThreadInfo, ThreadState};
 use ratatui::layout::Rect;
@@ -8,25 +9,30 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
 
+use super::changes::bottom;
 use super::palette;
-use super::when::when;
-use crate::tui::app::{App, DiffOf, DiffView, Page};
+use crate::tui::app::{App, ChangesPage, DiffOf, DiffView, Page};
 use crate::tui::diff::{Change, Row, RowKind};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let height = area.height.saturating_sub(2) as usize;
     app.diff_height = height;
-    let title = title(app);
-    let threads: Vec<ThreadInfo> = match (&app.page, app.worker()) {
-        (Page::Diff(page), Some(worker)) if matches!(page.of, DiffOf::Worker) => {
-            app.feed.threads_of(worker).cloned().collect()
-        }
-        _ => Vec::new(),
-    };
-    let Page::Diff(page) = &mut app.page else {
+    let Some(page) = app.changes() else {
         return;
     };
-    let view = &mut page.view;
+    let threads: Vec<ThreadInfo> = match (&page.of, app.worker()) {
+        (DiffOf::Worker, Some(worker)) => app.feed.threads_of(worker).cloned().collect(),
+        _ => Vec::new(),
+    };
+    let title = title(page);
+    let bottom = bottom(app, page);
+    let Page::Changes(ChangesPage {
+        open: Some(open), ..
+    }) = &mut app.page
+    else {
+        return;
+    };
+    let view = &mut open.view;
     if view.cursor < view.top {
         view.top = view.cursor;
     } else if view.cursor >= view.top + height {
@@ -51,53 +57,24 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     }
     let block = Block::bordered()
         .title(title)
+        .title_bottom(bottom)
         .border_style(Style::new().fg(palette::FOCUSED));
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn title(app: &App) -> String {
-    let Page::Diff(page) = &app.page else {
+/// The file open: ` src/lib.rs · 2 of 4 `.
+fn title(page: &ChangesPage) -> String {
+    let Some(open) = &page.open else {
         return String::new();
     };
-    let view = &page.view;
-    let short = |sha: &str| sha.chars().take(7).collect::<String>();
-    match &page.of {
-        DiffOf::Worker => {
-            let worker = app.worker();
-            let branch = worker.map_or("", |w| w.branch.as_str());
-            let mut title = format!(
-                " {branch} · {} → now · {} · snapshot {} ",
-                view.from,
-                view.diff.summary(),
-                short(&view.snapshot)
-            );
-            let held = worker
-                .and_then(|w| app.reviews.get(&w.id))
-                .map(|r| r.threads.len());
-            if let Some(held) = held {
-                title.push_str(&format!("· reviewing, {held} held "));
-            }
-            title
-        }
-        DiffOf::Message(conversation) => {
-            let said = app
-                .feed
-                .thread(&conversation.thread)
-                .and_then(|thread| thread.messages.get(conversation.at));
-            match said {
-                Some(message) => format!(
-                    " what changed by {}'s message, {} · {} ",
-                    message.author,
-                    when(&message.created_at),
-                    view.diff.summary()
-                ),
-                None => format!(
-                    " since the last message, up to now · {} ",
-                    view.diff.summary()
-                ),
-            }
-        }
-    }
+    let changes = &page.changes;
+    let order = changes.in_order();
+    let at = order.iter().position(|&i| i == open.file).unwrap_or(0) + 1;
+    format!(
+        " {} · {at} of {} ",
+        changes.files[open.file].path,
+        changes.files.len()
+    )
 }
 
 fn row_line<'a>(
@@ -160,7 +137,7 @@ fn row_line<'a>(
 
 /// Of the threads on a row, the state that most wants something: yours
 /// to answer, then the agent's, then done.
-fn most_pressing(threads: &[&ThreadInfo]) -> Option<ThreadState> {
+pub fn most_pressing(threads: &[&ThreadInfo]) -> Option<ThreadState> {
     let rank = |state: ThreadState| match state {
         ThreadState::Answered => 1,
         ThreadState::Pending | ThreadState::Delivered => 2,
