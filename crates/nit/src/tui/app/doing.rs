@@ -81,8 +81,8 @@ pub struct Tally {
     pub given: usize,
     pub queued: usize,
     pub held: usize,
-    /// Back with you: answered or escalated.
-    pub yours: usize,
+    /// Ready for you: answered or escalated.
+    pub ready: usize,
 }
 
 impl Tally {
@@ -99,7 +99,7 @@ impl Tally {
                 Doing::Given | Doing::Read => tally.given += 1,
                 Doing::Queued => tally.queued += 1,
                 Doing::Held => tally.held += 1,
-                Doing::Answered | Doing::Escalated => tally.yours += 1,
+                Doing::Answered | Doing::Escalated => tally.ready += 1,
                 Doing::Resolved | Doing::Ignored => {}
             }
         }

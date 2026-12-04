@@ -73,7 +73,7 @@ fn card(worker: &WorktreeInfo, tally: &Tally, width: usize) -> Vec<Line<'static>
     };
     let mut last = Vec::new();
     for (n, label) in [
-        (tally.yours, "yours"),
+        (tally.ready, "ready"),
         (tally.given, "given"),
         (tally.queued, "queued"),
         (tally.held, "held"),

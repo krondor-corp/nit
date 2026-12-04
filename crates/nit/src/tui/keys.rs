@@ -46,8 +46,6 @@ pub enum Action {
     Leader,
     /// The worker's whole diff, from its base to now.
     WorkerDiff,
-    /// The next way to sort threads.
-    Sort,
 }
 
 /// The help screen: keys, and what they do.
@@ -62,7 +60,6 @@ pub const HELP: &[(&str, &str)] = &[
     ("v", "select lines (c then quotes them)"),
     ("x", "resolve the thread"),
     ("i", "ignore the thread"),
-    ("s", "sort threads: by state, or most recent"),
     ("d", "the worker's whole diff, base to now"),
     ("] [", "next, previous file"),
     ("R", "start a review on the worker's diff, or send it"),
@@ -101,7 +98,6 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('c') => Action::Comment,
         KeyCode::Char('x') => Action::Resolve,
         KeyCode::Char('i') => Action::Ignore,
-        KeyCode::Char('s') => Action::Sort,
         KeyCode::Char('d') => Action::WorkerDiff,
         KeyCode::Char('R') => Action::Review,
         KeyCode::Char('u') => Action::Update,

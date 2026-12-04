@@ -142,7 +142,7 @@ fn it_opens_on_the_repo_s_workers_each_as_a_card() {
     );
     assert!(a < b, "{shown}");
     assert!(line("working").contains("on task") && line("working").contains("no PR · ready"));
-    assert!(line("1 yours").contains("1 queued") && line("1 yours").contains("no commits yet"));
+    assert!(line("1 ready").contains("1 queued") && line("1 ready").contains("no commits yet"));
     // b: its PR, and the last commit its branch added.
     assert!(shown.contains("PR #3 draft"), "{shown}");
     assert!(shown.contains("abc1234 add subtract · "), "{shown}");
@@ -150,26 +150,38 @@ fn it_opens_on_the_repo_s_workers_each_as_a_card() {
 }
 
 #[test]
-fn a_worker_s_threads_say_what_the_agent_is_on_and_what_waits_where() {
+fn a_worker_s_threads_are_ready_then_working_with_resolved_hidden_until_opened() {
     let mut app = app();
     app.page = Page::Threads;
     let shown = screen(&mut app);
     assert!(shown.lines().next().unwrap().contains("›  a"), "{shown}");
-    assert!(shown.contains("a · threads by state (s)"), "{shown}");
-    let answered = shown.find("answered  src/lib.rs:2").expect(&shown);
-    let on_it = shown.find("on it     task").expect(&shown);
-    let queued = shown.find("queued    src/lib.rs").expect(&shown);
-    let resolved = shown.find("resolved  the worker").expect(&shown);
+    let at = |text: &str| {
+        shown
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {shown}"))
+    };
+    let order = [
+        at("ready"),
+        at("answered  src/lib.rs:2"),
+        at("working"),
+        at("queued    src/lib.rs"),
+        at("on it     task"),
+        at("resolved · 1 ▸"),
+    ];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{shown}");
     assert!(
-        answered < on_it && on_it < queued && queued < resolved,
-        "{shown}"
+        !shown.contains("the worker"),
+        "a resolved thread shown: {shown}"
     );
-    assert!(shown.contains("you: call it two"), "{shown}");
     // What it is on, and how much waits where.
     assert!(
-        shown.contains("on it: task · queued 1 · yours 1"),
+        shown.contains("on it: task · queued 1 · ready 1"),
         "{shown}"
     );
+
+    app.show_resolved = true;
+    let shown = screen(&mut app);
+    assert!(shown.contains("resolved · 1 ▾") && shown.contains("resolved  the worker"));
 }
 
 #[test]

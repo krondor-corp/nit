@@ -10,23 +10,24 @@ use ratatui::Frame;
 
 use super::palette;
 use super::when::when;
-use crate::tui::app::{App, Doing, Tally};
+use crate::tui::app::{App, Doing, Group, Tally, ThreadRow};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let threads = app.threads();
     let worker = app.worker();
-    let mut items: Vec<ListItem> = threads
+    let rows = app.thread_rows();
+    let mut items: Vec<ListItem> = rows
         .iter()
-        .map(|t| ListItem::new(line(t, Doing::of(t, worker))))
+        .map(|row| match row {
+            ThreadRow::Heading(group, n) => ListItem::new(heading(*group, *n, app.show_resolved)),
+            ThreadRow::Thread(t) => ListItem::new(line(t, Doing::of(t, worker))),
+        })
         .collect();
     if items.is_empty() {
-        items.push(ListItem::new(Span::styled(
-            "  no threads: c starts one on the worker, d shows its diff",
-            palette::DIM,
-        )));
+        items.push(ListItem::new(Span::styled("  no threads", palette::DIM)));
     }
     let title = match app.worker() {
-        Some(worker) => format!(" {} · threads {} (s) ", worker.branch, app.sort),
+        Some(worker) => format!(" {} ", worker.branch),
         None => " no worker ".to_string(),
     };
     let list = List::new(items)
@@ -41,9 +42,22 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 .bg(palette::SELECTED_BG)
                 .add_modifier(Modifier::BOLD),
         );
-    let selected = (!threads.is_empty()).then_some(app.threads_at);
+    let selected = (!rows.is_empty()).then_some(app.threads_at);
     let mut state = ListState::default().with_selected(selected);
     frame.render_stateful_widget(list, area, &mut state);
+}
+
+/// A group's heading: `ready`, `working`, or `resolved · 4 ▸` (`▾` open).
+fn heading(group: Group, n: usize, open: bool) -> Line<'static> {
+    let text = match (group, open) {
+        (Group::Resolved, false) => format!("resolved · {n} ▸"),
+        (Group::Resolved, true) => format!("resolved · {n} ▾"),
+        (group, _) => group.as_str().to_string(),
+    };
+    Line::styled(
+        text,
+        Style::new().add_modifier(Modifier::BOLD).fg(palette::DIM),
+    )
 }
 
 /// Who said `message`: you, the agent, nit, or a GitHub login.
@@ -79,12 +93,12 @@ fn on_code(thread: &ThreadInfo) -> String {
 }
 
 /// What the agent is on, and how much waits where: `on it: task,
-/// src/lib.rs:8 · given 1 · queued 2 · yours 1`.
+/// src/lib.rs:8 · given 1 · queued 2 · ready 1`.
 fn summary(threads: &[&ThreadInfo], worker: Option<&WorktreeInfo>) -> Line<'static> {
     let tally = Tally::of(threads, worker, on);
     let mut spans = vec![Span::raw(" ")];
     if tally.on.is_empty() {
-        spans.push(Span::styled("on nothing of yours", palette::DIM));
+        spans.push(Span::styled("on nothing", palette::DIM));
     } else {
         spans.push(Span::styled(
             format!("on it: {}", tally.on.join(", ")),
@@ -95,7 +109,7 @@ fn summary(threads: &[&ThreadInfo], worker: Option<&WorktreeInfo>) -> Line<'stat
         (tally.given, "given", Doing::Given),
         (tally.queued, "queued", Doing::Queued),
         (tally.held, "held", Doing::Held),
-        (tally.yours, "yours", Doing::Answered),
+        (tally.ready, "ready", Doing::Answered),
     ] {
         if n > 0 {
             spans.push(Span::styled(

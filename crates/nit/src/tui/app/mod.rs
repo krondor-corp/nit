@@ -15,10 +15,10 @@ mod anchor;
 mod compose;
 mod conversation;
 mod doing;
+mod group;
 mod new_work;
 mod outside;
 mod picker;
-mod sort;
 mod view;
 
 use std::collections::HashMap;
@@ -40,10 +40,10 @@ pub use anchor::{Anchor, AnchorError};
 pub use compose::Compose;
 pub use conversation::{Conversation, Step};
 pub use doing::{Doing, Tally};
+pub use group::{Group, Row as ThreadRow};
 pub use new_work::{NewWork, Pick};
 pub use outside::Outside;
 pub use picker::Picker;
-pub use sort::Sort;
 pub use view::DiffView;
 
 use crate::cli::client::{Client, ClientError};
@@ -103,8 +103,10 @@ pub struct App {
     pub worker: Option<String>,
     pub page: Page,
     /// The cursor in the worker's threads.
+    /// The cursor in the worker's threads, as listed (`thread_rows`).
     pub threads_at: usize,
-    pub sort: Sort,
+    /// Whether its resolved threads are shown.
+    pub show_resolved: bool,
     /// Each worker's open review, by worker id.
     pub reviews: HashMap<String, ReviewInfo>,
     /// Choosing the repo (`p`), while open.
@@ -132,7 +134,7 @@ impl App {
             worker: None,
             page: Page::Workers,
             threads_at: 0,
-            sort: Sort::default(),
+            show_resolved: false,
             reviews: HashMap::new(),
             picker: None,
             new_work: None,
@@ -167,7 +169,9 @@ impl App {
             self.worker = self.workers().first().map(|worker| worker.id.clone());
             self.page = Page::Workers;
         }
-        self.threads_at = self.threads_at.min(self.threads().len().saturating_sub(1));
+        self.threads_at = self
+            .threads_at
+            .min(self.thread_rows().len().saturating_sub(1));
     }
 
     /// The feed, read now: after you change something, so it shows at
@@ -223,14 +227,18 @@ impl App {
         self.feed.workers.iter().find(|worker| worker.id == *id)
     }
 
-    /// The worker's threads, sorted.
+    /// The worker's threads.
     pub fn threads(&self) -> Vec<&ThreadInfo> {
         let Some(worker) = self.worker() else {
             return Vec::new();
         };
-        let mut threads: Vec<&ThreadInfo> = self.feed.threads_of(worker).collect();
-        self.sort.apply(&mut threads);
-        threads
+        self.feed.threads_of(worker).collect()
+    }
+
+    /// The worker's threads as listed: ready, working, resolved (shown
+    /// once opened), each under its heading.
+    pub fn thread_rows(&self) -> Vec<ThreadRow<'_>> {
+        group::rows(&self.threads(), self.worker(), self.show_resolved)
     }
 
     /// The thread a key acts on: the one you are in, else the one under
@@ -242,7 +250,12 @@ impl App {
                 of: DiffOf::Message(conversation),
                 ..
             }) => &conversation.thread,
-            Page::Threads => return self.threads().get(self.threads_at).copied(),
+            Page::Threads => {
+                return match self.thread_rows().get(self.threads_at) {
+                    Some(ThreadRow::Thread(thread)) => Some(*thread),
+                    _ => None,
+                }
+            }
             Page::Workers => return None,
             Page::Diff(_) => return None,
         };
@@ -343,10 +356,6 @@ impl App {
             Action::Resolve => self.close(Outcome::Resolved),
             Action::Ignore => self.close(Outcome::Ignored),
             Action::Comment => return self.write(),
-            Action::Sort => {
-                self.sort = self.sort.next();
-                self.say(format!("threads sorted {}", self.sort));
-            }
             _ => self.page_key(action),
         }
         None
@@ -367,7 +376,7 @@ impl App {
         match (&mut self.page, rows) {
             (Page::Workers, Some(rows)) => self.move_worker(rows),
             (Page::Threads, Some(rows)) => {
-                let last = self.threads().len().saturating_sub(1);
+                let last = self.thread_rows().len().saturating_sub(1);
                 self.threads_at = self.threads_at.saturating_add_signed(rows).min(last);
             }
             (Page::Thread(conversation), Some(rows)) => conversation.move_by(rows),
@@ -434,9 +443,18 @@ impl App {
     fn on_worker(&mut self, id: String) {
         if self.worker.as_ref() != Some(&id) {
             self.threads_at = 0;
+            self.show_resolved = false;
         }
         self.worker = Some(id);
         self.page = Page::Threads;
+        if self.threads_at == 0 {
+            // On the first thread, not its heading.
+            let rows = self.thread_rows();
+            self.threads_at = rows
+                .iter()
+                .position(|row| matches!(row, ThreadRow::Thread(_)))
+                .unwrap_or(0);
+        }
         self.remember();
     }
 
@@ -448,6 +466,14 @@ impl App {
                 Some(id) => self.on_worker(id),
                 None => self.say("no workers: S starts one"),
             },
+            Page::Threads
+                if matches!(
+                    self.thread_rows().get(self.threads_at),
+                    Some(ThreadRow::Heading(Group::Resolved, _))
+                ) =>
+            {
+                self.show_resolved = !self.show_resolved;
+            }
             Page::Threads => {
                 let Some(thread) = self.thread().cloned() else {
                     return self.say("no thread here: c starts one on the worker");
