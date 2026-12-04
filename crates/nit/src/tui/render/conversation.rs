@@ -3,7 +3,7 @@
 //! what changed since, up to now. The cursor is on one message (or now):
 //! `enter` opens its changes.
 
-use nit_api::threads::{MessageInfo, ThreadInfo, ThreadState};
+use nit_api::threads::{MessageInfo, Source, ThreadInfo, ThreadState};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -57,7 +57,12 @@ pub fn draw(
         here,
     ));
 
-    let title = Span::styled(format!(" {} · {doing} ", on(thread)), palette::doing(doing));
+    // A thread on the worker as a whole is on nothing worth naming.
+    let title = match (&thread.path, thread.task, thread.source) {
+        (None, false, Source::Nit) => format!(" {doing} "),
+        _ => format!(" {} · {doing} ", on(thread)),
+    };
+    let title = Span::styled(title, palette::doing(doing));
     let block = Block::bordered()
         .title(title)
         .title_bottom(match thread.state {
