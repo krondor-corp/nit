@@ -484,3 +484,20 @@ async fn who_calls_decides_who_said_it_and_the_agent_must_say_why_it_closes() {
         .await;
     assert_eq!(closed["state"], "ignored");
 }
+
+#[tokio::test]
+async fn threads_are_listed_by_repo_as_the_tui_reads_them() {
+    let (server, _worker) = worker().await;
+    server
+        .ok(
+            "thread_comment",
+            json!({ "repo": "app", "branch": "a", "body": "why?" }),
+        )
+        .await;
+    let listed = server.ok("thread_ls", json!({ "repo": "app" })).await;
+    assert_eq!(listed["threads"].as_array().unwrap().len(), 1);
+    let none = server.ok("thread_ls", json!({ "repo": "other" })).await;
+    assert_eq!(none["threads"], json!([]));
+    let refused = server.refused("thread_ls", json!({ "branch": "a" })).await;
+    assert!(refused.contains("give both"), "{refused}");
+}

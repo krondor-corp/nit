@@ -316,6 +316,16 @@ impl Thread {
         .await
     }
 
+    /// A repo's threads, newest first: what the TUI, on one repo, reads.
+    pub async fn ls_by_repo(repo: &RepoName, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE repo = ? ORDER BY created_at DESC, rowid DESC"
+        ))
+        .bind(repo.as_str())
+        .fetch_all(&**db)
+        .await
+    }
+
     /// A worker's threads, newest first, whether or not its worktree is
     /// still tracked.
     pub async fn ls_by_worker(

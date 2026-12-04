@@ -15,7 +15,8 @@ pub use nit_api::threads::ThreadLs;
 #[async_trait]
 impl Procedure for ThreadLs {
     fn description() -> &'static str {
-        "Lists threads, newest first: a worker's (`repo` and `branch`), or every one."
+        "Lists threads, newest first: a worker's (`repo` and `branch`), a repo's (`repo`), \
+         or every one."
     }
 
     fn input_schema() -> Value {
@@ -28,10 +29,11 @@ impl Procedure for ThreadLs {
             (Some(repo), Some(branch)) => {
                 Thread::ls_by_worker(&RepoName::parse(repo)?, &Branch::parse(branch)?, db).await?
             }
+            (Some(repo), None) => Thread::ls_by_repo(&RepoName::parse(repo)?, db).await?,
             (None, None) => Thread::ls(db).await?,
-            _ => {
+            (None, Some(_)) => {
                 return Err(ProcedureError::InvalidParams(
-                    "give `repo` and `branch` together, or neither".to_string(),
+                    "a `branch` is in a `repo`: give both".to_string(),
                 ))
             }
         };
