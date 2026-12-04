@@ -147,11 +147,14 @@ agent = "opus"             # which agent works on this repo
 ## Reviewing work
 
 `nit` alone opens the terminal UI, on one repo: the one you run it in,
-else the last one you were on, and on the worker you were last on in
-it. `p` picks another (type to narrow it);
-the top line counts what waits in the others. Also on the top line are
-the repo's workers, as tabs in the order they were started: `tab` and
-`shift-tab` move between them, `1`-`9` jump.
+else the last one you were on. `p` picks another (type to narrow it);
+the top line counts what waits in the others.
+
+It opens on the repo's **workers**, one card each: its branch and
+issue, whether it is working, idle, waiting on you or exited, what its
+agent is on and what waits, its PR, and the last commit its branch
+added. `enter` goes into one; `esc` comes back up, and `space w` comes
+back from anywhere.
 
 For the worker you are on, you see its threads, each saying where it
 is: **held** in your review, **queued** for the agent (given at its

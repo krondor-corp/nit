@@ -32,6 +32,7 @@ impl From<&Worktree> for WorktreeInfo {
             mux: worktree.mux().map(str::to_string),
             session: worktree.session().map(str::to_string),
             pr_mode: worktree.pr_mode(),
+            last_commit: None,
             pr: worktree.pr().map(|pr| PrInfo {
                 number: pr.number,
                 url: pr.url,

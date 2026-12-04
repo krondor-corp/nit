@@ -108,25 +108,54 @@ fn step(from: &str, to: &str, diff: &str, summary: &str) -> Option<Step> {
 }
 
 #[test]
-fn the_top_line_is_the_repo_s_workers_as_numbered_tabs_and_what_waits_elsewhere() {
-    let shown = screen(&mut app());
+fn it_opens_on_the_repo_s_workers_each_as_a_card() {
+    let mut app = app();
+    app.feed.workers[1].pr = Some(
+        serde_json::from_value(json!({
+            "number": 3, "url": "https://github.com/k/app/pull/3", "draft": true, "state": "open",
+        }))
+        .unwrap(),
+    );
+    app.feed.workers[1].last_commit = Some(
+        serde_json::from_value(json!({
+            "id": "abc1234def", "at": "2026-11-30T10:00:00Z", "subject": "add subtract",
+        }))
+        .unwrap(),
+    );
+    let shown = screen(&mut app);
     let top = shown.lines().next().unwrap();
-    assert!(top.contains(" app ▾ p "), "{top}");
-    let (a, b) = (top.find("1 a ●1").expect(top), top.find("2 b").expect(top));
-    assert!(a < b, "{top}");
-    assert!(top.contains("● 1 in other repos (p)"), "{top}");
-    assert!(!top.contains(" z "), "{top}");
+    assert!(
+        top.contains(" app ▾ p ") && top.contains("● 1 in other repos"),
+        "{top}"
+    );
+    let line = |text: &str| {
+        shown
+            .lines()
+            .find(|l| l.contains(text))
+            .expect(&shown)
+            .to_string()
+    };
+    // a: working on its task, a thread back with you, one queued.
+    let (a, b) = (
+        shown.find("● a ").expect(&shown),
+        shown.find(" b ").expect(&shown),
+    );
+    assert!(a < b, "{shown}");
+    assert!(line("working").contains("on task") && line("working").contains("no PR · ready"));
+    assert!(line("1 yours").contains("1 queued") && line("1 yours").contains("no commits yet"));
+    // b: its PR, and the last commit its branch added.
+    assert!(shown.contains("PR #3 draft"), "{shown}");
+    assert!(shown.contains("abc1234 add subtract · "), "{shown}");
+    assert!(!shown.contains(" z "), "{shown}");
 }
 
 #[test]
 fn a_worker_s_threads_say_what_the_agent_is_on_and_what_waits_where() {
-    let shown = screen(&mut app());
-    assert!(
-        shown.contains(
-            "a · running · working · claude · PR: ready when opened · threads by state (s)"
-        ),
-        "{shown}"
-    );
+    let mut app = app();
+    app.page = Page::Threads;
+    let shown = screen(&mut app);
+    assert!(shown.lines().next().unwrap().contains("›  a"), "{shown}");
+    assert!(shown.contains("a · threads by state (s)"), "{shown}");
     let answered = shown.find("answered  src/lib.rs:2").expect(&shown);
     let on_it = shown.find("on it     task").expect(&shown);
     let queued = shown.find("queued    src/lib.rs").expect(&shown);

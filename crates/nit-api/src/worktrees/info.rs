@@ -67,6 +67,10 @@ pub struct WorktreeInfo {
     /// Its branch's PR, once nit has found it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<PrInfo>,
+    /// The newest commit its branch has added since its base, when
+    /// workers are listed (`worktree_ls` with `agents`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_commit: Option<CommitInfo>,
     /// RFC 3339.
     pub created_at: String,
     /// RFC 3339.
@@ -81,4 +85,14 @@ pub struct PrInfo {
     pub draft: bool,
     /// `open`, `merged` or `closed`.
     pub state: String,
+}
+
+/// A commit, in passing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CommitInfo {
+    pub id: String,
+    /// RFC 3339.
+    pub at: String,
+    /// Its message's first line.
+    pub subject: String,
 }

@@ -1,10 +1,12 @@
 //! [`Checkout`] — a git repository on this machine, as its main checkout:
 //! finding it, and the worktrees nit keeps in it.
 
+mod commit;
 mod setup;
 mod snapshot;
 mod worktree;
 
+pub use commit::Commit;
 pub use setup::Setup;
 pub use snapshot::{Snapshot, SnapshotError};
 pub use worktree::{CheckoutError, CreateOptions, Created, GitWorktree, Source};

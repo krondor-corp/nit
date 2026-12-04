@@ -42,10 +42,8 @@ pub enum Action {
     NewWork,
     /// In new work: the next agent to start it with.
     Agent,
-    NextWorker,
-    PrevWorker,
-    /// The repo's nth worker, from 1.
-    Worker(usize),
+    /// The leader: the next key is its (`space w`: the workers).
+    Leader,
     /// The worker's whole diff, from its base to now.
     WorkerDiff,
     /// The next way to sort threads.
@@ -57,8 +55,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("j k", "down, up"),
     ("ctrl-d ctrl-u", "half a page down, up"),
     ("g G", "top, bottom"),
-    ("tab shift-tab", "next, previous worker"),
-    ("1-9", "the worker with that number"),
+    ("space w", "your workers"),
     ("enter l", "into a thread; into a message's changes"),
     ("esc h", "leave a selection, or go back"),
     ("c", "write: a new thread on a worker, a reply in a thread"),
@@ -89,9 +86,7 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         _ if ctrl => return None,
         KeyCode::Char('q') => Action::Quit,
         KeyCode::Char('?') => Action::Help,
-        KeyCode::Tab => Action::NextWorker,
-        KeyCode::BackTab => Action::PrevWorker,
-        KeyCode::Char(n @ '1'..='9') => Action::Worker(n as usize - '0' as usize),
+        KeyCode::Char(' ') => Action::Leader,
         KeyCode::Char('j') | KeyCode::Down => Action::Down,
         KeyCode::Char('k') | KeyCode::Up => Action::Up,
         KeyCode::PageDown => Action::HalfPageDown,
@@ -148,20 +143,21 @@ mod tests {
     }
 
     #[test]
-    fn a_number_is_that_worker() {
-        assert_eq!(action(key(KeyCode::Char('3'))), Some(Action::Worker(3)));
-        assert_eq!(action(key(KeyCode::Char('0'))), None);
-    }
-
-    #[test]
     fn every_key_on_the_help_screen_does_something() {
         for (keys, what) in HELP {
+            // A leader's sequence: the leader is a key; what follows is its.
+            if let Some(after) = keys.strip_prefix("space ") {
+                assert_eq!(
+                    action(key(KeyCode::Char(' '))),
+                    Some(Action::Leader),
+                    "{after}"
+                );
+                continue;
+            }
             for word in keys.split(' ') {
                 let event = match word {
                     "enter" => key(KeyCode::Enter),
                     "esc" => key(KeyCode::Esc),
-                    "tab" => key(KeyCode::Tab),
-                    "shift-tab" => key(KeyCode::BackTab),
                     w if w.starts_with("ctrl-") => ctrl(w.chars().last().unwrap()),
                     w => key(KeyCode::Char(w.chars().next().unwrap())),
                 };

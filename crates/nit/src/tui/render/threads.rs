@@ -10,7 +10,7 @@ use ratatui::Frame;
 
 use super::palette;
 use super::when::when;
-use crate::tui::app::{App, Doing};
+use crate::tui::app::{App, Doing, Tally};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let threads = app.threads();
@@ -26,22 +26,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         )));
     }
     let title = match app.worker() {
-        Some(worker) => {
-            let doing = match &worker.activity {
-                Some(activity) => format!("{} · {activity}", worker.state),
-                None => worker.state.to_string(),
-            };
-            let agent = worker.agent.as_deref().unwrap_or("?");
-            let pr = match &worker.pr {
-                Some(pr) if pr.state == "open" && pr.draft => format!(" · PR #{} draft", pr.number),
-                Some(pr) => format!(" · PR #{} {}", pr.number, pr.state),
-                None => format!(" · PR: {} when opened", worker.pr_mode),
-            };
-            format!(
-                " {} · {doing} · {agent}{pr} · threads {} (s) ",
-                worker.branch, app.sort
-            )
-        }
+        Some(worker) => format!(" {} · threads {} (s) ", worker.branch, app.sort),
         None => " no worker ".to_string(),
     };
     let list = List::new(items)
@@ -96,34 +81,26 @@ fn on_code(thread: &ThreadInfo) -> String {
 /// What the agent is on, and how much waits where: `on it: task,
 /// src/lib.rs:8 · given 1 · queued 2 · yours 1`.
 fn summary(threads: &[&ThreadInfo], worker: Option<&WorktreeInfo>) -> Line<'static> {
-    let doing: Vec<(Doing, &ThreadInfo)> =
-        threads.iter().map(|t| (Doing::of(t, worker), *t)).collect();
-    let on: Vec<String> = doing
-        .iter()
-        .filter(|(d, _)| *d == Doing::OnIt)
-        .map(|(_, t)| on(t))
-        .collect();
-    let count = |which: &[Doing]| doing.iter().filter(|(d, _)| which.contains(d)).count();
+    let tally = Tally::of(threads, worker, on);
     let mut spans = vec![Span::raw(" ")];
-    if on.is_empty() {
+    if tally.on.is_empty() {
         spans.push(Span::styled("on nothing of yours", palette::DIM));
     } else {
         spans.push(Span::styled(
-            format!("on it: {}", on.join(", ")),
+            format!("on it: {}", tally.on.join(", ")),
             palette::doing(Doing::OnIt),
         ));
     }
-    for (label, which) in [
-        ("given", &[Doing::Given, Doing::Read][..]),
-        ("queued", &[Doing::Queued][..]),
-        ("held", &[Doing::Held][..]),
-        ("yours", &[Doing::Answered, Doing::Escalated][..]),
+    for (n, label, doing) in [
+        (tally.given, "given", Doing::Given),
+        (tally.queued, "queued", Doing::Queued),
+        (tally.held, "held", Doing::Held),
+        (tally.yours, "yours", Doing::Answered),
     ] {
-        let n = count(which);
         if n > 0 {
             spans.push(Span::styled(
                 format!(" · {label} {n}"),
-                palette::doing(which[0]),
+                palette::doing(doing),
             ));
         }
     }

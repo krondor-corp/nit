@@ -39,7 +39,7 @@ use nit_api::worktrees::{WorktreeDiff, WorktreeInfo};
 pub use anchor::{Anchor, AnchorError};
 pub use compose::Compose;
 pub use conversation::{Conversation, Step};
-pub use doing::Doing;
+pub use doing::{Doing, Tally};
 pub use new_work::{NewWork, Pick};
 pub use outside::Outside;
 pub use picker::Picker;
@@ -58,7 +58,10 @@ const UNREACHABLE: &str = "the daemon did not answer: ";
 
 /// What is shown for the worker.
 pub enum Page {
-    /// Its threads.
+    /// The repo's workers, each in brief: where the TUI opens, and what
+    /// `space w` comes back to.
+    Workers,
+    /// A worker's threads.
     Threads,
     /// One thread: its messages, and what changed by each.
     Thread(Conversation),
@@ -112,6 +115,8 @@ pub struct App {
     pub diff_height: usize,
     pub status: Status,
     pub help: bool,
+    /// The leader (`space`) was pressed: the next key is its.
+    pub leader: bool,
     pub quit: bool,
 }
 
@@ -125,7 +130,7 @@ impl App {
             memory: Memory::default(),
             watching: Watching::default(),
             worker: None,
-            page: Page::Threads,
+            page: Page::Workers,
             threads_at: 0,
             sort: Sort::default(),
             reviews: HashMap::new(),
@@ -134,6 +139,7 @@ impl App {
             diff_height: 20,
             status: Status::default(),
             help: false,
+            leader: false,
             quit: false,
         }
     }
@@ -159,7 +165,7 @@ impl App {
             .is_some_and(|id| self.workers().iter().any(|worker| worker.id == *id));
         if !known {
             self.worker = self.workers().first().map(|worker| worker.id.clone());
-            self.page = Page::Threads;
+            self.page = Page::Workers;
         }
         self.threads_at = self.threads_at.min(self.threads().len().saturating_sub(1));
     }
@@ -195,7 +201,7 @@ impl App {
             .or(workers.first());
         self.worker = worker.map(|worker| worker.id.clone());
         self.remember();
-        self.page = Page::Threads;
+        self.page = Page::Workers;
         self.threads_at = 0;
     }
 
@@ -237,6 +243,7 @@ impl App {
                 ..
             }) => &conversation.thread,
             Page::Threads => return self.threads().get(self.threads_at).copied(),
+            Page::Workers => return None,
             Page::Diff(_) => return None,
         };
         self.feed.thread(id)
@@ -331,15 +338,7 @@ impl App {
             Action::Agent => self.say("which agent starts new work (S)"),
             Action::Session => return self.session(),
             Action::OpenPr => return self.open_pr(),
-            Action::NextWorker => self.step_worker(1),
-            Action::PrevWorker => self.step_worker(-1),
-            Action::Worker(n) => match self.workers().get(n - 1) {
-                Some(worker) => {
-                    let id = worker.id.clone();
-                    self.on_worker(id);
-                }
-                None => self.say(format!("there is no worker {n}")),
-            },
+            Action::Leader => self.leader = true,
             Action::WorkerDiff => self.open_worker_diff(),
             Action::Resolve => self.close(Outcome::Resolved),
             Action::Ignore => self.close(Outcome::Ignored),
@@ -366,6 +365,7 @@ impl App {
             _ => None,
         };
         match (&mut self.page, rows) {
+            (Page::Workers, Some(rows)) => self.move_worker(rows),
             (Page::Threads, Some(rows)) => {
                 let last = self.threads().len().saturating_sub(1);
                 self.threads_at = self.threads_at.saturating_add_signed(rows).min(last);
@@ -404,18 +404,31 @@ impl App {
         }
     }
 
-    fn step_worker(&mut self, by: isize) {
+    /// On the workers screen: the worker `by` away is the one keys act
+    /// on (`o`, `P`, `d`, `enter`).
+    fn move_worker(&mut self, by: isize) {
         let workers = self.workers();
-        if workers.is_empty() {
-            return self.say("no workers: S starts one");
-        }
+        let Some(last) = workers.len().checked_sub(1) else {
+            return;
+        };
         let at = workers
             .iter()
             .position(|worker| Some(&worker.id) == self.worker.as_ref())
             .unwrap_or(0);
-        let next = (at as isize + by).rem_euclid(workers.len() as isize) as usize;
-        let id = workers[next].id.clone();
-        self.on_worker(id);
+        let id = workers[at.saturating_add_signed(by).min(last)].id.clone();
+        if self.worker.as_ref() != Some(&id) {
+            self.threads_at = 0;
+        }
+        self.worker = Some(id);
+        self.remember();
+    }
+
+    /// The key after the leader (`space`).
+    pub fn leader_key(&mut self, key: KeyEvent) {
+        self.leader = false;
+        if key.code == KeyCode::Char('w') {
+            self.page = Page::Workers;
+        }
     }
 
     fn on_worker(&mut self, id: String) {
@@ -431,6 +444,10 @@ impl App {
     /// of the message under it.
     fn open(&mut self) {
         match &self.page {
+            Page::Workers => match self.worker.clone() {
+                Some(id) => self.on_worker(id),
+                None => self.say("no workers: S starts one"),
+            },
             Page::Threads => {
                 let Some(thread) = self.thread().cloned() else {
                     return self.say("no thread here: c starts one on the worker");
@@ -474,6 +491,7 @@ impl App {
                 of: DiffOf::Message(conversation),
                 ..
             }) => Page::Thread(conversation),
+            Page::Threads | Page::Workers => Page::Workers,
             _ => Page::Threads,
         };
     }
@@ -481,7 +499,7 @@ impl App {
     /// `u`: look again.
     fn update(&mut self) {
         match &self.page {
-            Page::Threads => self.reread(),
+            Page::Workers | Page::Threads => self.reread(),
             Page::Thread(_) => self.reload_conversation(),
             Page::Diff(DiffPage {
                 of: DiffOf::Worker, ..
@@ -554,7 +572,9 @@ impl App {
             }
         };
         match &self.page {
-            Page::Threads => Some(on_worker(Anchor::Worker, String::new(), String::new())),
+            Page::Workers | Page::Threads => {
+                Some(on_worker(Anchor::Worker, String::new(), String::new()))
+            }
             Page::Thread(_) => self.reply(None),
             Page::Diff(page) => {
                 let picked = page.view.anchor().map(|anchor| {

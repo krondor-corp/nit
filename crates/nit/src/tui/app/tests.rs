@@ -52,21 +52,36 @@ fn app() -> App {
 }
 
 #[test]
-fn the_workers_are_tabs_in_the_order_they_were_started() {
+fn it_opens_on_the_workers_and_esc_and_space_w_come_back_to_them() {
     let mut app = app();
+    assert!(matches!(app.page, Page::Workers));
     let branches: Vec<&str> = app.workers().iter().map(|w| w.branch.as_str()).collect();
     assert_eq!(branches, ["one", "two"]);
     assert_eq!(app.worker().unwrap().branch, "one");
+    app.handle(Action::Down);
+    assert_eq!(app.worker().unwrap().branch, "two");
+    app.handle(Action::Down);
+    assert_eq!(app.worker().unwrap().branch, "two", "past the last");
+    app.handle(Action::Up);
+
+    app.handle(Action::Open);
+    assert!(matches!(app.page, Page::Threads));
     assert_eq!(app.threads().len(), 1);
-    app.handle(Action::NextWorker);
-    assert_eq!(app.worker().unwrap().branch, "two");
-    assert!(app.threads().is_empty());
-    app.handle(Action::NextWorker);
-    assert_eq!(app.worker().unwrap().branch, "one");
-    app.handle(Action::Worker(2));
-    assert_eq!(app.worker().unwrap().branch, "two");
-    app.handle(Action::Worker(7));
-    assert_eq!(app.status.text, "there is no worker 7");
+    app.handle(Action::Back);
+    assert!(matches!(app.page, Page::Workers));
+
+    // Deep in a thread, the leader and `w` are the way back.
+    app.handle(Action::Open);
+    app.page = Page::Thread(Conversation {
+        thread: "t1".into(),
+        at: 0,
+        steps: vec![None],
+        now: None,
+    });
+    app.handle(Action::Leader);
+    assert!(app.leader);
+    app.leader_key(key(KeyCode::Char('w')));
+    assert!(matches!(app.page, Page::Workers) && !app.leader);
 }
 
 #[test]
@@ -188,7 +203,7 @@ fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
 #[test]
 fn back_on_a_repo_it_is_on_the_worker_it_was_last_on_there() {
     let mut app = app();
-    app.handle(Action::Worker(2));
+    app.handle(Action::Down);
     assert_eq!(app.worker().unwrap().branch, "two");
     app.go_to(Some("zim".to_string()));
     assert_eq!(app.worker().unwrap().branch, "z");

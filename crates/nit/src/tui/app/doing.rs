@@ -72,6 +72,41 @@ impl fmt::Display for Doing {
     }
 }
 
+/// A worker's threads, counted by where each is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// What the agent is on (read, unanswered, while it works).
+    pub on: Vec<String>,
+    /// Given to it, not answered.
+    pub given: usize,
+    pub queued: usize,
+    pub held: usize,
+    /// Back with you: answered or escalated.
+    pub yours: usize,
+}
+
+impl Tally {
+    /// `threads` of `worker`, each named by `name` when the agent is on it.
+    pub fn of(
+        threads: &[&ThreadInfo],
+        worker: Option<&WorktreeInfo>,
+        name: impl Fn(&ThreadInfo) -> String,
+    ) -> Self {
+        let mut tally = Tally::default();
+        for thread in threads {
+            match Doing::of(thread, worker) {
+                Doing::OnIt => tally.on.push(name(thread)),
+                Doing::Given | Doing::Read => tally.given += 1,
+                Doing::Queued => tally.queued += 1,
+                Doing::Held => tally.held += 1,
+                Doing::Answered | Doing::Escalated => tally.yours += 1,
+                Doing::Resolved | Doing::Ignored => {}
+            }
+        }
+        tally
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

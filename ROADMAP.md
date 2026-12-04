@@ -104,7 +104,9 @@ merged PR ends its worker: session, worktree (uncommitted work and all)
 and local branch; its threads stay. (Decided 2026-12-03.)
 
 **The TUI** (`nit`). One repo at a time (the one it is run in, else the
-last), its workers as tabs; for a worker, its threads (labelled held,
+last), opening on its workers, a card each with what it is doing, its
+PR and its last commit (`space w` from anywhere); for a worker, its
+threads (labelled held,
 queued, given, on it, answered, …; what the agent is on summed up), a
 thread as its messages with what changed by each, a message's changes as
 a diff, the worker's whole diff; `c` writes a new thread or the next

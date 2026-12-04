@@ -2,8 +2,10 @@
 
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio::task::spawn_blocking;
 
-use nit_api::worktrees::{WorktreeInfo, WorktreeLsOutput};
+use nit_api::worktrees::{CommitInfo, WorktreeInfo, WorktreeLsOutput};
+use nit_core::checkout::{Checkout, Commit};
 
 use crate::server::procedures::repos::RepoRef;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
@@ -41,11 +43,34 @@ impl Procedure for WorktreeLs {
         if self.agents {
             worktrees.retain(Worktree::is_worker);
         }
+        let mut listed = Vec::new();
         for worktree in &mut worktrees {
             worktree.observe(ctx.state.mux.as_ref(), db).await;
+            let mut info = WorktreeInfo::from(&*worktree);
+            if self.agents {
+                info.last_commit = last_commit(worktree, ctx).await;
+            }
+            listed.push(info);
         }
-        Ok(WorktreeLsOutput {
-            worktrees: worktrees.iter().map(WorktreeInfo::from).collect(),
-        })
+        Ok(WorktreeLsOutput { worktrees: listed })
     }
+}
+
+/// What a worker's branch last added: shown with it, so read when
+/// workers are listed. Nothing when it can't be read.
+async fn last_commit(worktree: &Worktree, ctx: &Ctx<'_>) -> Option<CommitInfo> {
+    let dir = worktree.path()?.to_path_buf();
+    let root = worktree.repo_path().to_path_buf();
+    let base = worktree.asked_base(ctx.state).await;
+    let read = spawn_blocking(move || {
+        let base = Checkout::discover(&root).ok()?.base(base.as_deref());
+        Commit::last_since(&dir, &base).ok()?
+    })
+    .await
+    .ok()??;
+    Some(CommitInfo {
+        id: read.id,
+        at: read.at,
+        subject: read.subject,
+    })
 }

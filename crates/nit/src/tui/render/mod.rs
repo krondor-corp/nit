@@ -5,12 +5,13 @@
 
 mod conversation;
 mod diff;
+mod header;
 mod new_work;
 mod palette;
 mod picker;
-mod tabs;
 mod threads;
 mod when;
+mod workers;
 
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -28,12 +29,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(frame.area());
-    tabs::draw(frame, top, app);
+    header::draw(frame, top, app);
     draw_status(frame, status, app);
     if let Some(work) = &app.new_work {
         new_work::draw(frame, body, work);
     } else {
         match &app.page {
+            Page::Workers => workers::draw(frame, body, app),
             Page::Threads => threads::draw(frame, body, app),
             Page::Thread(conversation) => {
                 if let Some(thread) = app.feed.thread(&conversation.thread) {
@@ -67,6 +69,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
     }
     let hint = match (&app.new_work, &app.page) {
         (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
+        (None, Page::Workers) => "enter open · S new · o session · P PR · p repo · ? help",
         (None, Page::Threads) => {
             "enter open · c new thread · d diff · P PR · tab worker · p repo · S new · ? help"
         }

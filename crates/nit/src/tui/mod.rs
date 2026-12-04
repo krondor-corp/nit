@@ -69,9 +69,13 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
         if event::poll(TICK)? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == KeyEventKind::Press {
-                    let outside = match app.typing() {
-                        true => app.type_key(key),
-                        false => keys::action(key).and_then(|action| app.handle(action)),
+                    let outside = match (app.typing(), app.leader) {
+                        (true, _) => app.type_key(key),
+                        (false, true) => {
+                            app.leader_key(key);
+                            None
+                        }
+                        (false, false) => keys::action(key).and_then(|action| app.handle(action)),
                     };
                     if let Some(outside) = outside {
                         go_outside(outside, &mut screen, &mut app)?;

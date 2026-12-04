@@ -343,9 +343,11 @@ procedure doesn't.
   below git's scissors line. A draft the daemon refuses is kept, and
   where is said.
 - **It is on one repo, and one worker** (`App::repo`, `App::worker`):
-  the workers are tabs; the picker (`p`) changes the repo. For the
-  worker it shows a `Page`: its threads, a thread (`Conversation`), or
-  a diff (`DiffPage`, the worker's or one message's). Keys mean what
+  the picker (`p`) changes the repo. It shows a `Page`: the workers
+  (where it opens, and `space w` from anywhere: `space` is a leader,
+  whose next key is its), a worker's threads, a thread
+  (`Conversation`), or a diff (`DiffPage`, the worker's or one
+  message's). Keys mean what
   fits the page: `c` is a new thread from the worker, and the next
   message inside a thread.
 - **Every message keeps a snapshot** of the worktree as it was said;
