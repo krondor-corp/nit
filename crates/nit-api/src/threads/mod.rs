@@ -23,7 +23,7 @@ pub use comment::ThreadComment;
 pub use escalate::ThreadEscalate;
 pub use get::ThreadGet;
 pub use inbox::{Inbox, InboxOutput};
-pub use info::{Lines, MessageInfo, ThreadInfo};
+pub use info::{EventInfo, Lines, MessageInfo, ThreadInfo};
 pub use ls::{ThreadLs, ThreadLsOutput};
 pub use outcome::{Outcome, OutcomeParseError};
 pub use say::ThreadSay;

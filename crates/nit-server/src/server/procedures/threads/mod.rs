@@ -18,7 +18,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 use nit_api::reviews::ReviewState;
-use nit_api::threads::{Lines, MessageInfo, Source, ThreadInfo, ThreadState};
+use nit_api::threads::{EventInfo, Lines, MessageInfo, Source, ThreadInfo, ThreadState};
 use nit_core::checkout::Snapshot;
 use nit_core::names::CommitId;
 
@@ -192,6 +192,18 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
         }
         _ => false,
     };
+    let history = thread
+        .history(db)
+        .await?
+        .iter()
+        .map(|event| EventInfo {
+            from: event.from(),
+            to: event.to(),
+            by: event.actor(),
+            by_name: event.actor_name().map(str::to_string),
+            at: timestamp(&event.at()),
+        })
+        .collect();
     Ok(ThreadInfo {
         id: thread.id().to_string(),
         repo: thread.repo().to_string(),
@@ -210,6 +222,7 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
         held,
         agent_read_at: thread.agent_read_at().map(|at| timestamp(&at)),
         messages,
+        history,
         created_at: timestamp(&thread.created_at()),
         updated_at: timestamp(&thread.updated_at()),
     })

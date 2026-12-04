@@ -79,7 +79,10 @@ is shown. Delivered at the agent's stop, typed when it is idle, or by
 resuming it; the agent must answer (`thread_say`, `thread_close`,
 `thread_escalate`), held at its stop three times, then escalated to you.
 Reviews hold comments until sent. You and the agent use the same
-procedures; who calls decides who said it.
+procedures; who calls decides who said it. Every change of a thread's
+state is an event (who, from what, to what, when, with which message),
+recorded in the same transaction as the state it sets: a thread's
+history, which its state reduces to (decided 2026-12-04).
 
 **Linear.** One key (`linear_key_file`, or `LINEAR_API_KEY`); issues
 with their documents; a spawn on an issue takes Linear's branch name and

@@ -10,11 +10,13 @@
 //!   its idle session, or as the prompt its ended session is resumed with.
 
 pub mod delivery;
+mod history;
 mod message;
 mod review;
 mod thread;
 
 pub use delivery::{Delivery, DeliveryError};
+pub use history::{reduce, Actor, Event};
 pub use message::{Message, Said};
 pub use review::{Review, ReviewError};
 pub use thread::{Anchor, NewThread, Thread, ThreadError};

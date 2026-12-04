@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 use tokio::time::sleep;
 
 use common::Server;
+use nit_api::threads::ThreadState;
+use nit_server::threads::reduce;
 
 /// A server with a repo `app` and a running worker on `a`: the server,
 /// and the worker as listed.
@@ -500,4 +502,77 @@ async fn threads_are_listed_by_repo_as_the_tui_reads_them() {
     assert_eq!(none["threads"], json!([]));
     let refused = server.refused("thread_ls", json!({ "branch": "a" })).await;
     assert!(refused.contains("give both"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_thread_s_state_is_what_its_history_reduces_to_through_every_change() {
+    let (server, worker) = worker().await;
+    let agent = id(&worker).to_string();
+    let made = server
+        .ok(
+            "thread_comment",
+            json!({ "repo": "app", "branch": "a", "body": "why?" }),
+        )
+        .await;
+    let thread = id(&made).to_string();
+
+    stop(&server, &worker).await; // given to the agent at its stop
+    let say = |body: &str| json!({ "thread": thread, "body": body });
+    server
+        .as_agent(&agent, "thread_say", say("because"))
+        .await
+        .unwrap();
+    server.ok("thread_say", say("are you sure?")).await;
+    stop(&server, &worker).await;
+    let close = json!({ "thread": thread, "outcome": "resolved", "reason": "yes" });
+    server
+        .as_agent(&agent, "thread_close", close)
+        .await
+        .unwrap();
+    server.ok("thread_say", say("one more thing")).await; // reopened by you
+    let ignore = json!({ "thread": thread, "outcome": "ignored" });
+    let last = server.ok("thread_close", ignore).await;
+
+    let history: Vec<(String, String)> = last["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["to"].as_str().unwrap().to_string(),
+                e["by"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let history: Vec<(&str, &str)> = history
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    assert_eq!(
+        history,
+        [
+            ("pending", "you"),
+            ("delivered", "nit"),
+            ("answered", "agent"),
+            ("pending", "you"),
+            ("delivered", "nit"),
+            ("resolved", "agent"),
+            ("pending", "you"),
+            ("ignored", "you"),
+        ]
+    );
+    // Each change starts where the last ended, and they reduce to its state.
+    let chain: Vec<(Option<ThreadState>, ThreadState)> = last["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                serde_json::from_value(e["from"].clone()).unwrap(),
+                serde_json::from_value(e["to"].clone()).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(reduce(&chain), Some(ThreadState::Ignored));
+    assert_eq!(last["state"], "ignored");
 }

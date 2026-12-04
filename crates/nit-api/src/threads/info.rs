@@ -53,6 +53,10 @@ pub struct ThreadInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_read_at: Option<String>,
     pub messages: Vec<MessageInfo>,
+    /// Every change of its state, oldest first: its state is the last
+    /// one's `to`.
+    #[serde(default)]
+    pub history: Vec<EventInfo>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -84,4 +88,20 @@ pub struct MessageInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
     pub created_at: String,
+}
+
+/// A change of a thread's state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EventInfo {
+    /// What it was; none when the thread was started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<ThreadState>,
+    pub to: ThreadState,
+    /// Who made the change.
+    pub by: Author,
+    /// Who, when that isn't the kind: a GitHub login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_name: Option<String>,
+    /// RFC 3339.
+    pub at: String,
 }

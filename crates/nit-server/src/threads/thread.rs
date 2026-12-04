@@ -7,12 +7,14 @@
 //! always known who did what.
 
 use chrono::{DateTime, Utc};
+use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use nit_api::reviews::ReviewState;
 use nit_api::threads::{Author, Outcome, Source, ThreadState};
 use nit_core::names::{Branch, CommitId, RepoName};
 
+use super::history::{Actor, Event};
 use super::message::{Message, Said};
 use super::review::Review;
 use crate::database::{Database, DbText, DbUuid};
@@ -255,6 +257,7 @@ impl Thread {
                 Some(quote.as_str()),
             ),
         };
+        let mut tx = db.begin().await?;
         sqlx::query(&format!(
             "INSERT INTO threads ({COLUMNS}) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, ?, ?, ?, ?)"
@@ -275,7 +278,7 @@ impl Thread {
         .bind(now)
         .bind(new.source.as_str())
         .bind(new.external_id)
-        .execute(&**db)
+        .execute(&mut *tx)
         .await?;
         let said = Said {
             snapshot: new.snapshot,
@@ -283,7 +286,21 @@ impl Thread {
             external_id: new.message_id,
             ..Said::just(new.author, new.body)
         };
-        Message::create(id.into(), &said, &**db).await?;
+        let message = Message::create(id.into(), &said, &mut *tx).await?;
+        let by = Actor {
+            kind: new.author,
+            name: new.author_name,
+        };
+        Event::record(
+            id.into(),
+            None,
+            ThreadState::Pending,
+            by,
+            Some(message),
+            &mut *tx,
+        )
+        .await?;
+        tx.commit().await?;
         Self::by_id(id, db).await
     }
 
@@ -367,16 +384,9 @@ impl Thread {
     /// It was given to the agent as its session started, with its prompt:
     /// nothing is left to deliver, and it waits on the agent's answer.
     pub async fn given_at_start(&mut self, db: &Database) -> Result<(), sqlx::Error> {
-        let now = Utc::now();
-        sqlx::query(
-            "UPDATE threads SET state = ?, agent_read_at = NULL, updated_at = ? WHERE id = ?",
-        )
-        .bind(ThreadState::Delivered.as_str())
-        .bind(now)
-        .bind(self.id)
-        .execute(&**db)
-        .await?;
-        *self = Self::by_id(self.id, db).await?;
+        let unread = self.unread;
+        self.transition(ThreadState::Delivered, unread, Actor::NIT, None, db)
+            .await?;
         Ok(())
     }
 
@@ -435,6 +445,8 @@ impl Thread {
             if taken.rows_affected() == 0 {
                 continue;
             }
+            let (from, to) = (Some(ThreadState::Pending), ThreadState::Delivered);
+            Event::record(id.into(), from, to, Actor::NIT, None, &mut *tx).await?;
             claimed.push(id);
         }
         tx.commit().await?;
@@ -447,7 +459,9 @@ impl Thread {
 
     /// A delivery that did not reach the agent: the thread waits again.
     pub async fn undeliver(&mut self, db: &Database) -> Result<(), sqlx::Error> {
-        self.set(ThreadState::Pending, false, db).await
+        self.transition(ThreadState::Pending, false, Actor::NIT, None, db)
+            .await?;
+        Ok(())
     }
 
     /// The agent says something (an answer, a question back, perhaps
@@ -503,15 +517,27 @@ impl Thread {
         db: &Database,
     ) -> Result<(), ThreadError> {
         self.open_or_refused()?;
-        Message::create(self.id(), &Said::just(by, note), &**db).await?;
-        self.set(ThreadState::Escalated, true, db).await?;
+        let said = Said::just(by, note);
+        self.transition(
+            ThreadState::Escalated,
+            true,
+            Actor::just(by),
+            Some(&said),
+            db,
+        )
+        .await?;
         Ok(())
     }
 
     /// You say more: it goes back to the agent, reopened if it was closed.
     pub async fn follow_up(&mut self, said: &Said<'_>, db: &Database) -> Result<(), sqlx::Error> {
-        Message::create(self.id(), said, &**db).await?;
-        self.set(ThreadState::Pending, false, db).await
+        let by = Actor {
+            kind: said.author,
+            name: said.author_name,
+        };
+        self.transition(ThreadState::Pending, false, by, Some(said), db)
+            .await?;
+        Ok(())
     }
 
     /// You close it, saying why if you want it said.
@@ -521,14 +547,15 @@ impl Thread {
         reason: Option<&str>,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
-        if let Some(reason) = reason {
-            Message::create(self.id(), &Said::just(Author::You, reason), &**db).await?;
-        }
         let state = match outcome {
             Outcome::Resolved => ThreadState::Resolved,
             Outcome::Ignored => ThreadState::Ignored,
         };
-        self.set(state, false, db).await
+        let said = reason.map(|reason| Said::just(Author::You, reason));
+        let you = Actor::just(Author::You);
+        self.transition(state, false, you, said.as_ref(), db)
+            .await?;
+        Ok(())
     }
 
     /// You have seen what is in it.
@@ -565,12 +592,17 @@ impl Thread {
                 Outbox::add(self.id(), None, Kind::Resolve, &mut *tx).await?;
             }
         }
-        sqlx::query("UPDATE threads SET state = ?, unread = 1, updated_at = ? WHERE id = ?")
-            .bind(state.as_str())
-            .bind(Utc::now())
-            .bind(self.id)
-            .execute(&mut *tx)
-            .await?;
+        let from = self.state();
+        Self::set_in(self.id, state, true, &mut tx).await?;
+        Event::record(
+            self.id(),
+            Some(from),
+            state,
+            Actor::just(Author::Agent),
+            Some(message),
+            &mut *tx,
+        )
+        .await?;
         tx.commit().await?;
         *self = Self::by_id(self.id, db).await?;
         Ok(())
@@ -587,21 +619,62 @@ impl Thread {
         }
     }
 
-    async fn set(
+    /// Move it to `state`, `by` someone, with what they `said` if they
+    /// said something: the message, the state and the event recording
+    /// the change in one transaction. The message's id, if one was said.
+    ///
+    /// NOTE(canonical): every change of a thread's state is this, or a
+    /// transaction that records an [`Event`] beside it.
+    async fn transition(
         &mut self,
         state: ThreadState,
         unread: bool,
+        by: Actor<'_>,
+        said: Option<&Said<'_>>,
         db: &Database,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE threads SET state = ?, unread = ?, updated_at = ? WHERE id = ?")
-            .bind(state.as_str())
-            .bind(unread)
-            .bind(Utc::now())
-            .bind(self.id)
-            .execute(&**db)
-            .await?;
+    ) -> Result<Option<Uuid>, sqlx::Error> {
+        let mut tx = db.begin().await?;
+        let from: DbText<ThreadState> =
+            sqlx::query_scalar("SELECT state FROM threads WHERE id = ?")
+                .bind(self.id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let message = match said {
+            Some(said) => Some(Message::create(self.id(), said, &mut *tx).await?),
+            None => None,
+        };
+        Self::set_in(self.id, state, unread, &mut tx).await?;
+        Event::record(self.id(), Some(*from), state, by, message, &mut *tx).await?;
+        tx.commit().await?;
         *self = Self::by_id(self.id, db).await?;
+        Ok(message)
+    }
+
+    /// Set its state in `tx`. Given to the agent, it is not read yet.
+    async fn set_in(
+        id: DbUuid,
+        state: ThreadState,
+        unread: bool,
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<(), sqlx::Error> {
+        let delivered = state == ThreadState::Delivered;
+        sqlx::query(
+            "UPDATE threads SET state = ?, unread = ?, updated_at = ?, \
+             agent_read_at = CASE WHEN ? THEN NULL ELSE agent_read_at END WHERE id = ?",
+        )
+        .bind(state.as_str())
+        .bind(unread)
+        .bind(Utc::now())
+        .bind(delivered)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
         Ok(())
+    }
+
+    /// Its history: every change of its state, oldest first.
+    pub async fn history(&self, db: &Database) -> Result<Vec<Event>, sqlx::Error> {
+        Event::ls(self.id(), db).await
     }
 }
 
