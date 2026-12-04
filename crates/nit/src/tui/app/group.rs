@@ -9,7 +9,7 @@ use nit_api::worktrees::WorktreeInfo;
 
 use super::doing::Doing;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
     Ready,
     Working,

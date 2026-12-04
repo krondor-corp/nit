@@ -1,7 +1,10 @@
-//! A worker's threads: one line each, sorted, with whose move it is.
+//! A worker's threads: one line each, grouped by whose move it is.
+
+use std::collections::HashMap;
 
 use nit_api::threads::{Author, MessageInfo, Source, ThreadInfo, ThreadState};
 use nit_api::worktrees::WorktreeInfo;
+
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -16,11 +19,23 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let threads = app.threads();
     let worker = app.worker();
     let rows = app.thread_rows();
+    // Each group's "on" column is as wide as its longest, and gone when
+    // none of its threads is on anything to name.
+    let mut widths: HashMap<Group, usize> = HashMap::new();
+    for row in &rows {
+        if let ThreadRow::Thread(t) = row {
+            let width = widths.entry(Group::of(Doing::of(t, worker))).or_default();
+            *width = (*width).max(on(t).chars().count()).min(ON_WIDTH);
+        }
+    }
     let mut items: Vec<ListItem> = rows
         .iter()
         .map(|row| match row {
             ThreadRow::Heading(group, n) => ListItem::new(heading(*group, *n, app.show_resolved)),
-            ThreadRow::Thread(t) => ListItem::new(line(t, Doing::of(t, worker))),
+            ThreadRow::Thread(t) => {
+                let doing = Doing::of(t, worker);
+                ListItem::new(line(t, doing, widths[&Group::of(doing)]))
+            }
         })
         .collect();
     if items.is_empty() {
@@ -123,7 +138,11 @@ fn summary(threads: &[&ThreadInfo], worker: Option<&WorktreeInfo>) -> Line<'stat
     Line::from(spans)
 }
 
-fn line(thread: &ThreadInfo, doing: Doing) -> Line<'_> {
+/// The widest the "on" column gets.
+const ON_WIDTH: usize = 30;
+
+/// A thread's row, its "on" column `width` wide (none at 0).
+fn line(thread: &ThreadInfo, doing: Doing, width: usize) -> Line<'_> {
     let last = thread.messages.last();
     let who = last.map_or(String::new(), author);
     let said = last.and_then(|m| m.body.lines().next()).unwrap_or_default();
@@ -139,7 +158,10 @@ fn line(thread: &ThreadInfo, doing: Doing) -> Line<'_> {
             Group::Ready => Span::styled("● ", palette::doing(doing)),
             _ => Span::styled(format!("● {:<10}", doing.as_str()), palette::doing(doing)),
         },
-        Span::styled(format!("{:<22} ", on(thread)), palette::DIM),
+        match width {
+            0 => Span::raw(""),
+            _ => Span::styled(format!("{:<width$.width$}  ", on(thread)), palette::DIM),
+        },
         Span::styled(format!("{who}: "), palette::DIM),
         Span::styled(said.to_string(), text),
         Span::styled(format!("  {}", when(&thread.updated_at)), palette::DIM),
