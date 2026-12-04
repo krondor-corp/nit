@@ -13,6 +13,7 @@ mod threads;
 mod when;
 mod workers;
 
+use nit_api::threads::ThreadState;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -73,7 +74,12 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         (None, Page::Threads) => {
             "enter open · c new thread · d diff · P PR · tab worker · p repo · S new · ? help"
         }
-        (None, Page::Thread(_)) => "enter changes · c reply · x resolve · esc back · ? help",
+        (None, Page::Thread(_)) => match app.thread().map(|t| t.state) {
+            Some(ThreadState::Resolved | ThreadState::Ignored) => {
+                "enter changes · c reply · esc back · ? help"
+            }
+            _ => "enter changes · c reply · x resolve · esc back · ? help",
+        },
         (None, Page::Diff(page)) => match page.of {
             DiffOf::Worker => "v select · c new thread · R review · ] file · esc back · ? help",
             DiffOf::Message(_) => "v select · c reply quoting it · ] file · esc back · ? help",
