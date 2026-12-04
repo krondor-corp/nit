@@ -27,11 +27,46 @@ pub struct AgentRun {
     /// variables (the harness's config directory among them), the
     /// program, the model and arguments.
     pub line: String,
+    /// The model it was started with, when its agent names one.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 impl AgentRun {
+    /// Who it is, to a person: `opus in Claude Code`, or the harness alone
+    /// when the agent names no model.
+    pub fn who(&self) -> String {
+        match &self.model {
+            Some(model) => format!("{model} in {}", self.provider.title()),
+            None => self.provider.title().to_string(),
+        }
+    }
+
     /// The harness it runs in, as it was.
     pub fn harness(&self) -> Harness {
         Harness::new(self.provider, self.bin.clone(), self.config_dir.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(model: Option<&str>) -> AgentRun {
+        AgentRun {
+            agent: "opus".into(),
+            harness: "work".into(),
+            provider: Provider::ClaudeCode,
+            bin: "claude".into(),
+            config_dir: None,
+            line: "claude".into(),
+            model: model.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_run_is_named_by_its_model_in_its_harness() {
+        assert_eq!(run(Some("opus")).who(), "opus in Claude Code");
+        assert_eq!(run(None).who(), "Claude Code");
     }
 }

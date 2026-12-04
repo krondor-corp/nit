@@ -20,10 +20,17 @@ pub mod request;
 
 pub use client::{Client, GITHUB_API_URL};
 
-/// What every post nit makes for the agent ends with: so a reviewer can
-/// tell it from the person whose login posted it (and find what nit is),
-/// and nit never reads its own posts back as someone's comment.
-pub const MARKER: &str = "— *the agent, via [nit](https://nit.krondor.org)*";
+/// What every post nit makes for an agent ends with, after who it is
+/// ([`signed`]): so nit never reads its own posts back as someone's
+/// comment.
+pub const MARKER: &str = "via [nit](https://nit.krondor.org)";
+
+/// `body`, signed by who wrote it (`opus in Claude Code`): it goes up
+/// under the person's login, so a reviewer can tell it from them, and
+/// find what nit is.
+pub fn signed(body: &str, who: &str) -> String {
+    format!("{body}\n\n— *{who}, {MARKER}*")
+}
 pub use error::GitHubError;
 pub use remote::Remote;
 pub use request::GitHubRequest;

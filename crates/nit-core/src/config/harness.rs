@@ -48,6 +48,13 @@ impl Provider {
         }
     }
 
+    /// What the provider is called, to a person.
+    pub fn title(self) -> &'static str {
+        match self {
+            Provider::ClaudeCode => "Claude Code",
+        }
+    }
+
     /// The program, as it is found on the PATH.
     pub fn bin(self) -> &'static str {
         match self {

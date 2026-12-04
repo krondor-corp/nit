@@ -56,6 +56,7 @@ struct Chosen {
     provider: Provider,
     bin: String,
     config_dir: Option<PathBuf>,
+    model: Option<String>,
 }
 
 impl Chosen {
@@ -78,6 +79,7 @@ impl Chosen {
             bin: harness.bin().to_string(),
             config_dir: harness.config_dir().map(Path::to_path_buf),
             harness: agent.harness().clone(),
+            model: agent.model().map(str::to_string),
             name,
         })
     }
@@ -281,6 +283,7 @@ impl Worktree {
                     bin: chosen.bin,
                     config_dir: chosen.config_dir,
                     line: chosen.line,
+                    model: chosen.model,
                 };
                 let id = Uuid::new_v4();
                 self.record_run(&run, id, db).await?;

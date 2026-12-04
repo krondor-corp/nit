@@ -15,11 +15,12 @@ use nit_api::threads::Source;
 
 use crate::github::mutations::reply::Reply;
 use crate::github::mutations::resolve::Resolve;
-use crate::github::{Client, MARKER};
+use crate::github::{signed, Client};
 use crate::outbox::{Entry, Kind, Outbox};
 use crate::state::AppState;
 use crate::tasks::{config, worker_name, Task};
 use crate::threads::{Message, Thread};
+use crate::worktrees::Worktree;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SendOutbox {}
@@ -88,7 +89,14 @@ async fn send(entry: &Entry, github: &Client, state: &AppState) -> Result<(), St
                 .await
                 .map_err(|e| said(&e))?
                 .ok_or("its message is gone")?;
-            let body = format!("{}\n\n{MARKER}", message.body());
+            let worktree = match thread.worktree() {
+                Some(id) => Worktree::find_by_id(id, db).await.map_err(|e| said(&e))?,
+                None => None,
+            };
+            let who = worktree
+                .and_then(|w| w.run())
+                .map_or_else(|| "an agent".to_string(), |run| run.who());
+            let body = signed(message.body(), &who);
             let posted = github
                 .execute(Reply {
                     thread: review,

@@ -149,10 +149,10 @@ async fn a_review_thread_reaches_the_agent_and_its_answers_go_back_to_github() {
         .unwrap();
     let posted_now = posted(&github, 1).await;
     let reply = posted_now[0]["reply"]["body"].as_str().unwrap();
-    assert!(
-        reply.starts_with("it does now") && reply.ends_with(MARKER),
-        "{reply}"
-    );
+    assert!(reply.starts_with("it does now"), "{reply}");
+    // Signed with who answered: the stand-in agent names no model.
+    let signed = format!("— *Claude Code, {MARKER}*");
+    assert!(reply.ends_with(&signed), "{reply}");
     // Its own reply is not read back as the reviewer's.
     let again = look(&server).await;
     assert_eq!((again.threads, again.comments), (0, 0));

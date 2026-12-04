@@ -200,8 +200,8 @@ Once a minute nit looks at each worker's PR (found by its branch).
 Each unresolved review thread becomes a thread for the worker, from the
 reviewer's login, and what is said in it later follows; the agent
 answers it like any thread, and nit posts its answers there as replies
-(each ending *— the agent, via [nit](https://nit.krondor.org)*, since
-they go up under your login),
+(each signed with who answered, as in *— opus in Claude Code, via
+[nit](https://nit.krondor.org)*, since they go up under your login),
 and resolves the conversation when the agent resolves the thread. What
 nit is to post waits in an outbox and goes up once each, in order; a
 post GitHub refuses is tried again each minute. A
