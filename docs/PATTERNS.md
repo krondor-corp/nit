@@ -213,8 +213,8 @@ or lines of a file as they were in a snapshot.
 
 - **nit delivers; it never owns the session.** It hands the agent one
   line naming the threads; the agent reads and answers them through
-  nit's MCP tools (`thread_get`, `thread_say`, `thread_close`,
-  `thread_escalate`), which are the same procedures you call: who is
+  nit's MCP tools (`thread_get`, `thread_say`, `thread_close`), which
+  are the same procedures you call: who is
   calling decides who said it. Nothing is read from the agent's
   turn or transcript.
 - **How it is delivered depends on the agent** (`Delivery`): as it
@@ -223,12 +223,13 @@ or lines of a file as they were in a snapshot.
   working agent gets them when it stops. Delivering is a job
   (`DeliverThreads`).
 - **Every thread given is answered.** A stop with unanswered threads is
-  held, up to `MAX_HELD` times in a row; then nit escalates them to you.
+  held, up to `MAX_HELD` times in a row; then nit hands them back
+  to you as answered, saying so.
 - **A thread is kept for good**, with its repo and branch, and quotes the
   code it is on: removing a worktree only unlinks it.
 - **Yours and the agent's are separate procedures**, so who did what is
   always known: you comment, follow up, close and read; the agent
-  replies, resolves, ignores and escalates.
+  replies, resolves and ignores.
 - **A review holds its threads** until it is sent; each is answered on
   its own.
 - **Snapshots are commits made off to the side** (`Snapshot`), under

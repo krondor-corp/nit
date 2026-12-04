@@ -157,7 +157,7 @@ added. `enter` goes into one; `esc` comes back up, and `space w` comes
 back from anywhere.
 
 For the worker you are on, you see its threads in three groups, the
-newest first in each: **ready** (back with you: answered, escalated),
+newest first in each: **ready** (back with you: answered),
 **working** (with the agent: **on it**, read and unanswered while it
 works; **given**, not read yet; **queued**, given at its next stop, or
 at once if it is idle; **held** in your review), and **resolved**

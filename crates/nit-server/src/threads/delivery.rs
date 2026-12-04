@@ -17,12 +17,11 @@
 //!   stops.
 //!
 //! An agent that stops with threads it was given and has not answered is
-//! kept going, up to [`MAX_HELD`] times in a row; then nit escalates them
+//! kept going, up to [`MAX_HELD`] times in a row; then nit hands them back
 //! to you for it, saying so.
 
 use uuid::Uuid;
 
-use nit_api::threads::Author;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
 
 use super::thread::{Thread, ThreadError};
@@ -31,7 +30,7 @@ use crate::state::AppState;
 use crate::worktrees::{NewAgent, Want, Worktree, WorktreeError};
 
 /// How many stops in a row an agent is kept from with threads it has not
-/// answered, before nit escalates them.
+/// answered, before nit hands them back to you.
 pub const MAX_HELD: u32 = 3;
 
 #[derive(Debug, thiserror::Error)]
@@ -53,9 +52,8 @@ impl Delivery {
     pub fn notice(threads: &[Thread]) -> String {
         format!(
             "nit: {} for you ({}). Read each with nit's thread_get tool, then answer each \
-             before you stop: thread_say (an answer, or a question back), thread_close \
-             (resolved: what you did, and the commit that did it; ignored: why not), or \
-             thread_escalate (when a person has to decide).",
+             before you stop: thread_say (an answer, or a question back) or thread_close \
+             (resolved: what you did, and the commit that did it; ignored: why not).",
             count(threads.len()),
             ids(threads),
         )
@@ -74,18 +72,15 @@ impl Delivery {
             if worktree.stops_held() < MAX_HELD {
                 worktree.hold_stop(db).await?;
                 return Ok(Some(format!(
-                    "nit: you have not answered {} ({}). Answer each with thread_say, \
-                     thread_close or thread_escalate before you stop.",
+                    "nit: you have not answered {} ({}). Answer each with thread_say or \
+                     thread_close before you stop.",
                     count(unanswered.len()),
                     ids(&unanswered),
                 )));
             }
-            let note = format!(
-                "The agent stopped {MAX_HELD} times without answering this, so nit is handing \
-                 it to you."
-            );
+            let note = format!("nit: the agent stopped {MAX_HELD} times without answering this.");
             for mut thread in unanswered {
-                thread.escalate(Author::Nit, &note, db).await?;
+                thread.hand_back(&note, db).await?;
             }
         }
         worktree.release_stops(db).await?;

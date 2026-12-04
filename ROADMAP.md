@@ -76,8 +76,10 @@ answers only its own worker's threads.
 nudges go in it), the worker, a file, lines of a snapshot, or a GitHub
 review thread. Each message keeps a snapshot, so what changed by each
 is shown. Delivered at the agent's stop, typed when it is idle, or by
-resuming it; the agent must answer (`thread_say`, `thread_close`,
-`thread_escalate`), held at its stop three times, then escalated to you.
+resuming it; the agent must answer (`thread_say`, `thread_close`), held
+at its stop three times, then handed back to you as answered, nit saying
+so (escalated was dropped, 2026-12-04: back with you is one state; the
+history says nit did it).
 Reviews hold comments until sent. You and the agent use the same
 procedures; who calls decides who said it. Every change of a thread's
 state is an event (who, from what, to what, when, with which message),

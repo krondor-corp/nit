@@ -43,7 +43,6 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "server_stop",
             "thread_close",
             "thread_comment",
-            "thread_escalate",
             "thread_get",
             "thread_ls",
             "thread_say",
@@ -106,7 +105,6 @@ async fn mcp_offers_the_catalogue_as_tools() {
             "repo_ls",
             "server_info",
             "thread_close",
-            "thread_escalate",
             "thread_get",
             "thread_say",
             "worktree_ls"

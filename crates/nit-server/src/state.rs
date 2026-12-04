@@ -30,7 +30,6 @@ pub const MCP_CATALOGUE: &[&str] = &[
     threads::get::NAME,
     threads::say::NAME,
     threads::close::NAME,
-    threads::escalate::NAME,
     linear::issue_get::NAME,
     linear::issue_ls::NAME,
     server::info::NAME,

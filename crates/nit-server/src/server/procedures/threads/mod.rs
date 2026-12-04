@@ -1,12 +1,10 @@
 //! Thread procedures. Yours: start one (`thread_comment`), mark it seen,
 //! list them, and the inbox. Both yours and the agent's, by who calls:
 //! read one (`thread_get`), say something in it (`thread_say`), close it
-//! (`thread_close`). The agent's alone: hand it to you
-//! (`thread_escalate`). The agent's come over MCP.
+//! (`thread_close`). The agent's come over MCP.
 
 pub mod close;
 pub mod comment;
-pub mod escalate;
 pub mod get;
 pub mod inbox;
 pub mod ls;

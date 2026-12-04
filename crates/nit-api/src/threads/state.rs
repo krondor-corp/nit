@@ -21,8 +21,6 @@ pub enum ThreadState {
     Resolved,
     /// The agent (saying why) or you decided not to act on it.
     Ignored,
-    /// Handed to you to decide: by the agent, with a note, or by nit when the agent did not answer.
-    Escalated,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +28,11 @@ pub struct ThreadStateParseError(String);
 
 impl fmt::Display for ThreadStateParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "`{}` is not one of `pending`, `delivered`, `answered`, `resolved`, `ignored`, `escalated`", self.0)
+        write!(
+            f,
+            "`{}` is not one of `pending`, `delivered`, `answered`, `resolved`, `ignored`",
+            self.0
+        )
     }
 }
 
@@ -45,7 +47,6 @@ impl ThreadState {
             ThreadState::Answered => "answered",
             ThreadState::Resolved => "resolved",
             ThreadState::Ignored => "ignored",
-            ThreadState::Escalated => "escalated",
         }
     }
 }
@@ -66,7 +67,6 @@ impl FromStr for ThreadState {
             "answered" => Ok(ThreadState::Answered),
             "resolved" => Ok(ThreadState::Resolved),
             "ignored" => Ok(ThreadState::Ignored),
-            "escalated" => Ok(ThreadState::Escalated),
             other => Err(ThreadStateParseError(other.to_string())),
         }
     }

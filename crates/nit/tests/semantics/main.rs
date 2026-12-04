@@ -172,12 +172,7 @@ fn the_agent_reaches_nit_s_tools_through_the_mcp_server_it_was_started_with() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
     let tools = agent.tools();
-    for tool in [
-        "thread_get",
-        "thread_say",
-        "thread_close",
-        "thread_escalate",
-    ] {
+    for tool in ["thread_get", "thread_say", "thread_close"] {
         assert!(tools.iter().any(|t| t == tool), "{tool} not in {tools:?}");
     }
     let config = &agent.look()["mcp_config"];
@@ -294,7 +289,7 @@ fn an_agent_that_stops_without_answering_is_held_then_its_thread_goes_to_you() {
     assert_eq!(agent.stop(), None, "held a fourth time");
     world.activity_is(&agent, "idle");
     let thread = world.thread(&thread);
-    assert_eq!(thread["state"], "escalated", "{thread}");
+    assert_eq!(thread["state"], "answered", "{thread}");
     assert_eq!(
         thread["messages"].as_array().unwrap().last().unwrap()["author"],
         "nit"

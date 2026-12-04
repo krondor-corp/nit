@@ -25,7 +25,6 @@ pub fn thread(state: ThreadState) -> Color {
         ThreadState::Pending | ThreadState::Delivered => Color::Yellow,
         // With you.
         ThreadState::Answered => Color::LightGreen,
-        ThreadState::Escalated => Color::LightRed,
         // Done.
         ThreadState::Resolved | ThreadState::Ignored => Color::DarkGray,
     }
@@ -36,7 +35,6 @@ pub fn thread(state: ThreadState) -> Color {
 pub fn doing(doing: Doing) -> Color {
     match doing {
         Doing::Answered => Color::LightGreen,
-        Doing::Escalated => Color::LightRed,
         Doing::OnIt => Color::LightCyan,
         Doing::Given | Doing::Read | Doing::Queued => Color::Yellow,
         Doing::Held => Color::LightBlue,

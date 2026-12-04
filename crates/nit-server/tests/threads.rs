@@ -265,9 +265,20 @@ async fn an_agent_that_will_not_answer_is_held_a_few_times_then_nit_hands_it_to_
 
     let let_go = stop(&server, &worker).await;
     assert!(let_go["hold"].is_null(), "{let_go}");
-    let escalated = thread(&server, &thread_id).await;
-    assert_eq!(escalated["state"], "escalated");
-    assert_eq!(escalated["messages"][1]["author"], "nit");
+    let handed_back = thread(&server, &thread_id).await;
+    assert_eq!(handed_back["state"], "answered");
+    assert_eq!(handed_back["messages"][1]["author"], "nit");
+    // Who handed it back is in its history.
+    let last = handed_back["history"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&last["to"], &last["by"]),
+        (&json!("answered"), &json!("nit"))
+    );
     let inbox = server.ok("inbox", json!({})).await;
     assert_eq!(inbox["threads"][0]["id"], thread_id.as_str());
 }

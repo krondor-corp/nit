@@ -508,24 +508,13 @@ impl Thread {
         self.agent_says(ThreadState::Ignored, &said, db).await
     }
 
-    /// Hand it to you to decide: by the agent, or by nit for an agent that
-    /// did not answer.
-    pub async fn escalate(
-        &mut self,
-        by: Author,
-        note: &str,
-        db: &Database,
-    ) -> Result<(), ThreadError> {
+    /// nit hands it back to you for an agent that would not answer it,
+    /// saying so: it waits on you, as an answer does.
+    pub async fn hand_back(&mut self, note: &str, db: &Database) -> Result<(), ThreadError> {
         self.open_or_refused()?;
-        let said = Said::just(by, note);
-        self.transition(
-            ThreadState::Escalated,
-            true,
-            Actor::just(by),
-            Some(&said),
-            db,
-        )
-        .await?;
+        let said = Said::just(Author::Nit, note);
+        self.transition(ThreadState::Answered, true, Actor::NIT, Some(&said), db)
+            .await?;
         Ok(())
     }
 

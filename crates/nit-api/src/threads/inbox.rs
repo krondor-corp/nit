@@ -9,7 +9,7 @@ use crate::Method;
 
 pub const NAME: &str = "inbox";
 
-/// What is waiting on you: threads with something you have not seen (answers, escalations, things the agent ignored), and workers whose session stopped.
+/// What is waiting on you: threads with something you have not seen (answers, things the agent ignored), and workers whose session stopped.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Inbox {}
 

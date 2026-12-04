@@ -162,7 +162,6 @@ fn row_line<'a>(
 /// to answer, then the agent's, then done.
 fn most_pressing(threads: &[&ThreadInfo]) -> Option<ThreadState> {
     let rank = |state: ThreadState| match state {
-        ThreadState::Escalated => 0,
         ThreadState::Answered => 1,
         ThreadState::Pending | ThreadState::Delivered => 2,
         ThreadState::Resolved | ThreadState::Ignored => 3,

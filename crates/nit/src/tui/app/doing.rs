@@ -23,7 +23,6 @@ pub enum Doing {
     Read,
     /// Back with you.
     Answered,
-    Escalated,
     Resolved,
     Ignored,
 }
@@ -40,7 +39,6 @@ impl Doing {
                 (true, false) => Doing::Read,
             },
             ThreadState::Answered => Doing::Answered,
-            ThreadState::Escalated => Doing::Escalated,
             ThreadState::Resolved => Doing::Resolved,
             ThreadState::Ignored => Doing::Ignored,
         }
@@ -54,7 +52,6 @@ impl Doing {
             Doing::OnIt => "on it",
             Doing::Read => "read",
             Doing::Answered => "answered",
-            Doing::Escalated => "escalated",
             Doing::Resolved => "resolved",
             Doing::Ignored => "ignored",
         }
@@ -81,7 +78,7 @@ pub struct Tally {
     pub given: usize,
     pub queued: usize,
     pub held: usize,
-    /// Ready for you: answered or escalated.
+    /// Ready for you: answered.
     pub ready: usize,
 }
 
@@ -99,7 +96,7 @@ impl Tally {
                 Doing::Given | Doing::Read => tally.given += 1,
                 Doing::Queued => tally.queued += 1,
                 Doing::Held => tally.held += 1,
-                Doing::Answered | Doing::Escalated => tally.ready += 1,
+                Doing::Answered => tally.ready += 1,
                 Doing::Resolved | Doing::Ignored => {}
             }
         }

@@ -51,8 +51,8 @@ Feedback
 - Answer every thread you are given before you stop, with nit's tools:
   `thread_say` to answer or ask back; `thread_close` as `resolved` when
   you have dealt with it (say what you did in `reason`, and name the
-  `commit`) or as `ignored` when you will not act on it (say why);
-  `thread_escalate` when a person has to decide. nit will not let you
+  `commit`) or as `ignored` when you will not act on it (say why). When
+  a person has to decide, ask with `thread_say`. nit will not let you
   stop with one unanswered.
 ";
 

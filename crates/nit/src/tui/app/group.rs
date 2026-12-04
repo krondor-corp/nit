@@ -1,5 +1,5 @@
 //! A worker's threads as listed: grouped by whose move it is, the newest
-//! first in each. **ready** (back with you: answered, escalated),
+//! first in each. **ready** (back with you: answered),
 //! **working** (with the agent: on it, given, queued, held), and
 //! **resolved** (resolved, ignored), hidden behind its count until it is
 //! opened.
@@ -19,7 +19,7 @@ pub enum Group {
 impl Group {
     pub fn of(doing: Doing) -> Self {
         match doing {
-            Doing::Answered | Doing::Escalated => Group::Ready,
+            Doing::Answered => Group::Ready,
             Doing::Resolved | Doing::Ignored => Group::Resolved,
             Doing::Held | Doing::Queued | Doing::Given | Doing::OnIt | Doing::Read => {
                 Group::Working

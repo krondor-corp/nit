@@ -15,7 +15,7 @@ pub enum Author {
     You,
     /// The worker's agent, through nit's tools.
     Agent,
-    /// nit itself: an escalation it made for an agent that did not
+    /// nit itself: handing back a thread for an agent that did not
     /// answer, or what it saw on the worker's PR (a failing check).
     Nit,
     /// Someone on GitHub, reviewing the worker's PR: who is the message's

@@ -6,7 +6,6 @@
 mod author;
 pub mod close;
 pub mod comment;
-pub mod escalate;
 pub mod get;
 pub mod inbox;
 mod info;
@@ -20,7 +19,6 @@ mod state;
 pub use author::{Author, AuthorParseError};
 pub use close::ThreadClose;
 pub use comment::ThreadComment;
-pub use escalate::ThreadEscalate;
 pub use get::ThreadGet;
 pub use inbox::{Inbox, InboxOutput};
 pub use info::{EventInfo, Lines, MessageInfo, ThreadInfo};

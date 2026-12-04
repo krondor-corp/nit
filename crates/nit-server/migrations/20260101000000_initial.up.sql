@@ -79,7 +79,7 @@ CREATE TABLE sessions (
     mux_session     TEXT,
     -- working | idle | waiting: what its hooks last reported.
     activity        TEXT,
-    -- Stops held in a row with threads unanswered: escalated after a few.
+    -- Stops held in a row with threads unanswered: handed back to you after a few.
     stops_held      INTEGER NOT NULL DEFAULT 0,
     -- ready | draft: how it opens its PR. In `draft`, what the PR hears
     -- reaches the agent only while it is a draft.
@@ -131,7 +131,7 @@ CREATE TABLE threads (
     line_end      INTEGER,
     snapshot      TEXT,
     quote         TEXT,
-    -- pending | delivered | answered | resolved | ignored | escalated
+    -- pending | delivered | answered | resolved | ignored
     state         TEXT NOT NULL,
     -- The commit the agent said dealt with it.
     addressed_by  TEXT,
