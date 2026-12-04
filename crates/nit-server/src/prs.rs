@@ -15,6 +15,11 @@
 //!
 //! The agent's answers in a GitHub thread are mirrored back by the
 //! [`MirrorThread`](crate::tasks::MirrorThread) job.
+//!
+//! A merged PR ends its worker: the session is ended, the worktree
+//! removed (whatever is uncommitted in it: the work has landed) and the
+//! local branch deleted. Its threads stay, and their snapshots until
+//! `nit repo prune`.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -23,6 +28,7 @@ use std::path::PathBuf;
 use tokio::task::spawn_blocking;
 
 use nit_api::threads::{Author, Source};
+use nit_core::checkout::Checkout;
 
 use crate::github::queries::pr_for_branch::PrForBranch;
 use crate::github::queries::pr_status::{Pr as GitHubPr, PrStatus, ReviewThread};
@@ -46,6 +52,8 @@ pub struct Watched {
     pub comments: usize,
     /// Failing checks and conflicts said in task threads.
     pub reports: usize,
+    /// Workers ended because their PR merged.
+    pub merged: usize,
     /// What went wrong, as `repo/branch: why`.
     pub failed: Vec<String>,
 }
@@ -132,6 +140,20 @@ impl Watch {
             state: pr.state.as_str().to_string(),
         };
         worker.set_pr(&recorded, db).await.map_err(|e| said(&e))?;
+        if recorded.state == "merged" {
+            let (root, branch) = (worker.repo_path().to_path_buf(), worker.branch().clone());
+            worker
+                .clone()
+                .remove(true, state)
+                .await
+                .map_err(|e| format!("PR #{} merged, but its worker stays: {e}", pr.number))?;
+            spawn_blocking(move || Checkout::discover(&root)?.delete_branch(&branch))
+                .await
+                .map_err(|e| said(&e))?
+                .map_err(|e| format!("PR #{} merged, but its branch stays: {e}", pr.number))?;
+            watched.merged += 1;
+            return Ok(());
+        }
         if recorded.state != "open" || !worker.pr_mode().heard(pr.is_draft) {
             return Ok(());
         }

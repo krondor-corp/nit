@@ -202,7 +202,9 @@ reviewer's login, and what is said in it later follows; the agent
 answers it like any thread, and nit posts its answers there as replies,
 and resolves the conversation when the agent resolves the thread. A
 failing check (with its log's tail) or a conflict with the base is said
-in the worker's task thread, once for each commit it is about.
+in the worker's task thread, once for each commit it is about. A merged
+PR ends its worker: its session, its worktree (uncommitted work too:
+the work has landed) and its local branch go; its threads stay.
 
 nit holds no GitHub token: it borrows yours, from `gh auth token` (or
 `GH_TOKEN` in its environment). Linear's own GitHub integration moves the

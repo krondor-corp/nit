@@ -258,6 +258,12 @@ impl Checkout {
 
     /// Remove `branch`'s worktree. The branch itself is kept. git refuses a
     /// worktree with uncommitted or untracked changes unless `force`.
+    /// Delete the local branch, merged or not: for work that has landed.
+    pub fn delete_branch(&self, branch: &Branch) -> Result<(), CheckoutError> {
+        self.git(&["branch", "-D", branch.as_str()])?;
+        Ok(())
+    }
+
     pub fn remove_worktree(
         &self,
         branch: &Branch,

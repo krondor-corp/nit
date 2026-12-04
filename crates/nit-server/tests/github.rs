@@ -6,7 +6,9 @@
 
 mod common;
 
+use std::fs;
 use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -220,4 +222,39 @@ async fn a_draft_worker_hears_its_pr_only_while_it_is_a_draft() {
     assert_eq!((ready.threads, ready.comments), (0, 0));
     let listed = server.settled("app", "a").await;
     assert_eq!(listed["pr"]["draft"], false, "{listed}");
+}
+
+#[tokio::test]
+async fn a_merged_pr_ends_its_worker_its_worktree_and_its_branch_and_keeps_its_threads() {
+    let github = GitHub::start(github_pr("a", 8)).await;
+    let (server, worker) = worker(&github, "ready").await;
+    add_thread(&github, "T1", "nit: rename");
+    look(&server).await;
+    let path = worker["path"].as_str().unwrap().to_string();
+    // Left uncommitted: it has landed, so it goes too.
+    fs::write(Path::new(&path).join("scratch.txt"), "notes\n").unwrap();
+
+    github.change(|pr| pr["state"] = json!("MERGED"));
+    assert_eq!(look(&server).await.merged, 1);
+    let left = server.ok("worktree_ls", json!({})).await;
+    assert_eq!(left["worktrees"], json!([]), "{left}");
+    assert!(!Path::new(&path).exists());
+    assert!(
+        server.mux.sessions().iter().all(|s| !s.alive),
+        "its session ended"
+    );
+    let repo = server.dir.path().canonicalize().unwrap().join("app");
+    let branches = Command::new("git")
+        .args(["branch", "--list", "a"])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&branches.stdout).trim(),
+        "",
+        "the branch stays"
+    );
+    // What was said is kept.
+    let threads = server.ok("thread_ls", json!({})).await;
+    assert_eq!(threads["threads"].as_array().unwrap().len(), 2, "{threads}");
 }
