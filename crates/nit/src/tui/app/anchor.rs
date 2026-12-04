@@ -43,7 +43,8 @@ impl Anchor {
 impl fmt::Display for Anchor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Anchor::Worker => f.write_str("the worker"),
+            // The worker as a whole: nothing to name.
+            Anchor::Worker => Ok(()),
             Anchor::File(path) => f.write_str(path),
             Anchor::Lines { path, lines } if lines.start == lines.end => {
                 write!(f, "{path}:{}", lines.start)

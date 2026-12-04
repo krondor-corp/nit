@@ -162,7 +162,7 @@ fn a_worker_s_threads_are_ready_then_working_with_resolved_hidden_until_opened()
     };
     let order = [
         at("ready"),
-        at("answered  src/lib.rs:2"),
+        at("● src/lib.rs:2"),
         at("working"),
         at("queued    src/lib.rs"),
         at("on it     task"),
@@ -170,7 +170,7 @@ fn a_worker_s_threads_are_ready_then_working_with_resolved_hidden_until_opened()
     ];
     assert!(order.windows(2).all(|w| w[0] < w[1]), "{shown}");
     assert!(
-        !shown.contains("the worker"),
+        !shown.contains("● resolved"),
         "a resolved thread shown: {shown}"
     );
     // What it is on, and how much waits where.
@@ -181,7 +181,7 @@ fn a_worker_s_threads_are_ready_then_working_with_resolved_hidden_until_opened()
 
     app.show_resolved = true;
     let shown = screen(&mut app);
-    assert!(shown.contains("resolved · 1 ▾") && shown.contains("resolved  the worker"));
+    assert!(shown.contains("resolved · 1 ▾") && shown.contains("● resolved  "));
 }
 
 #[test]

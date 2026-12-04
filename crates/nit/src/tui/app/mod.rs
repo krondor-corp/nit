@@ -586,7 +586,11 @@ impl App {
             false => "",
         };
         let on_worker = |anchor: Anchor, snapshot: String, code: String| {
-            let heading = format!("On {anchor}, for {}/{}{held}:", worker.repo, worker.branch);
+            let on = match anchor {
+                Anchor::Worker => "For".to_string(),
+                _ => format!("On {anchor}, for"),
+            };
+            let heading = format!("{on} {}/{}{held}:", worker.repo, worker.branch);
             Outside::Write {
                 template: Compose::template(&heading, &code),
                 compose: Compose::Comment {
@@ -685,9 +689,13 @@ impl App {
                     lines: anchor.lines(),
                     snapshot: anchor.lines().map(|_| snapshot),
                 })?;
+                let on = match anchor {
+                    Anchor::Worker => String::new(),
+                    _ => format!("on {anchor}: "),
+                };
                 match thread.review {
-                    Some(_) => self.say(format!("on {anchor}: held in your review")),
-                    None => self.say(format!("on {anchor}: sent")),
+                    Some(_) => self.say(format!("{on}held in your review")),
+                    None => self.say(format!("{on}sent")),
                 }
                 self.reread();
             }

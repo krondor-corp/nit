@@ -88,7 +88,8 @@ fn on_code(thread: &ThreadInfo) -> String {
         (Some(path), Some(l)) if l.start == l.end => format!("{path}:{}", l.start),
         (Some(path), Some(l)) => format!("{path}:{}-{}", l.start, l.end),
         (Some(path), None) => path.clone(),
-        (None, _) => "the worker".to_string(),
+        // On the worker as a whole: nothing to name.
+        (None, _) => String::new(),
     }
 }
 
@@ -133,7 +134,11 @@ fn line(thread: &ThreadInfo, doing: Doing) -> Line<'_> {
         (false, false) => Style::new(),
     };
     Line::from(vec![
-        Span::styled(format!("● {:<10}", doing.as_str()), palette::doing(doing)),
+        // Under ready, the heading says it: the label would repeat it.
+        match Group::of(doing) {
+            Group::Ready => Span::styled("● ", palette::doing(doing)),
+            _ => Span::styled(format!("● {:<10}", doing.as_str()), palette::doing(doing)),
+        },
         Span::styled(format!("{:<22} ", on(thread)), palette::DIM),
         Span::styled(format!("{who}: "), palette::DIM),
         Span::styled(said.to_string(), text),
