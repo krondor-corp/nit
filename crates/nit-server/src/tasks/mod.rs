@@ -38,10 +38,11 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::database::Database;
+use crate::outbox::Outbox;
 use crate::runtime::Service;
 use crate::state::AppState;
 
-pub use github::{MirrorThread, WatchPrs};
+pub use github::{SendOutbox, WatchPrs};
 pub use jobs::PruneJobs;
 pub use linear::StartIssue;
 pub use pickup::PickUp;
@@ -139,13 +140,17 @@ impl Service for TaskWorker {
     const NAME: &'static str = "tasks";
 
     async fn run(state: AppState, shutdown_rx: watch::Receiver<()>) {
+        // What a stopped daemon left mid-post is to be sent again.
+        if let Err(e) = Outbox::recover(&state.db).await {
+            tracing::warn!("outbox: {e}");
+        }
         let monitor = Monitor::new();
         let monitor = SetUpWorktree::register(monitor, state.clone());
         let monitor = StartIssue::register(monitor, state.clone());
         let monitor = PickUp::register(monitor, state.clone());
         let monitor = DeliverThreads::register(monitor, state.clone());
         let monitor = WatchPrs::register(monitor, state.clone());
-        let monitor = MirrorThread::register(monitor, state.clone());
+        let monitor = SendOutbox::register(monitor, state.clone());
         let monitor = PruneJobs::register(monitor, state);
         run_monitor(monitor, shutdown_rx).await;
     }

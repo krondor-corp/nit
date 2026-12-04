@@ -13,8 +13,8 @@
 //! - a failing check, or the PR conflicting with its base, is said in the
 //!   worker's task thread, once per head commit (`pr_reports`).
 //!
-//! The agent's answers in a GitHub thread are mirrored back by the
-//! [`MirrorThread`](crate::tasks::MirrorThread) job.
+//! The agent's answers in a GitHub thread are posted back from the
+//! [`outbox`](crate::outbox).
 //!
 //! A merged PR ends its worker: the session is ended, the worktree
 //! removed (whatever is uncommitted in it: the work has landed) and the
@@ -32,7 +32,7 @@ use nit_core::checkout::Checkout;
 
 use crate::github::queries::pr_for_branch::PrForBranch;
 use crate::github::queries::pr_status::{Pr as GitHubPr, PrStatus, ReviewThread};
-use crate::github::{Client, GitHubError, Remote};
+use crate::github::{Client, GitHubError, Remote, MARKER};
 use crate::state::AppState;
 use crate::tasks::DeliverThreads;
 use crate::threads::{Anchor, Message, NewThread, Said, Thread};
@@ -183,6 +183,10 @@ impl Watch {
         let said = |e: &dyn fmt::Display| e.to_string();
         let mut fresh = Vec::new();
         for comment in &review.comments {
+            // nit's own posts for the agent are never someone's comment.
+            if comment.body.contains(MARKER) {
+                continue;
+            }
             if !Message::has_external(&comment.id, db)
                 .await
                 .map_err(|e| said(&e))?

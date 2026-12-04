@@ -1,6 +1,7 @@
 //! What keys do to the app, with no daemon: nothing here calls one.
 
 use nit_api::pickup::PickupRepo;
+use nit_api::worktrees::PrInfo;
 use ratatui::crossterm::event::KeyModifiers;
 use serde_json::json;
 
@@ -193,4 +194,31 @@ fn back_on_a_repo_it_is_on_the_worker_it_was_last_on_there() {
     assert_eq!(app.worker().unwrap().branch, "z");
     app.go_to(Some("app".to_string()));
     assert_eq!(app.worker().unwrap().branch, "two");
+}
+
+#[test]
+fn p_opens_the_worker_s_pr_once_nit_has_found_one() {
+    let mut app = app();
+    assert!(app.handle(Action::OpenPr).is_none());
+    assert!(
+        app.status.text.contains("no PR found"),
+        "{}",
+        app.status.text
+    );
+    let url = "https://github.com/k/app/pull/3";
+    app.feed.workers[1].pr = Some(PrInfo {
+        number: 3,
+        url: url.to_string(),
+        draft: false,
+        state: "open".to_string(),
+    });
+    let Some(Outside::Run {
+        command,
+        takes_terminal,
+    }) = app.handle(Action::OpenPr)
+    else {
+        panic!("not opened");
+    };
+    assert_eq!(command.last().map(String::as_str), Some(url));
+    assert!(!takes_terminal);
 }

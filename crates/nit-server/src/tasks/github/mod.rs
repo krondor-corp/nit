@@ -1,7 +1,7 @@
-//! Jobs that watch workers' PRs and mirror agents' answers to GitHub.
+//! Jobs that watch workers' PRs and post agents' answers to GitHub.
 
-mod mirror;
+mod send;
 mod watch;
 
-pub use mirror::MirrorThread;
+pub use send::SendOutbox;
 pub use watch::WatchPrs;

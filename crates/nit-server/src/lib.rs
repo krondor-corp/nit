@@ -24,6 +24,7 @@ pub mod environment;
 pub mod github;
 pub mod linear;
 pub mod mux;
+pub mod outbox;
 pub mod pickup;
 pub mod prs;
 pub mod repos;

@@ -34,6 +34,8 @@ pub enum Action {
     Update,
     /// Open the worker's session in its multiplexer.
     Session,
+    /// Open the worker's PR in the browser.
+    OpenPr,
     /// Choose the repo the TUI is on.
     Repos,
     /// Start a worker in it: a task, or one of its issues.
@@ -69,6 +71,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("R", "start a review on the worker's diff, or send it"),
     ("u", "look again (a new snapshot)"),
     ("o", "open the worker's session"),
+    ("P", "open the worker's PR in your browser"),
     ("S", "new work: a task, or one of the repo's issues"),
     ("a", "in new work: which agent starts it"),
     ("p", "choose the repo"),
@@ -108,6 +111,7 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('R') => Action::Review,
         KeyCode::Char('u') => Action::Update,
         KeyCode::Char('o') => Action::Session,
+        KeyCode::Char('P') => Action::OpenPr,
         KeyCode::Char('p') => Action::Repos,
         KeyCode::Char('S') => Action::NewWork,
         KeyCode::Char('a') => Action::Agent,

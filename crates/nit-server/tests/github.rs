@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 use tokio::time::sleep;
 
 use common::{git, github_pr, github_thread, GitHub, Server};
+use nit_server::github::MARKER;
+use nit_server::outbox::Outbox;
 use nit_server::prs::{Watch, Watched};
 
 /// A server watching `github`, with a repo `app` on GitHub and a worker on
@@ -146,7 +148,11 @@ async fn a_review_thread_reaches_the_agent_and_its_answers_go_back_to_github() {
         .await
         .unwrap();
     let posted_now = posted(&github, 1).await;
-    assert_eq!(posted_now[0]["reply"]["body"], "it does now");
+    let reply = posted_now[0]["reply"]["body"].as_str().unwrap();
+    assert!(
+        reply.starts_with("it does now") && reply.ends_with(MARKER),
+        "{reply}"
+    );
     // Its own reply is not read back as the reviewer's.
     let again = look(&server).await;
     assert_eq!((again.threads, again.comments), (0, 0));
@@ -163,7 +169,8 @@ async fn a_review_thread_reaches_the_agent_and_its_answers_go_back_to_github() {
         .await
         .unwrap();
     let posted_now = posted(&github, 3).await;
-    assert_eq!(posted_now[1]["reply"]["body"], "added them");
+    let reply = posted_now[1]["reply"]["body"].as_str().unwrap();
+    assert!(reply.starts_with("added them"), "{reply}");
     assert_eq!(posted_now[2]["resolve"], "T1");
 }
 
@@ -257,4 +264,51 @@ async fn a_merged_pr_ends_its_worker_its_worktree_and_its_branch_and_keeps_its_t
     // What was said is kept.
     let threads = server.ok("thread_ls", json!({})).await;
     assert_eq!(threads["threads"].as_array().unwrap().len(), 2, "{threads}");
+}
+
+#[tokio::test]
+async fn answers_given_at_once_are_each_posted_once_in_order() {
+    // What happened in the playground (2026-12-04): the agent answered and
+    // resolved 50 ms apart, two senders ran at once, and each reply went
+    // up twice.
+    let github = GitHub::start(github_pr("a", 9)).await;
+    let (server, worker) = worker(&github, "ready").await;
+    add_thread(&github, "T1", "resolve this please");
+    look(&server).await;
+    let id = from_github(&server).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let agent = worker["id"].as_str().unwrap();
+
+    let say = json!({ "thread": id, "body": "seen it" });
+    let close = json!({ "thread": id, "outcome": "resolved", "reason": "nothing to change" });
+    // One right after the other, as an agent makes them: each queues a
+    // sender, and the two run at once.
+    server.as_agent(agent, "thread_say", say).await.unwrap();
+    server.as_agent(agent, "thread_close", close).await.unwrap();
+
+    let posted_now = posted(&github, 3).await;
+    // Given time to post anything twice, nothing more is.
+    sleep(Duration::from_millis(500)).await;
+    let all = github.posted.lock().unwrap().clone();
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert!(posted_now[0]["reply"]["body"]
+        .as_str()
+        .unwrap()
+        .starts_with("seen it"));
+    assert!(posted_now[1]["reply"]["body"]
+        .as_str()
+        .unwrap()
+        .starts_with("nothing to change"));
+    assert_eq!(posted_now[2]["resolve"], "T1");
+    let outbox = Outbox::ls(&server.state.db).await.unwrap();
+    assert!(
+        outbox.iter().all(|(_, _, state, _)| state == "sent"),
+        "{outbox:?}"
+    );
+
+    // Its own posts, echoed back by GitHub, are not read in as comments.
+    github.change(|pr| pr["reviewThreads"]["nodes"][0]["isResolved"] = json!(false));
+    assert_eq!(look(&server).await.comments, 0);
 }

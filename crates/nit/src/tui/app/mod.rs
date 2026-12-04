@@ -330,6 +330,7 @@ impl App {
             Action::NewWork => self.open_new_work(),
             Action::Agent => self.say("which agent starts new work (S)"),
             Action::Session => return self.session(),
+            Action::OpenPr => return self.open_pr(),
             Action::NextWorker => self.step_worker(1),
             Action::PrevWorker => self.step_worker(-1),
             Action::Worker(n) => match self.workers().get(n - 1) {
@@ -785,6 +786,27 @@ impl App {
             },
             Err(error) => self.fail(error.to_string()),
         }
+    }
+
+    /// `P`: the worker's PR, in the browser.
+    fn open_pr(&mut self) -> Option<Outside> {
+        let worker = self.worker()?.clone();
+        let Some(pr) = worker.pr else {
+            self.say(format!(
+                "no PR found for `{}` yet: nit looks for one each minute",
+                worker.branch
+            ));
+            return None;
+        };
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        Some(Outside::Run {
+            command: vec![opener.to_string(), pr.url],
+            takes_terminal: false,
+        })
     }
 
     /// `o`: how to open the worker's session, for the loop to run.

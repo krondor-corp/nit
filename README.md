@@ -175,7 +175,7 @@ agent when it next stops, or straight away if it is idle; a closed
 thread is reopened. Agents answer through nit's MCP tools, each only
 its own worker's threads. `x` resolves, `i` ignores. On the worker's
 diff, `R` starts a review: comments are held until `R` sends them
-together. `o` opens the worker's session. `?` lists every key.
+together. `o` opens the worker's session, `P` its PR in your browser. `?` lists every key.
 
 `S` starts new work in the repo. The first line is a task: name a
 branch, then say what to do in your editor. Below it is every open
@@ -199,8 +199,12 @@ screen) or the pickup rule that took its issue (`draft = true`):
 Once a minute nit looks at each worker's PR (found by its branch).
 Each unresolved review thread becomes a thread for the worker, from the
 reviewer's login, and what is said in it later follows; the agent
-answers it like any thread, and nit posts its answers there as replies,
-and resolves the conversation when the agent resolves the thread. A
+answers it like any thread, and nit posts its answers there as replies
+(each ending *— the agent, via [nit](https://nit.krondor.org)*, since
+they go up under your login),
+and resolves the conversation when the agent resolves the thread. What
+nit is to post waits in an outbox and goes up once each, in order; a
+post GitHub refuses is tried again each minute. A
 failing check (with its log's tail) or a conflict with the base is said
 in the worker's task thread, once for each commit it is about. A merged
 PR ends its worker: its session, its worktree (uncommitted work too:

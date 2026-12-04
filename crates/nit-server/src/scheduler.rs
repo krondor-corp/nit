@@ -13,7 +13,7 @@ use tokio::time::{interval, interval_at, Instant, MissedTickBehavior};
 
 use crate::runtime::Service;
 use crate::state::AppState;
-use crate::tasks::{PickUp, PruneJobs, WatchPrs};
+use crate::tasks::{PickUp, PruneJobs, SendOutbox, WatchPrs};
 
 /// How often workers' PRs are looked at.
 const PRS_EVERY: Duration = Duration::from_secs(60);
@@ -50,6 +50,10 @@ impl Service for Scheduler {
                 }
                 _ = prs.tick() => {
                     if let Err(e) = state.tasks.push(WatchPrs {}).await {
+                        tracing::error!("{e}");
+                    }
+                    // What did not post last time is tried again.
+                    if let Err(e) = state.tasks.push(SendOutbox {}).await {
                         tracing::error!("{e}");
                     }
                 }

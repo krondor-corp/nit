@@ -16,6 +16,7 @@ use nit_core::names::{Branch, CommitId, RepoName};
 use super::message::{Message, Said};
 use super::review::Review;
 use crate::database::{Database, DbText, DbUuid};
+use crate::outbox::{Kind, Outbox};
 use crate::worktrees::Worktree;
 
 const COLUMNS: &str = "id, worktree_id, repo, branch, review_id, path, line_start, line_end, \
@@ -282,7 +283,7 @@ impl Thread {
             external_id: new.message_id,
             ..Said::just(new.author, new.body)
         };
-        Message::create(id.into(), &said, db).await?;
+        Message::create(id.into(), &said, &**db).await?;
         Self::by_id(id, db).await
     }
 
@@ -452,10 +453,7 @@ impl Thread {
     /// The agent says something (an answer, a question back, perhaps
     /// quoting code): the thread waits on you.
     pub async fn answer(&mut self, said: &Said<'_>, db: &Database) -> Result<(), ThreadError> {
-        self.open_or_refused()?;
-        Message::create(self.id(), said, db).await?;
-        self.set(ThreadState::Answered, true, db).await?;
-        Ok(())
+        self.agent_says(ThreadState::Answered, said, db).await
     }
 
     /// The agent says it is done, how, and which commit did it.
@@ -466,8 +464,11 @@ impl Thread {
         snapshot: Option<&CommitId>,
         db: &Database,
     ) -> Result<(), ThreadError> {
-        self.agent_says(ThreadState::Resolved, how, snapshot, db)
-            .await?;
+        let said = Said {
+            snapshot,
+            ..Said::just(Author::Agent, how)
+        };
+        self.agent_says(ThreadState::Resolved, &said, db).await?;
         if let Some(commit) = commit {
             sqlx::query("UPDATE threads SET addressed_by = ? WHERE id = ?")
                 .bind(commit.as_str())
@@ -486,8 +487,11 @@ impl Thread {
         snapshot: Option<&CommitId>,
         db: &Database,
     ) -> Result<(), ThreadError> {
-        self.agent_says(ThreadState::Ignored, why, snapshot, db)
-            .await
+        let said = Said {
+            snapshot,
+            ..Said::just(Author::Agent, why)
+        };
+        self.agent_says(ThreadState::Ignored, &said, db).await
     }
 
     /// Hand it to you to decide: by the agent, or by nit for an agent that
@@ -499,14 +503,14 @@ impl Thread {
         db: &Database,
     ) -> Result<(), ThreadError> {
         self.open_or_refused()?;
-        Message::create(self.id(), &Said::just(by, note), db).await?;
+        Message::create(self.id(), &Said::just(by, note), &**db).await?;
         self.set(ThreadState::Escalated, true, db).await?;
         Ok(())
     }
 
     /// You say more: it goes back to the agent, reopened if it was closed.
     pub async fn follow_up(&mut self, said: &Said<'_>, db: &Database) -> Result<(), sqlx::Error> {
-        Message::create(self.id(), said, db).await?;
+        Message::create(self.id(), said, &**db).await?;
         self.set(ThreadState::Pending, false, db).await
     }
 
@@ -518,7 +522,7 @@ impl Thread {
         db: &Database,
     ) -> Result<(), sqlx::Error> {
         if let Some(reason) = reason {
-            Message::create(self.id(), &Said::just(Author::You, reason), db).await?;
+            Message::create(self.id(), &Said::just(Author::You, reason), &**db).await?;
         }
         let state = match outcome {
             Outcome::Resolved => ThreadState::Resolved,
@@ -537,20 +541,38 @@ impl Thread {
         Ok(())
     }
 
+    /// The agent says something, leaving the thread in `state`. For a
+    /// thread from GitHub, what is to be posted there (the reply, and
+    /// resolving it) goes in the outbox in the same transaction.
     async fn agent_says(
         &mut self,
         state: ThreadState,
-        body: &str,
-        snapshot: Option<&CommitId>,
+        said: &Said<'_>,
         db: &Database,
     ) -> Result<(), ThreadError> {
+        let mut tx = db.begin().await?;
+        // Checked in the transaction, not on what was read before it: an
+        // answer racing a close must not land on a closed thread.
+        self.state = sqlx::query_scalar("SELECT state FROM threads WHERE id = ?")
+            .bind(self.id)
+            .fetch_one(&mut *tx)
+            .await?;
         self.open_or_refused()?;
-        let said = Said {
-            snapshot,
-            ..Said::just(Author::Agent, body)
-        };
-        Message::create(self.id(), &said, db).await?;
-        self.set(state, true, db).await?;
+        let message = Message::create(self.id(), said, &mut *tx).await?;
+        if self.source() == Source::Github {
+            Outbox::add(self.id(), Some(message), Kind::Reply, &mut *tx).await?;
+            if state == ThreadState::Resolved {
+                Outbox::add(self.id(), None, Kind::Resolve, &mut *tx).await?;
+            }
+        }
+        sqlx::query("UPDATE threads SET state = ?, unread = 1, updated_at = ? WHERE id = ?")
+            .bind(state.as_str())
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        *self = Self::by_id(self.id, db).await?;
         Ok(())
     }
 

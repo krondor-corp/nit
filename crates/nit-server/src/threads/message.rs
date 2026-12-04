@@ -1,6 +1,7 @@
 //! [`Message`] — something said in a thread.
 
 use chrono::{DateTime, Utc};
+use sqlx::SqliteExecutor;
 use uuid::Uuid;
 
 use nit_api::threads::Author;
@@ -102,8 +103,14 @@ impl Message {
         self.created_at
     }
 
-    /// Add a message to `thread`.
-    pub async fn create(thread: Uuid, said: &Said<'_>, db: &Database) -> Result<(), sqlx::Error> {
+    /// Add a message to `thread`, in the transaction (or not) `exec` is:
+    /// its id.
+    pub async fn create<'e>(
+        thread: Uuid,
+        said: &Said<'_>,
+        exec: impl SqliteExecutor<'e>,
+    ) -> Result<Uuid, sqlx::Error> {
+        let id = DbUuid::new();
         let (path, start, end, quote) = match said.on {
             Some(Anchor::Lines {
                 path,
@@ -124,7 +131,7 @@ impl Message {
             "INSERT INTO messages (thread_id, {COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ))
         .bind(DbUuid::from(thread))
-        .bind(DbUuid::new())
+        .bind(id)
         .bind(said.author.as_str())
         .bind(said.author_name)
         .bind(said.external_id)
@@ -135,9 +142,16 @@ impl Message {
         .bind(end)
         .bind(quote)
         .bind(Utc::now())
-        .execute(&**db)
+        .execute(exec)
         .await?;
-        Ok(())
+        Ok(id.into())
+    }
+
+    pub async fn by_id(id: Uuid, db: &Database) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!("SELECT {COLUMNS} FROM messages WHERE id = ?"))
+            .bind(DbUuid::from(id))
+            .fetch_optional(&**db)
+            .await
     }
 
     /// Whether a message with this id where it was written is here: one

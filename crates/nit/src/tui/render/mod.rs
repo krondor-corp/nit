@@ -68,7 +68,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
     let hint = match (&app.new_work, &app.page) {
         (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Threads) => {
-            "enter open · c new thread · d diff · tab worker · p repo · S new · ? help"
+            "enter open · c new thread · d diff · P PR · tab worker · p repo · S new · ? help"
         }
         (None, Page::Thread(_)) => "enter changes · c reply · x resolve · esc back · ? help",
         (None, Page::Diff(page)) => match page.of {

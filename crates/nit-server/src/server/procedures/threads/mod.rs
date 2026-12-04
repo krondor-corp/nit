@@ -24,7 +24,7 @@ use nit_core::names::CommitId;
 
 use super::{timestamp, Caller, Ctx, ProcedureError};
 use crate::database::Database;
-use crate::tasks::{DeliverThreads, MirrorThread};
+use crate::tasks::{DeliverThreads, SendOutbox};
 use crate::threads::{Anchor, DeliveryError, Review, ReviewError, Thread, ThreadError};
 use crate::worktrees::Worktree;
 
@@ -149,17 +149,15 @@ async fn anchor(
     })
 }
 
-/// The agent's answer in `thread` is mirrored to where the thread was
-/// started, when that is GitHub: queued, so GitHub being away delays it.
+/// What the agent said in a thread from GitHub is in the outbox: have
+/// it sent now, rather than at the next minute.
 pub(crate) async fn mirror(thread: &Thread, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
     if thread.source() != Source::Github {
         return Ok(());
     }
     ctx.state
         .tasks
-        .push(MirrorThread {
-            thread: thread.id(),
-        })
+        .push(SendOutbox {})
         .await
         .map_err(ProcedureError::internal)
 }

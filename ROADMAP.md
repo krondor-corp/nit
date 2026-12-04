@@ -95,7 +95,10 @@ draft, heard only while one), from its spawn (`--draft`) or pickup rule
 (`draft = true`). The agent opens the PR with `gh`; nit finds it by
 branch, once a minute. Unresolved review threads become threads from the
 reviewer's login, and the agent's answers are posted back (replies,
-resolving the conversation). A failing check (with its job log's tail)
+resolving the conversation), each once and in order through an outbox,
+marked as the agent's (decided 2026-12-04, after a race posted replies
+twice). Only reviews reach the agent: comments in the PR's
+conversation stay between people (decided 2026-12-04). A failing check (with its job log's tail)
 or a conflict is said in the task thread, once per head commit. A
 merged PR ends its worker: session, worktree (uncommitted work and all)
 and local branch; its threads stay. (Decided 2026-12-03.)
@@ -197,6 +200,12 @@ an integration branch; whether a coordinator is a worker like any other
 
 ### 3. After that
 
+- **A review's summary** (found testing, 2026-12-04): the text a
+  reviewer writes when submitting a review is not a line comment, and
+  nit does not read it yet. Whether it becomes a thread is to decide.
+- **The TUI, from testing**: a key to look at a worker's PR now rather
+  than at the next minute (and on demand, nit's PR watch for one
+  worker); a key to open the worker's PR in the browser (`P`, begun).
 - **GitHub, second cut**: threads anchored to their lines (GitHub gives
   the line; nit pins to the file for now); webhooks once a host is
   reachable from GitHub; a PR closed without merging.

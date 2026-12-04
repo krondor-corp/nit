@@ -19,6 +19,11 @@ pub mod remote;
 pub mod request;
 
 pub use client::{Client, GITHUB_API_URL};
+
+/// What every post nit makes for the agent ends with: so a reviewer can
+/// tell it from the person whose login posted it (and find what nit is),
+/// and nit never reads its own posts back as someone's comment.
+pub const MARKER: &str = "— *the agent, via [nit](https://nit.krondor.org)*";
 pub use error::GitHubError;
 pub use remote::Remote;
 pub use request::GitHubRequest;
