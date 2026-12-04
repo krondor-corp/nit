@@ -11,6 +11,7 @@
 //!
 //! [[repos.zim.pickup]]                 # the first rule that matches takes the issue
 //! agent = "opus"
+//! draft = true                         # its PR opens as a draft (else ready)
 //! any = [
 //!   { labels = ["hard"] },
 //!   { min_priority = "high" },
@@ -133,6 +134,10 @@ impl Conditions {
 pub struct Rule {
     /// Which of the machine's agents works the issue.
     pub agent: AgentName,
+    /// Whether its worker opens its PR as a draft, heard only while it is
+    /// one (else ready for review, heard while open).
+    #[serde(default)]
+    pub draft: bool,
     /// What every issue this rule takes must meet.
     #[serde(flatten)]
     pub all: Conditions,

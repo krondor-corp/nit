@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::PrMode;
 use crate::worktrees::WorktreeInfo;
 use crate::Method;
 
@@ -34,6 +35,10 @@ pub struct WorkerSpawn {
     /// What to tell the agent to do: given to it as it starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// How it opens its PR: `ready` or `draft` (heard only while a
+    /// draft). Omit for what the worker has: `ready`, for a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_mode: Option<PrMode>,
     /// Which of the agents on the server's machine to start, by name.
     /// Omit for the repo's own (its section of the config), else the
     /// machine's default.

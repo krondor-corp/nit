@@ -33,7 +33,7 @@ use nit_api::reviews::{ReviewFind, ReviewInfo, ReviewSend, ReviewStart};
 use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
-use nit_api::workers::{WorkerOpen, WorkerSpawn};
+use nit_api::workers::{PrMode, WorkerOpen, WorkerSpawn};
 use nit_api::worktrees::{WorktreeDiff, WorktreeInfo};
 
 pub use anchor::{Anchor, AnchorError};
@@ -300,6 +300,7 @@ impl App {
                         repo: work.repo.clone(),
                         branch,
                         agent,
+                        draft: work.draft,
                     },
                 });
             }
@@ -669,12 +670,14 @@ impl App {
                 repo,
                 branch,
                 agent,
+                draft,
             } => {
                 let spawn = WorkerSpawn {
                     repo,
                     branch: Some(branch),
                     prompt: Some(body),
                     agent,
+                    pr_mode: Some(if draft { PrMode::Draft } else { PrMode::Ready }),
                     ..WorkerSpawn::default()
                 };
                 let worker = self.client.call(&spawn)?;
@@ -836,6 +839,7 @@ impl App {
             Action::Top => work.move_by(isize::MIN / 2),
             Action::Bottom => work.move_by(isize::MAX / 2),
             Action::Agent => work.next_agent(),
+            Action::WorkerDiff => work.draft = !work.draft,
             Action::Update | Action::NewWork => self.open_new_work(),
             Action::Open => match work.pick() {
                 Pick::Task => work.branch = Some(String::new()),
@@ -844,6 +848,7 @@ impl App {
                         repo: work.repo.clone(),
                         issue: Some(issue.identifier.clone()),
                         agent: work.agent_for(&Pick::Issue(issue)),
+                        pr_mode: work.draft.then_some(PrMode::Draft),
                         ..WorkerSpawn::default()
                     };
                     let issue = issue.identifier.clone();
@@ -853,7 +858,7 @@ impl App {
                     }
                 }
             },
-            _ => self.say("on new work: enter starts it · a agent · esc back"),
+            _ => self.say("on new work: enter starts it · a agent · d draft · esc back"),
         }
     }
 

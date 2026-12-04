@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Author, ThreadState};
+use super::{Author, Source, ThreadState};
 
 /// A thread: what it is about, where it is, and everything said in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -41,6 +41,9 @@ pub struct ThreadInfo {
     /// agent was told, and where nudges go.
     #[serde(default)]
     pub task: bool,
+    /// Where it was started: in nit, or a review thread on GitHub.
+    #[serde(default)]
+    pub source: Source,
     /// Waiting in a review you have not sent: it is delivered when you
     /// send it.
     #[serde(default)]
@@ -64,6 +67,9 @@ pub struct Lines {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MessageInfo {
     pub author: Author,
+    /// Who, when that isn't the kind: a GitHub login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_name: Option<String>,
     pub body: String,
     /// The worktree when it was said: what changed between two messages
     /// is the diff between their snapshots (worktree_diff).

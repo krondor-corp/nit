@@ -122,7 +122,9 @@ fn the_top_line_is_the_repo_s_workers_as_numbered_tabs_and_what_waits_elsewhere(
 fn a_worker_s_threads_say_what_the_agent_is_on_and_what_waits_where() {
     let shown = screen(&mut app());
     assert!(
-        shown.contains("a · running · working · claude · threads by state (s)"),
+        shown.contains(
+            "a · running · working · claude · PR: ready when opened · threads by state (s)"
+        ),
         "{shown}"
     );
     let answered = shown.find("answered  src/lib.rs:2").expect(&shown);

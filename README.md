@@ -114,6 +114,7 @@ nit repo add app ~/code/app        # a checkout on this machine, by name
 nit repo prune app --dry-run       # snapshots of removed workers (their threads' diffs): what would go
 nit spawn app fix/login "the login form loses its error on resubmit"
 nit spawn app fix/slow "the list page is slow" --agent sonnet
+nit spawn app fix/ux "first pass at the form" --draft   # its PR opens as a draft
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
 nit worker send app fix/login "also cover the empty-password case"   # said in its task thread
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
@@ -181,6 +182,31 @@ branch, then say what to do in your editor. Below it is every open
 Linear issue of the repo, in board order; ◆ marks those pickup would
 start by itself, and why the others wouldn't is said (blocked, already
 worked, not in Todo). `enter` starts one, `a` changes the agent.
+
+## GitHub
+
+A worker's agent opens its own PR, with `gh`, as you. How is its **PR
+mode**, set by its spawn (`--draft`, or `d` on the TUI's new-work
+screen) or the pickup rule that took its issue (`draft = true`):
+
+- **ready** (the default): opened ready for review. Its review threads,
+  failing checks and conflicts reach the agent for as long as it is
+  open.
+- **draft**: opened as a draft, and heard only while it is one: mark it
+  ready for review and it is people's, and nothing more goes to the
+  agent.
+
+Once a minute nit looks at each worker's PR (found by its branch).
+Each unresolved review thread becomes a thread for the worker, from the
+reviewer's login, and what is said in it later follows; the agent
+answers it like any thread, and nit posts its answers there as replies,
+and resolves the conversation when the agent resolves the thread. A
+failing check (with its log's tail) or a conflict with the base is said
+in the worker's task thread, once for each commit it is about.
+
+nit holds no GitHub token: it borrows yours, from `gh auth token` (or
+`GH_TOKEN` in its environment). Linear's own GitHub integration moves the
+issue to In Review and Done; nit moves it only to In Progress.
 
 ## The prompt
 

@@ -167,9 +167,14 @@ snapshots now when given no `to`; snapshots outlive their worker until
 `nit repo prune`; a client refuses a daemon serving another
 `API_VERSION`. The TUI reads only the threads of the repo it is on.
 
+The GitHub loop, first cut (2026-12-01): PR modes, finding a worker's
+PR by branch, review threads in and answers out, failing checks and
+conflicts in the task thread, a minute apart; the PR in the TUI's
+worker title. Tested against a stand-in GitHub; not yet against
+GitHub itself. Merged ends nothing yet.
+
 Not built yet: the service install; moving an issue past started;
-GitHub as a source of threads (see "The feedback loop"); a worker's
-open PR in the TUI.
+what merging a worker's PR cleans up.
 
 ## Next: Linear, then the GitHub loop
 

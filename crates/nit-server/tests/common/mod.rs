@@ -36,6 +36,8 @@ use nit_server::tasks::TaskWorker;
 /// Where nothing is listening: a test that reaches Linear by mistake
 /// fails at once.
 const NO_LINEAR: &str = "http://127.0.0.1:9/graphql";
+/// Where no GitHub is: a test that wants one starts a stand-in.
+const NO_GITHUB: &str = "http://127.0.0.1:9";
 
 pub struct Server {
     pub state: AppState,
@@ -74,7 +76,7 @@ impl Server {
     /// waits, as it would for a daemon that is not running.
     pub async fn without_tasks() -> Self {
         let mux = Arc::new(Memory::default());
-        Self::build(mux.clone(), mux, NO_LINEAR, None).await
+        Self::build(mux.clone(), mux, NO_LINEAR, None, NO_GITHUB).await
     }
 
     /// Start the job workers, as the daemon does. The scheduler is not
@@ -92,14 +94,23 @@ impl Server {
     /// A server that takes `url` for Linear's API, started with `key`.
     pub async fn with_linear_key(url: &str, key: Option<&str>) -> Self {
         let mux = Arc::new(Memory::default());
-        let server = Self::build(mux.clone(), mux, url, key).await;
+        let server = Self::build(mux.clone(), mux, url, key, NO_GITHUB).await;
+        server.start_tasks();
+        server
+    }
+
+    /// A server that takes `url` for GitHub's API.
+    pub async fn with_github(url: &str) -> Self {
+        let mux = Arc::new(Memory::default());
+        let server = Self::build(mux.clone(), mux, NO_LINEAR, None, url).await;
         server.start_tasks();
         server
     }
 
     /// A server whose sessions go to a real multiplexer.
     pub async fn on(mux: Arc<dyn Multiplexer>) -> Self {
-        let server = Self::build(mux, Arc::new(Memory::default()), NO_LINEAR, None).await;
+        let server =
+            Self::build(mux, Arc::new(Memory::default()), NO_LINEAR, None, NO_GITHUB).await;
         server.start_tasks();
         server
     }
@@ -109,6 +120,7 @@ impl Server {
         memory: Arc<Memory>,
         linear_url: &str,
         linear_key: Option<&str>,
+        github_url: &str,
     ) -> Self {
         let dir = TempDir::new().unwrap();
         // The real path: macOS's temporary directory is behind a link.
@@ -122,6 +134,8 @@ impl Server {
             mux: "memory".to_string(),
             mux_server: None,
             linear_url: linear_url.to_string(),
+            github_url: github_url.to_string(),
+            github_token: Some("gh-test".to_string()),
             pickup_interval_secs: 3600,
             linear_key: linear_key.map(str::to_string),
         };
@@ -456,5 +470,122 @@ pub fn linear_issue(identifier: &str, title: &str, description: &str) -> Value {
             { "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "name": "Done", "type": "completed" } } }
         ] },
         "documents": { "nodes": [] },
+    })
+}
+
+/// A stand-in for GitHub's API, holding one PR (as `PrStatus` answers
+/// it, with `headRefName`) that tests change as they go. It answers
+/// `PrForBranch`, `PrStatus`, the `Reply` and `Resolve` mutations (kept
+/// in `posted`, a reply also added to its thread), and a job's log.
+#[derive(Clone)]
+pub struct GitHub {
+    pub url: String,
+    pub pr: Arc<std::sync::Mutex<Value>>,
+    pub posted: Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+impl GitHub {
+    pub async fn start(pr: Value) -> Self {
+        let github = Self {
+            url: String::new(),
+            pr: Arc::new(std::sync::Mutex::new(pr)),
+            posted: Arc::new(std::sync::Mutex::new(Vec::new())),
+        };
+        let (pr, posted) = (github.pr.clone(), github.posted.clone());
+        let answer = move |axum::Json(body): axum::Json<Value>| {
+            let (pr, posted) = (pr.clone(), posted.clone());
+            async move {
+                let query = body["query"].as_str().unwrap_or_default();
+                let variables = &body["variables"];
+                let mut pr = pr.lock().unwrap();
+                let data = if query.contains("query PrForBranch") {
+                    let nodes = match pr["headRefName"] == variables["branch"] {
+                        true => vec![pr.clone()],
+                        false => Vec::new(),
+                    };
+                    json!({ "repository": { "pullRequests": { "nodes": nodes } } })
+                } else if query.contains("query PrStatus") {
+                    json!({ "repository": { "pullRequest": pr.clone() } })
+                } else if query.contains("mutation Reply") {
+                    let id = format!("reply-{}", posted.lock().unwrap().len());
+                    posted
+                        .lock()
+                        .unwrap()
+                        .push(json!({ "reply": variables.clone() }));
+                    for thread in pr["reviewThreads"]["nodes"].as_array_mut().unwrap() {
+                        if thread["id"] == variables["thread"] {
+                            thread["comments"]["nodes"].as_array_mut().unwrap().push(json!({
+                                "id": id, "body": variables["body"],
+                                "createdAt": "2026-12-01T10:00:00Z", "author": { "login": "nit-user" },
+                            }));
+                        }
+                    }
+                    json!({ "addPullRequestReviewThreadReply": { "comment": { "id": id } } })
+                } else if query.contains("mutation Resolve") {
+                    posted
+                        .lock()
+                        .unwrap()
+                        .push(json!({ "resolve": variables["thread"] }));
+                    for thread in pr["reviewThreads"]["nodes"].as_array_mut().unwrap() {
+                        if thread["id"] == variables["thread"] {
+                            thread["isResolved"] = json!(true);
+                        }
+                    }
+                    json!({ "resolveReviewThread": { "thread": { "id": variables["thread"] } } })
+                } else {
+                    return axum::Json(json!({ "errors": [{ "message": "unknown query" }] }));
+                };
+                axum::Json(json!({ "data": data }))
+            }
+        };
+        let log = || async { "step 1\nstep 2\nerror: test `adds` failed\n" };
+        let app = Router::new()
+            .route("/graphql", axum::routing::post(answer))
+            .route(
+                "/repos/{owner}/{name}/actions/jobs/{job}/logs",
+                axum::routing::get(log),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self {
+            url: format!("http://{address}"),
+            ..github
+        }
+    }
+
+    /// Change the PR as GitHub would.
+    pub fn change(&self, with: impl FnOnce(&mut Value)) {
+        with(&mut self.pr.lock().unwrap());
+    }
+}
+
+/// A PR as GitHub's `PrStatus` answers it, for `branch`: open, ready,
+/// mergeable, checks passing, no review threads.
+pub fn github_pr(branch: &str, number: u64) -> Value {
+    json!({
+        "number": number,
+        "url": format!("https://github.com/k/app/pull/{number}"),
+        "isDraft": false,
+        "state": "OPEN",
+        "mergeable": "MERGEABLE",
+        "headRefOid": "abcdef1234567890",
+        "headRefName": branch,
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": { "nodes": [
+            { "__typename": "CheckRun", "name": "test", "conclusion": "SUCCESS",
+              "detailsUrl": "https://github.com/k/app/actions/runs/1/job/7", "databaseId": 7 },
+        ] } } } }] },
+        "reviewThreads": { "nodes": [] },
+    })
+}
+
+/// A review thread as GitHub answers it, with its first comment.
+pub fn github_thread(id: &str, path: &str, line: u32, login: &str, body: &str) -> Value {
+    json!({
+        "id": id, "isResolved": false, "isOutdated": false, "path": path, "line": line,
+        "comments": { "nodes": [{
+            "id": format!("{id}-c1"), "body": body,
+            "createdAt": "2026-12-01T09:00:00Z", "author": { "login": login },
+        }] },
     })
 }

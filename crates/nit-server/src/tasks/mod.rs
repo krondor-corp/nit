@@ -21,6 +21,7 @@
 //! The Apalis migrations ship in `migrations/` with nit's own, so one
 //! migrator runs both.
 
+mod github;
 mod jobs;
 mod linear;
 mod pickup;
@@ -40,6 +41,7 @@ use crate::database::Database;
 use crate::runtime::Service;
 use crate::state::AppState;
 
+pub use github::{MirrorThread, WatchPrs};
 pub use jobs::PruneJobs;
 pub use linear::StartIssue;
 pub use pickup::PickUp;
@@ -142,6 +144,8 @@ impl Service for TaskWorker {
         let monitor = StartIssue::register(monitor, state.clone());
         let monitor = PickUp::register(monitor, state.clone());
         let monitor = DeliverThreads::register(monitor, state.clone());
+        let monitor = WatchPrs::register(monitor, state.clone());
+        let monitor = MirrorThread::register(monitor, state.clone());
         let monitor = PruneJobs::register(monitor, state);
         run_monitor(monitor, shutdown_rx).await;
     }

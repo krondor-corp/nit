@@ -14,6 +14,7 @@ pub mod ls;
 mod outcome;
 pub mod say;
 pub mod seen;
+mod source;
 mod state;
 
 pub use author::{Author, AuthorParseError};
@@ -27,4 +28,5 @@ pub use ls::{ThreadLs, ThreadLsOutput};
 pub use outcome::{Outcome, OutcomeParseError};
 pub use say::ThreadSay;
 pub use seen::ThreadSeen;
+pub use source::{Source, SourceParseError};
 pub use state::{ThreadState, ThreadStateParseError};

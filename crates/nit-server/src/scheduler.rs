@@ -1,6 +1,6 @@
 //! [`Scheduler`] — enqueues the periodic jobs: a look for issues to pick
-//! up every `NIT_PICKUP_INTERVAL` seconds, and a prune of the job queue
-//! every hour.
+//! up every `NIT_PICKUP_INTERVAL` seconds, a look at workers' PRs every
+//! minute, and a prune of the job queue every hour.
 //!
 //! A `Service` with one interval per job. Keeping "when" here and "what"
 //! in the tasks means either job can also be enqueued by hand without
@@ -13,7 +13,10 @@ use tokio::time::{interval, interval_at, Instant, MissedTickBehavior};
 
 use crate::runtime::Service;
 use crate::state::AppState;
-use crate::tasks::{PickUp, PruneJobs};
+use crate::tasks::{PickUp, PruneJobs, WatchPrs};
+
+/// How often workers' PRs are looked at.
+const PRS_EVERY: Duration = Duration::from_secs(60);
 
 /// How often the job queue is pruned.
 const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -32,6 +35,8 @@ impl Service for Scheduler {
         // reason to take work on.
         let mut pickup = interval_at(Instant::now() + every, every);
         pickup.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut prs = interval_at(Instant::now() + PRS_EVERY, PRS_EVERY);
+        prs.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prune = interval(PRUNE_EVERY);
         prune.set_missed_tick_behavior(MissedTickBehavior::Delay);
         tracing::info!(pickup = ?every, prune = ?PRUNE_EVERY, "scheduler started");
@@ -40,6 +45,11 @@ impl Service for Scheduler {
             tokio::select! {
                 _ = pickup.tick() => {
                     if let Err(e) = state.tasks.push(PickUp {}).await {
+                        tracing::error!("{e}");
+                    }
+                }
+                _ = prs.tick() => {
+                    if let Err(e) = state.tasks.push(WatchPrs {}).await {
                         tracing::error!("{e}");
                     }
                 }

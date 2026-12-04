@@ -66,7 +66,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         return frame.render_widget(Paragraph::new(line), area);
     }
     let hint = match (&app.new_work, &app.page) {
-        (Some(_), _) => "enter start · a agent · u reread · esc back · ? help",
+        (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Threads) => {
             "enter open · c new thread · d diff · tab worker · p repo · S new · ? help"
         }

@@ -6,7 +6,7 @@ pub mod diff;
 pub mod ls;
 pub mod rm;
 
-use nit_api::worktrees::WorktreeInfo;
+use nit_api::worktrees::{PrInfo, WorktreeInfo};
 
 use super::{timestamp, ProcedureError};
 use crate::worktrees::{RemoveError, Worktree, WorktreeError};
@@ -31,6 +31,13 @@ impl From<&Worktree> for WorktreeInfo {
             path: worktree.path().map(|p| p.to_string_lossy().to_string()),
             mux: worktree.mux().map(str::to_string),
             session: worktree.session().map(str::to_string),
+            pr_mode: worktree.pr_mode(),
+            pr: worktree.pr().map(|pr| PrInfo {
+                number: pr.number,
+                url: pr.url,
+                draft: pr.draft,
+                state: pr.state,
+            }),
             created_at: timestamp(worktree.created_at()),
             updated_at: timestamp(worktree.updated_at()),
         }

@@ -18,13 +18,13 @@ use std::path::Path;
 use uuid::Uuid;
 
 use nit_api::reviews::ReviewState;
-use nit_api::threads::{Lines, MessageInfo, ThreadInfo, ThreadState};
+use nit_api::threads::{Lines, MessageInfo, Source, ThreadInfo, ThreadState};
 use nit_core::checkout::Snapshot;
 use nit_core::names::CommitId;
 
 use super::{timestamp, Caller, Ctx, ProcedureError};
 use crate::database::Database;
-use crate::tasks::DeliverThreads;
+use crate::tasks::{DeliverThreads, MirrorThread};
 use crate::threads::{Anchor, DeliveryError, Review, ReviewError, Thread, ThreadError};
 use crate::worktrees::Worktree;
 
@@ -149,6 +149,21 @@ async fn anchor(
     })
 }
 
+/// The agent's answer in `thread` is mirrored to where the thread was
+/// started, when that is GitHub: queued, so GitHub being away delays it.
+pub(crate) async fn mirror(thread: &Thread, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
+    if thread.source() != Source::Github {
+        return Ok(());
+    }
+    ctx.state
+        .tasks
+        .push(MirrorThread {
+            thread: thread.id(),
+        })
+        .await
+        .map_err(ProcedureError::internal)
+}
+
 /// A thread's id, as the caller gave it.
 fn thread_id(raw: &str) -> Result<Uuid, ProcedureError> {
     Uuid::parse_str(raw)
@@ -163,6 +178,7 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
         .iter()
         .map(|message| MessageInfo {
             author: message.author(),
+            author_name: message.author_name().map(str::to_string),
             body: message.body().to_string(),
             snapshot: message.snapshot().map(str::to_string),
             path: message.path().map(str::to_string),
@@ -192,6 +208,7 @@ pub(super) async fn info(thread: &Thread, db: &Database) -> Result<ThreadInfo, P
         addressed_by: thread.addressed_by().map(ToString::to_string),
         unread: thread.unread(),
         task: thread.task(),
+        source: thread.source(),
         held,
         agent_read_at: thread.agent_read_at().map(|at| timestamp(&at)),
         messages,

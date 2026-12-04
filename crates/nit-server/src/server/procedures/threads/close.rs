@@ -10,7 +10,7 @@ use nit_api::threads::{Outcome, ThreadInfo};
 use nit_core::git::git;
 use nit_core::names::CommitId;
 
-use super::{answerable, info, snapshot_now, thread_id};
+use super::{answerable, info, mirror, snapshot_now, thread_id};
 use crate::server::procedures::{input_schema_of, Caller, Ctx, Procedure, ProcedureError};
 use crate::threads::Thread;
 use crate::worktrees::Worktree;
@@ -71,6 +71,7 @@ impl Procedure for ThreadClose {
                     }
                     Outcome::Ignored => thread.ignore(reason, snapshot.as_ref(), db).await?,
                 }
+                mirror(&thread, ctx).await?;
             }
         }
         info(&thread, db).await

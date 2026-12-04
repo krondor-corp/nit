@@ -156,6 +156,8 @@ impl Render for WorktreeLsOutput {
 
 #[cfg(test)]
 mod tests {
+    use nit_api::workers::PrMode;
+
     use super::*;
 
     fn worktree(
@@ -181,6 +183,8 @@ mod tests {
             path: None,
             mux: None,
             session: None,
+            pr_mode: PrMode::Ready,
+            pr: None,
             created_at: String::new(),
             updated_at: String::new(),
         }

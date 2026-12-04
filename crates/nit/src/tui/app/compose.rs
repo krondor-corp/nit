@@ -29,6 +29,8 @@ pub enum Compose {
         repo: String,
         branch: String,
         agent: Option<String>,
+        /// Its PR opens as a draft.
+        draft: bool,
     },
 }
 

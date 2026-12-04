@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use nit_api::reviews::ReviewState;
-use nit_api::threads::{Author, Outcome, ThreadState};
+use nit_api::threads::{Author, Outcome, Source, ThreadState};
 use nit_core::names::{Branch, CommitId, RepoName};
 
 use super::message::{Message, Said};
@@ -19,7 +19,8 @@ use crate::database::{Database, DbText, DbUuid};
 use crate::worktrees::Worktree;
 
 const COLUMNS: &str = "id, worktree_id, repo, branch, review_id, path, line_start, line_end, \
-                       snapshot, quote, state, addressed_by, unread, task, agent_read_at, created_at, updated_at";
+                       snapshot, quote, state, addressed_by, unread, task, agent_read_at, created_at, \
+                       updated_at, source, external_id";
 
 /// States the agent can still act in. The rest are closed: only you
 /// reopen them, by following up.
@@ -45,6 +46,8 @@ pub struct Thread {
     addressed_by: Option<DbText<CommitId>>,
     unread: bool,
     task: bool,
+    source: DbText<Source>,
+    external_id: Option<String>,
     agent_read_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -91,6 +94,31 @@ pub struct NewThread<'a> {
     pub snapshot: Option<&'a CommitId>,
     /// Whether it is the worker's task, opened at spawn.
     pub task: bool,
+    /// Where it was started, and its id there: a GitHub review thread's,
+    /// whose first comment is `author_name`'s, with `message_id`.
+    pub source: Source,
+    pub external_id: Option<&'a str>,
+    pub author_name: Option<&'a str>,
+    pub message_id: Option<&'a str>,
+}
+
+impl<'a> NewThread<'a> {
+    /// A thread started in nit, on `anchor`, by `author`.
+    pub fn in_nit(worktree: &'a Worktree, anchor: Anchor, author: Author, body: &'a str) -> Self {
+        Self {
+            worktree,
+            review: None,
+            anchor,
+            author,
+            body,
+            snapshot: None,
+            task: false,
+            source: Source::Nit,
+            external_id: None,
+            author_name: None,
+            message_id: None,
+        }
+    }
 }
 
 impl Thread {
@@ -151,6 +179,31 @@ impl Thread {
         self.task
     }
 
+    /// Where it was started.
+    pub fn source(&self) -> Source {
+        *self.source
+    }
+
+    /// Its id where it was started: a GitHub review thread's.
+    pub fn external_id(&self) -> Option<&str> {
+        self.external_id.as_deref()
+    }
+
+    /// The thread started elsewhere as `external_id`, if it is here.
+    pub async fn by_external(
+        source: Source,
+        external_id: &str,
+        db: &Database,
+    ) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE source = ? AND external_id = ?"
+        ))
+        .bind(source.as_str())
+        .bind(external_id)
+        .fetch_optional(&**db)
+        .await
+    }
+
     /// When the agent read it, since it was last given it.
     pub fn agent_read_at(&self) -> Option<DateTime<Utc>> {
         self.agent_read_at
@@ -202,7 +255,8 @@ impl Thread {
             ),
         };
         sqlx::query(&format!(
-            "INSERT INTO threads ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, ?, ?)"
+            "INSERT INTO threads ({COLUMNS}) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, ?, ?, ?, ?)"
         ))
         .bind(id)
         .bind(DbUuid::from(new.worktree.id()))
@@ -218,10 +272,14 @@ impl Thread {
         .bind(new.task)
         .bind(now)
         .bind(now)
+        .bind(new.source.as_str())
+        .bind(new.external_id)
         .execute(&**db)
         .await?;
         let said = Said {
             snapshot: new.snapshot,
+            author_name: new.author_name,
+            external_id: new.message_id,
             ..Said::just(new.author, new.body)
         };
         Message::create(id.into(), &said, db).await?;

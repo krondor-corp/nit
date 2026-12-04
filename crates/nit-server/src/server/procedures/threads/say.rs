@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use nit_api::threads::{Author, ThreadInfo};
 
-use super::{anchor, answerable, deliver, info, snapshot_now, thread_id};
+use super::{anchor, answerable, deliver, info, mirror, snapshot_now, thread_id};
 use crate::server::procedures::{input_schema_of, Caller, Ctx, Procedure, ProcedureError};
 use crate::threads::{Anchor, Said, Thread};
 use crate::worktrees::Worktree;
@@ -55,13 +55,15 @@ impl Procedure for ThreadSay {
         };
         let snapshot = snapshot_now(thread.worktree(), ctx).await;
         let said = Said {
-            author,
-            body: &self.body,
             snapshot: snapshot.as_ref(),
             on: on.as_ref().filter(|on| !matches!(on, Anchor::Worker)),
+            ..Said::just(author, &self.body)
         };
         match author {
-            Author::Agent => thread.answer(&said, db).await?,
+            Author::Agent => {
+                thread.answer(&said, db).await?;
+                mirror(&thread, ctx).await?;
+            }
             _ => {
                 thread.follow_up(&said, db).await?;
                 if let Some(worktree) = thread.worktree() {

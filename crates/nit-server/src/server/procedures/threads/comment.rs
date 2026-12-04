@@ -41,13 +41,9 @@ impl Procedure for ThreadComment {
         };
         let review = Review::find_open(worktree.id(), db).await?;
         let new = NewThread {
-            worktree: &worktree,
             review: review.as_ref(),
-            anchor,
-            author: Author::You,
-            body: &self.body,
             snapshot: snapshot.as_ref(),
-            task: false,
+            ..NewThread::in_nit(&worktree, anchor, Author::You, &self.body)
         };
         let thread = Thread::create(&new, db).await?;
         if review.is_none() {

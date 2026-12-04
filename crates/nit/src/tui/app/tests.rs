@@ -175,6 +175,7 @@ fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
             repo: "app".into(),
             branch: "try/one".into(),
             agent: Some("opus".into()),
+            draft: false,
         }
     );
     assert!(template.contains("app/try/one"), "{template}");

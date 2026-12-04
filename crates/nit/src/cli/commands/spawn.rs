@@ -3,6 +3,7 @@
 use std::fmt;
 
 use clap::Args;
+use nit_api::workers::PrMode;
 use nit_api::workers::WorkerSpawn;
 use nit_api::worktrees::WorktreeInfo;
 
@@ -48,6 +49,11 @@ pub struct Spawn {
     /// there); otherwise the repo's in the config, else the default
     #[arg(short, long)]
     pub agent: Option<String>,
+
+    /// The agent opens its PR as a draft, and hears it only while it is
+    /// one (default: ready for review, heard while open)
+    #[arg(long)]
+    pub draft: bool,
 }
 
 impl Render for WorktreeInfo {
@@ -81,6 +87,7 @@ impl Op for Spawn {
             parent: self.parent.clone(),
             prompt: self.prompt.clone().or_else(|| self.prompt_flag.clone()),
             agent: self.agent.clone(),
+            pr_mode: self.draft.then_some(PrMode::Draft),
         })?))
     }
 }

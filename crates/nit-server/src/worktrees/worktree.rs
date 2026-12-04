@@ -9,6 +9,7 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use nit_api::workers::PrMode;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
@@ -23,12 +24,14 @@ use crate::repos::Repo;
 /// two are read as one.
 const SELECT: &str = r#"
     SELECT w.id, r.name AS repo, r.path AS repo_path, w.branch, w.base,
-           p.branch AS parent, w.path, w.issue, w.state, w.phase, w.error,
+           p.branch AS parent, w.path, w.issue, w.pr_number, w.pr_url, w.pr_draft,
+           w.pr_state, w.state, w.phase, w.error,
            s.agent, s.run, s.harness_session,
            COALESCE(s.session_used, 0) AS session_used,
            COALESCE(s.picked_up, 0) AS picked_up,
            s.mux, s.mux_session AS session, s.activity,
            COALESCE(s.stops_held, 0) AS stops_held,
+           COALESCE(s.pr_mode, 'ready') AS pr_mode,
            w.created_at, w.updated_at
     FROM worktrees w
     JOIN repos r ON r.id = w.repo_id
@@ -46,6 +49,11 @@ pub struct Worktree {
     parent: Option<DbText<Branch>>,
     path: Option<String>,
     issue: Option<DbText<IssueId>>,
+    pr_number: Option<i64>,
+    pr_url: Option<String>,
+    pr_draft: Option<bool>,
+    pr_state: Option<String>,
+    pr_mode: DbText<PrMode>,
     state: DbText<WorktreeState>,
     phase: Option<DbText<Phase>>,
     error: Option<String>,
@@ -94,10 +102,23 @@ pub struct NewWorktree<'a> {
     pub issue: Option<&'a IssueId>,
 }
 
+/// A worktree's PR, as last read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pr {
+    pub number: u64,
+    pub url: String,
+    pub draft: bool,
+    /// `open`, `merged` or `closed`.
+    pub state: String,
+}
+
 /// An agent to start in a worktree.
 pub struct NewAgent<'a> {
     /// The worktree whose agent this one reports to.
     pub parent: Option<&'a Worktree>,
+    /// How it opens its PR. `None` keeps what it was started with (or
+    /// `ready`, for its first start).
+    pub pr_mode: Option<PrMode>,
     /// Which agent, when the spawn names one.
     pub agent: Option<&'a AgentName>,
 }
@@ -139,6 +160,61 @@ impl Worktree {
     /// The Linear issue it is for.
     pub fn issue(&self) -> Option<&IssueId> {
         self.issue.as_deref()
+    }
+
+    /// Its branch's PR, once nit has found it.
+    pub fn pr(&self) -> Option<Pr> {
+        Some(Pr {
+            number: u64::try_from(self.pr_number?).ok()?,
+            url: self.pr_url.clone()?,
+            draft: self.pr_draft.unwrap_or(false),
+            state: self.pr_state.clone()?,
+        })
+    }
+
+    /// How its worker opens its PR, and how long the PR is heard.
+    pub fn pr_mode(&self) -> PrMode {
+        *self.pr_mode
+    }
+
+    /// Its PR, as just read.
+    pub async fn set_pr(&mut self, pr: &Pr, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE worktrees SET pr_number = ?, pr_url = ?, pr_draft = ?, pr_state = ? \
+             WHERE id = ?",
+        )
+        .bind(i64::try_from(pr.number).unwrap_or(i64::MAX))
+        .bind(&pr.url)
+        .bind(pr.draft)
+        .bind(&pr.state)
+        .bind(self.id)
+        .execute(&**db)
+        .await?;
+        self.reload(db).await
+    }
+
+    /// Whether `what` about its PR is new: recorded now if it is, so it
+    /// is said once (`check:<name>@<sha>`, `conflict@<sha>`).
+    pub async fn first_report(&self, what: &str, db: &Database) -> Result<bool, sqlx::Error> {
+        let added =
+            sqlx::query("INSERT OR IGNORE INTO pr_reports (worktree_id, what) VALUES (?, ?)")
+                .bind(self.id)
+                .bind(what)
+                .execute(&**db)
+                .await?;
+        Ok(added.rows_affected() == 1)
+    }
+
+    /// Every worktree with a worker whose PR is open or not found yet:
+    /// what the PR watch looks at.
+    pub async fn ls_watched(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "{SELECT} WHERE s.worktree_id IS NOT NULL AND w.path IS NOT NULL \
+             AND (w.pr_state IS NULL OR w.pr_state = 'open') \
+             ORDER BY r.name, w.created_at"
+        ))
+        .fetch_all(&**db)
+        .await
     }
 
     pub fn state(&self) -> WorktreeState {
@@ -461,13 +537,17 @@ impl Worktree {
             });
         }
         sqlx::query(
-            "INSERT INTO sessions (worktree_id, parent_id, agent) VALUES (?, ?, ?) \
+            "INSERT INTO sessions (worktree_id, parent_id, agent, pr_mode) \
+             VALUES (?, ?, ?, COALESCE(?, 'ready')) \
              ON CONFLICT (worktree_id) DO UPDATE SET parent_id = excluded.parent_id, \
-             agent = excluded.agent, activity = NULL, mux_session = NULL, picked_up = 0",
+             agent = excluded.agent, activity = NULL, mux_session = NULL, picked_up = 0, \
+             pr_mode = COALESCE(?, sessions.pr_mode)",
         )
         .bind(self.id)
         .bind(agent.parent.map(|parent| parent.id))
         .bind(agent.agent.map(AgentName::as_str))
+        .bind(agent.pr_mode.map(PrMode::as_str))
+        .bind(agent.pr_mode.map(PrMode::as_str))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

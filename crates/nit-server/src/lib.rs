@@ -21,9 +21,11 @@
 pub mod daemon;
 pub mod database;
 pub mod environment;
+pub mod github;
 pub mod linear;
 pub mod mux;
 pub mod pickup;
+pub mod prs;
 pub mod repos;
 pub mod runtime;
 pub mod scheduler;

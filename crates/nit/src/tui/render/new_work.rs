@@ -19,7 +19,11 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
         Some(agent) => agent.clone(),
         None => "the repo's, or the rule's".to_string(),
     };
-    let title = format!(" new work · {} · agent: {agent} (a) ", work.repo);
+    let pr = if work.draft { "draft" } else { "ready" };
+    let title = format!(
+        " new work · {} · agent: {agent} (a) · PR: {pr} (d) ",
+        work.repo
+    );
     let mut items: Vec<ListItem> = work
         .picks()
         .iter()

@@ -159,6 +159,7 @@ impl Delivery {
         let agent = worktree.agent().cloned();
         let wanted = NewAgent {
             parent: parent.as_ref(),
+            pr_mode: None,
             agent: agent.as_ref(),
         };
         if let Err(e) = worktree.want_agent(&wanted, Phase::Session, db).await {

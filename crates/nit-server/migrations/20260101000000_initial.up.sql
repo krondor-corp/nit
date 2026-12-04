@@ -31,6 +31,13 @@ CREATE TABLE worktrees (
     path       TEXT,
     -- The Linear issue it is for, as `KRO-12`.
     issue      TEXT,
+    -- Its branch's PR on GitHub, once nit has found it: its number and
+    -- page, and as last read whether it is a draft and open | merged |
+    -- closed.
+    pr_number  INTEGER,
+    pr_url     TEXT,
+    pr_draft   INTEGER,
+    pr_state   TEXT,
     -- starting | ready | running | failed | exited: of the worktree and
     -- its worker's session together.
     state      TEXT NOT NULL,
@@ -73,7 +80,19 @@ CREATE TABLE sessions (
     -- working | idle | waiting: what its hooks last reported.
     activity        TEXT,
     -- Stops held in a row with threads unanswered: escalated after a few.
-    stops_held      INTEGER NOT NULL DEFAULT 0
+    stops_held      INTEGER NOT NULL DEFAULT 0,
+    -- ready | draft: how it opens its PR. In `draft`, what the PR hears
+    -- reaches the agent only while it is a draft.
+    pr_mode         TEXT NOT NULL DEFAULT 'ready'
+);
+
+-- What nit has said about a worker's PR in its task thread (a failing
+-- check, a conflict), each once per head commit: `check:<name>@<sha>`,
+-- `conflict@<sha>`.
+CREATE TABLE pr_reports (
+    worktree_id TEXT NOT NULL REFERENCES worktrees (id) ON DELETE CASCADE,
+    what        TEXT NOT NULL,
+    PRIMARY KEY (worktree_id, what)
 );
 
 -- Threads for one worker, written together and delivered together:
@@ -101,6 +120,10 @@ CREATE TABLE threads (
     review_id     TEXT REFERENCES reviews (id) ON DELETE SET NULL,
     -- The worker's task: opened at spawn with its prompt; nudges go in it.
     task          INTEGER NOT NULL DEFAULT 0,
+    -- nit | github: where it was started. A GitHub review thread's id is
+    -- `external_id`, what answers are mirrored to.
+    source        TEXT NOT NULL DEFAULT 'nit',
+    external_id   TEXT,
     -- What it is on: nothing (the worker), a file, or lines of a file in
     -- a snapshot, quoted as they were.
     path          TEXT,
@@ -122,12 +145,22 @@ CREATE TABLE threads (
 
 CREATE INDEX threads_worktree ON threads (worktree_id, state);
 
+-- A GitHub thread is one nit thread.
+CREATE UNIQUE INDEX threads_external ON threads (source, external_id)
+    WHERE external_id IS NOT NULL;
+
 -- A thread's messages, in order: by you, the agent, or nit.
 CREATE TABLE messages (
     id         TEXT PRIMARY KEY NOT NULL,
     thread_id  TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
-    -- you | agent | nit
+    -- you | agent | nit | github
     author     TEXT NOT NULL,
+    -- Who, when that isn't the kind: a GitHub login.
+    author_name TEXT,
+    -- Its id where it was written or mirrored to (a GitHub comment's):
+    -- so it is read in once, and the agent's mirrored answers are not
+    -- read back as someone else's.
+    external_id TEXT,
     body       TEXT NOT NULL,
     -- The worktree as it was said: what changed between two messages is
     -- the diff between theirs.

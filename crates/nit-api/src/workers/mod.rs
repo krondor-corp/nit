@@ -5,11 +5,13 @@
 //! ([`crate::worktrees`]).
 
 pub mod open;
+pub mod pr_mode;
 pub mod report;
 pub mod send;
 pub mod spawn;
 
 pub use open::{WorkerOpen, WorkerOpenOutput};
+pub use pr_mode::{PrMode, PrModeParseError};
 pub use report::{WorkerReport, WorkerReportOutput};
 pub use send::{WorkerSend, WorkerSendOutput};
 pub use spawn::WorkerSpawn;

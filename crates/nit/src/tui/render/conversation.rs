@@ -3,7 +3,7 @@
 //! what changed since, up to now. The cursor is on one message (or now):
 //! `enter` opens its changes.
 
-use nit_api::threads::{Author, MessageInfo, ThreadInfo};
+use nit_api::threads::{MessageInfo, ThreadInfo};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, Paragraph, Wrap};
 use ratatui::Frame;
 
 use super::palette;
-use super::threads::on;
+use super::threads::{author, on};
 use super::when::when;
 use crate::tui::app::{Conversation, Doing, Step};
 
@@ -72,11 +72,7 @@ pub fn draw(
 }
 
 fn message_lines(lines: &mut Vec<Line<'_>>, message: &MessageInfo, here: bool) {
-    let who = match message.author {
-        Author::You => "you",
-        Author::Agent => "agent",
-        Author::Nit => "nit",
-    };
+    let who = author(message);
     let marker = if here { "▸ " } else { "  " };
     let head = Style::new().add_modifier(Modifier::BOLD);
     let mut header = vec![

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::activity::Activity;
 use super::phase::Phase;
 use super::state::WorktreeState;
+use crate::workers::PrMode;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorktreeInfo {
@@ -60,8 +61,24 @@ pub struct WorktreeInfo {
     /// The session, as that multiplexer names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// How its worker opens its PR, and how long the PR is heard.
+    #[serde(default)]
+    pub pr_mode: PrMode,
+    /// Its branch's PR, once nit has found it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<PrInfo>,
     /// RFC 3339.
     pub created_at: String,
     /// RFC 3339.
     pub updated_at: String,
+}
+
+/// A worker's PR, as nit last read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrInfo {
+    pub number: u64,
+    pub url: String,
+    pub draft: bool,
+    /// `open`, `merged` or `closed`.
+    pub state: String,
 }

@@ -13,7 +13,7 @@ pub use nit_api::pickup::PickupLs;
 impl From<Considered> for PickupIssue {
     fn from(considered: Considered) -> Self {
         let decision = match considered.decision {
-            Decision::Take { rule, agent } => PickupDecision::Take {
+            Decision::Take { rule, agent, .. } => PickupDecision::Take {
                 rule,
                 agent: agent.to_string(),
             },

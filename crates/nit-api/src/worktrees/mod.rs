@@ -14,7 +14,7 @@ mod state;
 pub use activity::{Activity, ActivityParseError};
 pub use create::WorktreeCreate;
 pub use diff::{WorktreeDiff, WorktreeDiffOutput};
-pub use info::WorktreeInfo;
+pub use info::{PrInfo, WorktreeInfo};
 pub use ls::{WorktreeLs, WorktreeLsOutput};
 pub use phase::{Phase, PhaseParseError};
 pub use rm::{WorktreeRm, WorktreeRmOutput};

@@ -1,6 +1,6 @@
 //! A worker's threads: one line each, sorted, with whose move it is.
 
-use nit_api::threads::{Author, ThreadInfo, ThreadState};
+use nit_api::threads::{Author, MessageInfo, Source, ThreadInfo, ThreadState};
 use nit_api::worktrees::WorktreeInfo;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -32,8 +32,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 None => worker.state.to_string(),
             };
             let agent = worker.agent.as_deref().unwrap_or("?");
+            let pr = match &worker.pr {
+                Some(pr) if pr.state == "open" && pr.draft => format!(" · PR #{} draft", pr.number),
+                Some(pr) => format!(" · PR #{} {}", pr.number, pr.state),
+                None => format!(" · PR: {} when opened", worker.pr_mode),
+            };
             format!(
-                " {} · {doing} · {agent} · threads {} (s) ",
+                " {} · {doing} · {agent}{pr} · threads {} (s) ",
                 worker.branch, app.sort
             )
         }
@@ -56,11 +61,30 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_stateful_widget(list, area, &mut state);
 }
 
+/// Who said `message`: you, the agent, nit, or a GitHub login.
+pub fn author(message: &MessageInfo) -> String {
+    match (message.author, &message.author_name) {
+        (Author::Github, Some(login)) => format!("@{login}"),
+        (Author::Github, None) => "github".to_string(),
+        (Author::You, _) => "you".to_string(),
+        (Author::Agent, _) => "agent".to_string(),
+        (Author::Nit, _) => "nit".to_string(),
+    }
+}
+
 /// What a thread is on, briefly.
 pub fn on(thread: &ThreadInfo) -> String {
     if thread.task {
         return "task".to_string();
     }
+    let github = match thread.source {
+        Source::Github => "PR · ",
+        Source::Nit => "",
+    };
+    format!("{github}{}", on_code(thread))
+}
+
+fn on_code(thread: &ThreadInfo) -> String {
     match (&thread.path, thread.lines) {
         (Some(path), Some(l)) if l.start == l.end => format!("{path}:{}", l.start),
         (Some(path), Some(l)) => format!("{path}:{}-{}", l.start, l.end),
@@ -109,12 +133,7 @@ fn summary(threads: &[&ThreadInfo], worker: Option<&WorktreeInfo>) -> Line<'stat
 
 fn line(thread: &ThreadInfo, doing: Doing) -> Line<'_> {
     let last = thread.messages.last();
-    let who = match last.map(|m| m.author) {
-        Some(Author::You) => "you",
-        Some(Author::Agent) => "agent",
-        Some(Author::Nit) => "nit",
-        None => "",
-    };
+    let who = last.map_or(String::new(), author);
     let said = last.and_then(|m| m.body.lines().next()).unwrap_or_default();
     let closed = matches!(thread.state, ThreadState::Resolved | ThreadState::Ignored);
     let text = match (thread.unread, closed) {

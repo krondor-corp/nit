@@ -9,11 +9,15 @@ use nit_core::names::CommitId;
 use super::thread::Anchor;
 use crate::database::{Database, DbText, DbUuid};
 
-const COLUMNS: &str = "author, body, snapshot, path, line_start, line_end, quote, created_at";
+const COLUMNS: &str = "id, author, author_name, external_id, body, snapshot, path, line_start, \
+                       line_end, quote, created_at";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Message {
+    id: DbUuid,
     author: DbText<Author>,
+    author_name: Option<String>,
+    external_id: Option<String>,
     body: String,
     snapshot: Option<String>,
     path: Option<String>,
@@ -26,6 +30,10 @@ pub struct Message {
 /// Who says a message, what, and where the worktree was.
 pub struct Said<'a> {
     pub author: Author,
+    /// Who, when that isn't the kind: a GitHub login.
+    pub author_name: Option<&'a str>,
+    /// Its id where it was written, or mirrored to.
+    pub external_id: Option<&'a str>,
     pub body: &'a str,
     /// The worktree when it was said: what changed between two messages
     /// is the diff between their snapshots. None when it couldn't be
@@ -40,6 +48,8 @@ impl<'a> Said<'a> {
     pub fn just(author: Author, body: &'a str) -> Self {
         Self {
             author,
+            author_name: None,
+            external_id: None,
             body,
             snapshot: None,
             on: None,
@@ -48,8 +58,21 @@ impl<'a> Said<'a> {
 }
 
 impl Message {
+    pub fn id(&self) -> Uuid {
+        self.id.into()
+    }
+
     pub fn author(&self) -> Author {
         *self.author
+    }
+
+    /// Where it was written, or mirrored to: a GitHub comment's id.
+    pub fn external_id(&self) -> Option<&str> {
+        self.external_id.as_deref()
+    }
+
+    pub fn author_name(&self) -> Option<&str> {
+        self.author_name.as_deref()
     }
 
     pub fn body(&self) -> &str {
@@ -98,11 +121,13 @@ impl Message {
             Some(Anchor::Worker) | None => (None, None, None, None),
         };
         sqlx::query(&format!(
-            "INSERT INTO messages (id, thread_id, {COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO messages (thread_id, {COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ))
-        .bind(DbUuid::new())
         .bind(DbUuid::from(thread))
+        .bind(DbUuid::new())
         .bind(said.author.as_str())
+        .bind(said.author_name)
+        .bind(said.external_id)
         .bind(said.body)
         .bind(said.snapshot.map(CommitId::as_str))
         .bind(path)
@@ -112,6 +137,27 @@ impl Message {
         .bind(Utc::now())
         .execute(&**db)
         .await?;
+        Ok(())
+    }
+
+    /// Whether a message with this id where it was written is here: one
+    /// read in already, or one of nit's own mirrored there.
+    pub async fn has_external(external_id: &str, db: &Database) -> Result<bool, sqlx::Error> {
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE external_id = ?")
+            .bind(external_id)
+            .fetch_one(&**db)
+            .await?;
+        Ok(count > 0)
+    }
+
+    /// Record where it was mirrored to, once it has been.
+    pub async fn mirrored(&mut self, external_id: &str, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE messages SET external_id = ? WHERE id = ?")
+            .bind(external_id)
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.external_id = Some(external_id.to_string());
         Ok(())
     }
 

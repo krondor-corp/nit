@@ -15,7 +15,7 @@
 use uuid::Uuid;
 
 use nit_api::linear::StateKind;
-use nit_api::workers::WorkerSpawn;
+use nit_api::workers::{PrMode, WorkerSpawn};
 use nit_core::config::{Candidate, Priority, RepoConfig};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
@@ -29,7 +29,12 @@ use crate::worktrees::Worktree;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     /// A rule takes it: which one (counting from 1), and for which agent.
-    Take { rule: usize, agent: AgentName },
+    Take {
+        rule: usize,
+        agent: AgentName,
+        /// Its worker's PR opens as a draft.
+        draft: bool,
+    },
     /// Something open blocks it.
     Blocked(Vec<IssueId>),
     /// nit already tracks a worktree for it, on this branch.
@@ -136,6 +141,7 @@ impl Surveyed {
                     Some((rule, taken_by)) => Decision::Take {
                         rule,
                         agent: taken_by.agent.clone(),
+                        draft: taken_by.draft,
                     },
                     None => Decision::NoRule,
                 }
@@ -213,7 +219,7 @@ impl Survey {
         let mut acted = Acted::default();
         for repo in &self.repos {
             for considered in &repo.issues {
-                let Decision::Take { agent, .. } = &considered.decision else {
+                let Decision::Take { agent, draft, .. } = &considered.decision else {
                     continue;
                 };
                 let issue = &considered.issue;
@@ -221,7 +227,7 @@ impl Survey {
                     acted.waiting.push(issue.id.clone());
                     continue;
                 }
-                match Self::start(&repo.repo, issue, agent, state).await {
+                match Self::start(&repo.repo, issue, agent, *draft, state).await {
                     Ok(started) => {
                         room -= 1;
                         acted.started.push(started);
@@ -239,6 +245,7 @@ impl Survey {
         repo: &RepoName,
         issue: &Issue,
         agent: &AgentName,
+        draft: bool,
         state: &AppState,
     ) -> Result<Started, String> {
         // The same call a person's `nit spawn --issue` makes.
@@ -246,6 +253,7 @@ impl Survey {
             repo: repo.to_string(),
             issue: Some(issue.id.to_string()),
             agent: Some(agent.to_string()),
+            pr_mode: Some(if draft { PrMode::Draft } else { PrMode::Ready }),
             ..WorkerSpawn::default()
         };
         let spawned = spawn

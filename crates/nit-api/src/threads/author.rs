@@ -15,8 +15,12 @@ pub enum Author {
     You,
     /// The worker's agent, through nit's tools.
     Agent,
-    /// nit itself: an escalation it made for an agent that did not answer.
+    /// nit itself: an escalation it made for an agent that did not
+    /// answer, or what it saw on the worker's PR (a failing check).
     Nit,
+    /// Someone on GitHub, reviewing the worker's PR: who is the message's
+    /// `author_name`, their login.
+    Github,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +28,11 @@ pub struct AuthorParseError(String);
 
 impl fmt::Display for AuthorParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "`{}` is not one of `you`, `agent`, `nit`", self.0)
+        write!(
+            f,
+            "`{}` is not one of `you`, `agent`, `nit`, `github`",
+            self.0
+        )
     }
 }
 
@@ -37,6 +45,7 @@ impl Author {
             Author::You => "you",
             Author::Agent => "agent",
             Author::Nit => "nit",
+            Author::Github => "github",
         }
     }
 }
@@ -55,6 +64,7 @@ impl FromStr for Author {
             "you" => Ok(Author::You),
             "agent" => Ok(Author::Agent),
             "nit" => Ok(Author::Nit),
+            "github" => Ok(Author::Github),
             other => Err(AuthorParseError(other.to_string())),
         }
     }

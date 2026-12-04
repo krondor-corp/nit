@@ -5,6 +5,7 @@ use serde_json::Value;
 use tokio::task::spawn_blocking;
 
 use nit_api::threads::Author;
+use nit_api::workers::PrMode;
 use nit_api::worktrees::{Phase, WorktreeInfo};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
@@ -140,12 +141,20 @@ impl Procedure for WorkerSpawn {
             Some(text) => Some(task(&worktree, text, issue_id.is_some(), ctx).await?),
             None => None,
         };
+        // The mode the spawn names, else what the worker has (`ready`
+        // for a new one).
+        let pr_mode = self.pr_mode.unwrap_or_else(|| worktree.pr_mode());
         let prompt = match (&prompt, &task) {
-            (Some(text), Some(thread)) => Some(format!("{text}\n\n{}", task_line(thread))),
+            (Some(text), Some(thread)) => Some(format!(
+                "{text}\n\n{}\n\n{}",
+                task_line(thread),
+                pr_line(pr_mode)
+            )),
             _ => prompt,
         };
         let wanted = NewAgent {
             parent: parent.as_ref(),
+            pr_mode: self.pr_mode,
             agent: agent.as_ref(),
         };
         worktree.want_agent(&wanted, from, db).await?;
@@ -188,15 +197,27 @@ async fn task(
         return Ok(thread);
     }
     let new = NewThread {
-        worktree,
-        review: None,
-        anchor: Anchor::Worker,
-        author,
-        body: text,
-        snapshot: None,
         task: true,
+        ..NewThread::in_nit(worktree, Anchor::Worker, author, text)
     };
     Ok(Thread::create(&new, db).await?)
+}
+
+/// What the agent is told of its PR, after its task.
+fn pr_line(mode: PrMode) -> &'static str {
+    match mode {
+        PrMode::Ready => {
+            "nit: when the work is ready, open a pull request for this branch, ready for \
+             review (`gh pr create`). nit brings you its review comments, failing checks and \
+             conflicts while it is open."
+        }
+        PrMode::Draft => {
+            "nit: when the work is ready, open a pull request for this branch as a draft (`gh \
+             pr create --draft`). nit brings you its review comments, failing checks and \
+             conflicts while it is a draft; once a person marks it ready for review, it is \
+             theirs."
+        }
+    }
 }
 
 /// What the agent is told of its task thread, after its prompt.

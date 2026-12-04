@@ -25,6 +25,9 @@ pub struct NewWork {
     pub agent: Option<String>,
     /// The branch being typed for a task, once it is asked for.
     pub branch: Option<String>,
+    /// Whether what it starts opens its PR as a draft, heard only while
+    /// a draft (else ready for review).
+    pub draft: bool,
 }
 
 impl NewWork {
@@ -36,6 +39,7 @@ impl NewWork {
             agents,
             agent: None,
             branch: None,
+            draft: false,
         }
     }
 
