@@ -226,6 +226,11 @@ an integration branch; whether a coordinator is a worker like any other
 
 ## Known limits
 
+- **Who said it, on GitHub** (reviewed 2026-12-04, fine for now). Every
+  GitHub commenter is `github` with their login: nit tells no human from
+  a bot, and your own login is not `you`. nit's replies go up under your
+  token, told apart only by their signature; an agent that comments with
+  `gh` itself, not through nit, is read back in as you.
 - **The socket is the boundary, not the MCP tools.** A worker's shell
   can reach the daemon (`NIT_SOCKET`): its agent can run `nit` itself,
   as you, and do anything you can. The own-threads-only rule holds for
