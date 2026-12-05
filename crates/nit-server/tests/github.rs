@@ -361,3 +361,16 @@ async fn a_review_thread_on_lines_is_on_those_lines_of_the_pr_s_head_quoted() {
         .cloned();
     assert!(other.is_some_and(|t| t["lines"].is_null()), "{listed}");
 }
+
+#[tokio::test]
+async fn a_worker_s_pr_is_looked_at_when_asked_not_only_each_minute() {
+    let github = GitHub::start(github_pr("a", 11)).await;
+    let (server, _worker) = worker(&github, "ready").await;
+    add_thread(&github, "T1", "asked for now");
+    let looked = server
+        .ok("worker_look", json!({ "repo": "app", "branch": "a" }))
+        .await;
+    assert_eq!(looked["found"], true, "{looked}");
+    assert_eq!(looked["threads"], 1);
+    assert_eq!(from_github(&server).await["state"], "pending");
+}

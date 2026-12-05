@@ -319,6 +319,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<reviews::find::ReviewFind>()
         .with::<reviews::send::ReviewSend>()
         .with::<reviews::discard::ReviewDiscard>()
+        .with::<workers::look::WorkerLook>()
         .build()
 }
 

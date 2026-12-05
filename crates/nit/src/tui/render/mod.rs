@@ -79,12 +79,14 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         .is_some_and(|worker| app.reviews.contains_key(&worker.id));
     let hint = match (&app.new_work, &app.page) {
         (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
-        (None, Page::Workers) => "enter open · S new · o session · P PR · p repo · ? help",
+        (None, Page::Workers) => {
+            "enter open · S new · o session · P PR · f refresh PR · p repo · ? help"
+        }
         (None, Page::Threads) if reviewing => {
             "enter open · c comment · s send review · X discard · tab changes · ? help"
         }
         (None, Page::Threads) => {
-            "enter open · c comment · tab changes · P PR · p repo · S new · ? help"
+            "enter open · c comment · tab changes · P PR · f refresh PR · S new · ? help"
         }
         (None, Page::Thread(_)) => match app.thread().map(|t| t.state) {
             Some(ThreadState::Resolved | ThreadState::Ignored) => {

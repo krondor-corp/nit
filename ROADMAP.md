@@ -211,9 +211,6 @@ an integration branch; whether a coordinator is a worker like any other
 - **A review's summary** (found testing, 2026-12-04): the text a
   reviewer writes when submitting a review is not a line comment, and
   nit does not read it yet. Whether it becomes a thread is to decide.
-- **The TUI, from testing**: a key to look at a worker's PR now rather
-  than at the next minute (and on demand, nit's PR watch for one
-  worker); a key to open the worker's PR in the browser (`P`, begun).
 - **GitHub, second cut**: webhooks once a host is reachable from
   GitHub; a PR closed without merging. (Threads are anchored to their
   lines in the PR's head since 2026-12-04.)

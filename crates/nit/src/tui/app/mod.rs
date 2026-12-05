@@ -36,7 +36,7 @@ use nit_api::reviews::{ReviewDiscard, ReviewFind, ReviewInfo, ReviewSend, Review
 use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
-use nit_api::workers::{PrMode, WorkerOpen, WorkerSpawn};
+use nit_api::workers::{PrMode, WorkerLook, WorkerOpen, WorkerSpawn};
 use nit_api::worktrees::{WorktreeDiff, WorktreeInfo};
 
 pub use anchor::{Anchor, AnchorError};
@@ -483,6 +483,7 @@ impl App {
             Action::Agent => self.say("which agent starts new work (S)"),
             Action::Session => return self.session(),
             Action::OpenPr => return self.open_pr(),
+            Action::LookAtPr => self.look_at_pr(),
             Action::Leader => self.leader = true,
             Action::Tab => self.tab(),
             Action::Draft => self.say("draft or ready, for new work (S)"),
@@ -1199,6 +1200,52 @@ impl App {
             },
             Err(error) => self.fail(error.to_string()),
         }
+    }
+
+    /// `f`: the worker's PR, looked at on GitHub now; what was new in it
+    /// goes to its agent.
+    fn look_at_pr(&mut self) {
+        let Some(worker) = self.worker().cloned() else {
+            return self.say("no worker: S starts one");
+        };
+        let looked = self.client.call(&WorkerLook {
+            repo: worker.repo.clone(),
+            branch: worker.branch.clone(),
+        });
+        let looked = match looked {
+            Ok(looked) => looked,
+            Err(error) => return self.fail(error.to_string()),
+        };
+        let mut news = Vec::new();
+        let count = |n: usize, one: &str, many: &str| match n {
+            1 => format!("1 {one}"),
+            n => format!("{n} {many}"),
+        };
+        if looked.threads > 0 {
+            news.push(count(looked.threads, "new thread", "new threads"));
+        }
+        if looked.comments > 0 {
+            news.push(count(looked.comments, "new comment", "new comments"));
+        }
+        if looked.reports > 0 {
+            news.push(count(
+                looked.reports,
+                "failing check or conflict",
+                "failing checks or conflicts",
+            ));
+        }
+        let said = match (
+            looked.merged,
+            worker.pr.is_some() || looked.found,
+            news.is_empty(),
+        ) {
+            (true, _, _) => "its PR has merged: the worker is ended".to_string(),
+            (_, false, _) => "no PR on GitHub for it yet".to_string(),
+            (_, true, true) => "nothing new on its PR".to_string(),
+            (_, true, false) => format!("from its PR: {}", news.join(", ")),
+        };
+        self.say(said);
+        self.reread();
     }
 
     /// `P`: the worker's PR, in the browser.

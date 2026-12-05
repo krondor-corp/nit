@@ -197,7 +197,10 @@ agent when it next stops, or straight away if it is idle; a closed
 thread is reopened. Agents answer through nit's MCP tools, each only
 its own worker's threads. `x` resolves, `i` ignores. On the worker's
 changes, `R` starts a review: comments on the worker are held in it
-until `s` sends them together, or `X` (twice) throws it away with them. `o` opens the worker's session, `P` its PR in your browser. `?` lists every key.
+until `s` sends them together, or `X` (twice) throws it away with them.
+`o` opens the worker's session, `P` its PR in your browser, and `f`
+looks at its PR on GitHub now rather than at the next minute. `?` lists
+every key.
 
 `S` starts new work in the repo. The first line is a task: name a
 branch, then say what to do in your editor. Below it is every open

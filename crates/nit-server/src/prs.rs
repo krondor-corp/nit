@@ -69,6 +69,16 @@ impl Watch {
         let workers = Worktree::ls_watched(&state.db)
             .await
             .map_err(|e| GitHubError::Http(e.to_string()))?;
+        Self::look_at(workers, state).await
+    }
+
+    /// `worker` alone, now: what a person asks for rather than waiting
+    /// for the next pass.
+    pub async fn look_one(worker: Worktree, state: &AppState) -> Result<Watched, GitHubError> {
+        Self::look_at(vec![worker], state).await
+    }
+
+    async fn look_at(workers: Vec<Worktree>, state: &AppState) -> Result<Watched, GitHubError> {
         let mut watched = Watched::default();
         if workers.is_empty() {
             return Ok(watched);

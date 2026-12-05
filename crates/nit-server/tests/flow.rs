@@ -48,6 +48,7 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "thread_ls",
             "thread_say",
             "thread_seen",
+            "worker_look",
             "worker_open",
             "worker_report",
             "worker_send",
