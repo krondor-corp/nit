@@ -243,7 +243,7 @@ fn a_message_s_changes_are_its_files_and_one_changed_opens_straight_into_it() {
     assert!(shown.contains("src/lib.rs · 1 of 1"), "{shown}");
     assert!(shown.contains("what changed by agent's message"), "{shown}");
     assert!(shown.contains("fn deux() {}"), "{shown}");
-    assert!(shown.contains("c reply quoting it"), "{shown}");
+    assert!(shown.contains("c comment · r reply quoting it"), "{shown}");
 }
 
 /// The worker's changes tab, on [`DIFF`] at its snapshot.

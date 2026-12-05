@@ -90,12 +90,14 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             (DiffOf::Worker, false) => {
                 "enter open · t tree · c comment · R review · tab threads · ? help"
             }
-            (DiffOf::Message(_), false) => "enter open · t tree · c reply · esc back · ? help",
+            (DiffOf::Message(_), false) => {
+                "enter open · t tree · c comment · r reply · esc back · ? help"
+            }
             (DiffOf::Worker, true) => {
                 "v select · c comment · R review · ] [ file · esc files · ? help"
             }
             (DiffOf::Message(_), true) => {
-                "v select · c reply quoting it · ] [ file · esc files · ? help"
+                "v select · c comment · r reply quoting it · ] [ file · esc files · ? help"
             }
         },
     };

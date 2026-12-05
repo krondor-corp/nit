@@ -26,6 +26,8 @@ pub enum Action {
     Select,
     /// Write: a new thread, or the next message in the one you are in.
     Comment,
+    /// In a thread's changes: the next message in it, quoting the lines.
+    Reply,
     Resolve,
     Ignore,
     /// Start a review, or send the open one.
@@ -62,6 +64,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("enter l", "into a thread, a file, a message's changes"),
     ("esc h", "leave a selection, or go back"),
     ("c", "comment; inside a conversation, reply"),
+    ("r", "in a thread's changes: reply in it, quoting the lines"),
     ("v V", "select lines (c then comments on them)"),
     ("x", "resolve the thread"),
     ("i", "ignore the thread"),
@@ -104,6 +107,7 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => Action::Back,
         KeyCode::Char('v') | KeyCode::Char('V') => Action::Select,
         KeyCode::Char('c') => Action::Comment,
+        KeyCode::Char('r') => Action::Reply,
         KeyCode::Char('x') => Action::Resolve,
         KeyCode::Char('i') => Action::Ignore,
         KeyCode::Char('d') => Action::Draft,

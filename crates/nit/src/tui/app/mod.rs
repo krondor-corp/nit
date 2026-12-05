@@ -481,7 +481,8 @@ impl App {
             Action::Draft => self.say("draft or ready, for new work (S)"),
             Action::Resolve => self.close(Outcome::Resolved),
             Action::Ignore => self.close(Outcome::Ignored),
-            Action::Comment => return self.write(),
+            Action::Comment => return self.write(false),
+            Action::Reply => return self.write(true),
             _ => self.page_key(action),
         }
         None
@@ -842,9 +843,19 @@ impl App {
         self.find_review(&worker);
     }
 
-    /// `c`: on the worker's threads or diff, a new thread; in a thread,
-    /// the next message, quoting lines when on a diff.
-    fn write(&mut self) -> Option<Outside> {
+    /// `c`: on the worker's threads, or on code (a file, lines), a new
+    /// thread; in a thread, the next message. `r` (`quoting`): in a
+    /// thread's changes, the next message in it, quoting the lines.
+    fn write(&mut self, quoting: bool) -> Option<Outside> {
+        if quoting
+            && !matches!(
+                self.changes().map(|page| &page.of),
+                Some(DiffOf::Message(_))
+            )
+        {
+            self.say("r: in a thread's changes, a reply quoting the lines");
+            return None;
+        }
         let worker = self.worker()?.clone();
         let held = match self.reviews.contains_key(&worker.id) {
             true => ", held in your review until you send it",
@@ -883,9 +894,11 @@ impl App {
                 };
                 let anchor = Anchor::File(changes.files[index].path.clone());
                 let snapshot = changes.to.clone();
-                match of {
-                    DiffOf::Worker => Some(on_worker(anchor, snapshot, String::new())),
-                    DiffOf::Message(_) => self.reply(Some((anchor, snapshot, String::new()))),
+                match (of, quoting) {
+                    (DiffOf::Message(_), true) => {
+                        self.reply(Some((anchor, snapshot, String::new())))
+                    }
+                    _ => Some(on_worker(anchor, snapshot, String::new())),
                 }
             }
             // In a thread shown under its lines: a reply in it.
@@ -918,9 +931,9 @@ impl App {
                 {
                     open.view.mark = None;
                 }
-                match worker_diff {
-                    true => Some(on_worker(anchor, snapshot, code)),
-                    false => self.reply(Some((anchor, snapshot, code))),
+                match quoting && !worker_diff {
+                    true => self.reply(Some((anchor, snapshot, code))),
+                    false => Some(on_worker(anchor, snapshot, code)),
                 }
             }
         }

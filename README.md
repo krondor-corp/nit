@@ -187,10 +187,11 @@ shown on the file, outdated. `c` in a thread replies in it, `x` and `i`
 close it, and `enter` on a message opens the conversation at it.
 
 `c` writes, and where you are decides what: on the worker's threads, a
-new thread on the worker; on a file in its changes, a new thread on the
-file; in a file's diff, on the lines selected (`v`); inside a thread,
-the next message in it; on a message's changes, the next message,
-quoting the lines selected.
+new thread on the worker; on a file, a new thread on the file; in a
+file's diff, a new thread on the lines selected (`v`), in the worker's
+changes or a message's alike; inside a thread, the next message in it.
+`r`, in a message's changes, writes the next message in that thread
+instead, quoting the lines selected.
 Replies never branch: a thread is one conversation. It goes to the
 agent when it next stops, or straight away if it is idle; a closed
 thread is reopened. Agents answer through nit's MCP tools, each only

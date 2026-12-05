@@ -135,7 +135,20 @@ fn c_inside_a_thread_is_its_next_message_and_on_a_message_s_lines_quotes_them() 
         panic!("the file is not open");
     };
     open.view.to(3);
+    // c on the lines: a thread of their own.
     let Some(Outside::Write { compose, .. }) = app.handle(Action::Comment) else {
+        panic!("no editor");
+    };
+    assert!(
+        matches!(
+            &compose,
+            Compose::Comment { anchor: Anchor::Lines { path, .. }, snapshot, .. }
+                if path == "a.rs" && snapshot == "s2"
+        ),
+        "{compose:?}"
+    );
+    // r: the next message in the thread they came from, quoting them.
+    let Some(Outside::Write { compose, .. }) = app.handle(Action::Reply) else {
         panic!("no editor");
     };
     assert_eq!(
