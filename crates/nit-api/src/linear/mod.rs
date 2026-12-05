@@ -1,8 +1,9 @@
-//! Linear wire contracts: the issues nit reads, with the daemon's key, and
-//! the documents they link to.
+//! Linear wire contracts: the issues nit reads and files, with the
+//! daemon's key, and the documents they link to.
 
 pub mod issue_get;
 pub mod issue_ls;
+pub mod issue_new;
 pub mod state_kind;
 
 use schemars::JsonSchema;
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 pub use issue_get::IssueGet;
 pub use issue_ls::{IssueLs, IssueLsOutput};
+pub use issue_new::{IssueNew, IssueNewOutput};
 pub use state_kind::{StateKind, StateKindParseError};
 
 /// An issue that blocks another.

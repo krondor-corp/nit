@@ -1,5 +1,6 @@
-//! The new-work screen: a task to write, then the repo's open issues,
-//! with ◆ on each that pickup would start by itself.
+//! The new-work screen: a task to write, a new issue to file (for one of
+//! the repo's pickup rules, or none), then the repo's open issues, with ◆
+//! on each that pickup would start by itself.
 
 use nit_api::pickup::{PickupDecision, PickupIssue};
 use ratatui::layout::Rect;
@@ -27,7 +28,7 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
     let mut items: Vec<ListItem> = work
         .picks()
         .iter()
-        .map(|pick| ListItem::new(line(pick)))
+        .map(|pick| ListItem::new(line(pick, work)))
         .collect();
     if let Some(error) = &work.board.error {
         items.push(ListItem::new(""));
@@ -57,8 +58,23 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
     frame.render_stateful_widget(list, area, &mut state);
 }
 
-fn line<'a>(pick: &Pick<'a>) -> Line<'a> {
+fn line<'a>(pick: &Pick<'a>, work: &'a NewWork) -> Line<'a> {
     match pick {
+        Pick::NewIssue => {
+            let rule = work.rule.and_then(|n| work.board.rules.get(n - 1));
+            let (for_whom, colour) = match rule {
+                Some(rule) => (
+                    format!("{AUTO} rule {} → {}: {}", rule.rule, rule.agent, rule.says),
+                    palette::WAITING,
+                ),
+                None => ("no rule: nothing picks it up".to_string(), palette::DIM),
+            };
+            Line::from(vec![
+                Span::styled("  + ", palette::FOCUSED),
+                Span::raw("a new issue…  "),
+                Span::styled(for_whom, colour),
+            ])
+        }
         Pick::Task => Line::from(vec![
             Span::styled("  + ", palette::FOCUSED),
             Span::raw("a task…"),

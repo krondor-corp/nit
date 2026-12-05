@@ -6,12 +6,18 @@ use std::path::PathBuf;
 use serde_json::{json, Map, Value};
 
 use nit_api::linear::StateKind;
-use nit_core::config::ConfigError;
-use nit_core::names::IssueId;
+use nit_core::config::{Assign, ConfigError, Priority};
+use nit_core::names::{IssueId, TeamKey};
 
+use super::client::mutations::create_issue::CreateIssue;
+use super::client::mutations::create_label::CreateLabel;
 use super::client::mutations::update_issue_status::UpdateIssueStatus;
 use super::client::queries::documents::Documents;
+use super::client::queries::find_user::FindUser;
+use super::client::queries::labels::ListLabels;
 use super::client::queries::list_issues::ListIssues;
+use super::client::queries::project_by_name::ProjectByName;
+use super::client::queries::team_by_key::TeamByKey;
 use super::client::queries::viewer::Viewer;
 use super::client::queries::workflow_states::ListWorkflowStates;
 use super::client::{Client, LinearError};
@@ -35,6 +41,27 @@ pub enum KeyError {
     Empty(PathBuf),
     #[error(transparent)]
     Config(#[from] ConfigError),
+}
+
+/// An issue to file.
+#[derive(Debug, Clone)]
+pub struct NewIssue {
+    pub team: TeamKey,
+    /// Its project, by name.
+    pub project: Option<String>,
+    pub title: String,
+    pub description: String,
+    /// By name: found whatever their case, or made in the team.
+    pub labels: Vec<String>,
+    pub assignee: Assign,
+    pub priority: Priority,
+}
+
+/// An issue filed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filed {
+    pub identifier: String,
+    pub url: String,
 }
 
 /// Who a key is, as Linear says.
@@ -138,6 +165,96 @@ impl Linear {
             })
             .await?;
         Ok(state.name)
+    }
+
+    /// File `new` in its team (and project), in the team's first state
+    /// of the `unstarted` kind (Todo, usually): what pickup looks at.
+    /// A label Linear hasn't got is made in the team; one that can't be
+    /// fails it, saying so.
+    pub async fn file(&self, new: &NewIssue) -> Result<Filed, LinearError> {
+        let missing = |what: String| LinearError::Other(what);
+        let team = self
+            .0
+            .execute(TeamByKey {
+                key: new.team.to_string(),
+            })
+            .await?
+            .ok_or_else(|| missing(format!("Linear has no team {}", new.team)))?;
+        let project = match &new.project {
+            Some(name) => Some(
+                self.0
+                    .execute(ProjectByName { name: name.clone() })
+                    .await?
+                    .ok_or_else(|| missing(format!("Linear has no project `{name}`")))?,
+            ),
+            None => None,
+        };
+        let mut label_ids = Vec::new();
+        if !new.labels.is_empty() {
+            let found = self
+                .0
+                .execute(ListLabels {
+                    names: new.labels.clone(),
+                })
+                .await?;
+            for name in &new.labels {
+                // The team's own, else the workspace's.
+                let usable = found.iter().find(|label| {
+                    label.name.eq_ignore_ascii_case(name)
+                        && label.team.as_ref().is_none_or(|t| t.id == team)
+                });
+                let id = match usable {
+                    Some(label) => label.id.clone(),
+                    None => self
+                        .0
+                        .execute(CreateLabel {
+                            name: name.clone(),
+                            team_id: team.clone(),
+                        })
+                        .await
+                        .map_err(|e| {
+                            missing(format!(
+                                "the label `{name}` isn't in Linear, and it couldn't be made: {e}"
+                            ))
+                        })?,
+                };
+                label_ids.push(id);
+            }
+        }
+        let assignee_id = match &new.assignee {
+            Assign::Nobody => None,
+            Assign::Me => Some(self.viewer().await?.id),
+            Assign::Person(who) => Some(
+                self.0
+                    .execute(FindUser { who: who.clone() })
+                    .await?
+                    .ok_or_else(|| missing(format!("Linear has no one called `{who}`")))?,
+            ),
+        };
+        let filter = json!({
+            "team": { "key": { "eq": new.team.as_str() } },
+            "type": { "eq": StateKind::Unstarted },
+        });
+        let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
+        states.sort_by(|a, b| a.position.total_cmp(&b.position));
+        let state_id = states.into_iter().next().map(|state| state.id);
+        let made = self
+            .0
+            .execute(CreateIssue {
+                team_id: team,
+                project_id: project,
+                state_id,
+                title: new.title.clone(),
+                description: new.description.clone(),
+                label_ids,
+                assignee_id,
+                priority: new.priority.to_linear(),
+            })
+            .await?;
+        Ok(Filed {
+            identifier: made.identifier,
+            url: made.url,
+        })
     }
 
     /// These documents, with their text. Ones the key can't read are

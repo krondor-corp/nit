@@ -1,7 +1,6 @@
-//! [`NewWork`] — starting a worker in the repo the TUI is on: a task you
-//! write, or one of the repo's Linear issues.
-
-use std::iter;
+//! [`NewWork`] — new work in the repo the TUI is on: a task you write, a
+//! new Linear issue (for one of the repo's pickup rules, or none), or one
+//! of its issues.
 
 use nit_api::pickup::{PickupDecision, PickupIssue, PickupRepo};
 
@@ -10,6 +9,8 @@ use nit_api::pickup::{PickupDecision, PickupIssue, PickupRepo};
 pub enum Pick<'a> {
     /// A task you write: a branch, then a prompt.
     Task,
+    /// A new issue you write, filed for the rule chosen.
+    NewIssue,
     Issue(&'a PickupIssue),
 }
 
@@ -17,7 +18,7 @@ pub struct NewWork {
     pub repo: String,
     /// The repo's open issues, and what pickup would do with each.
     pub board: PickupRepo,
-    /// The cursor: 0 is the task, then the issues.
+    /// The cursor: 0 is the task, 1 a new issue, then the issues.
     pub at: usize,
     /// Every agent there is, by name, to choose from.
     pub agents: Vec<String>,
@@ -28,6 +29,9 @@ pub struct NewWork {
     /// Whether what it starts opens its PR as a draft, heard only while
     /// a draft (else ready for review).
     pub draft: bool,
+    /// The rule a new issue is filed for, counting from 1; none for one
+    /// no rule is asked to take.
+    pub rule: Option<usize>,
 }
 
 impl NewWork {
@@ -40,24 +44,34 @@ impl NewWork {
             agent: None,
             branch: None,
             draft: false,
+            rule: None,
         }
     }
 
     pub fn picks(&self) -> Vec<Pick<'_>> {
         let issues = self.board.issues.iter().map(Pick::Issue);
-        iter::once(Pick::Task).chain(issues).collect()
+        [Pick::Task, Pick::NewIssue]
+            .into_iter()
+            .chain(issues)
+            .collect()
     }
 
     pub fn pick(&self) -> Pick<'_> {
         self.picks()
-            .swap_remove(self.at.min(self.board.issues.len()))
+            .swap_remove(self.at.min(self.board.issues.len() + 1))
     }
 
     pub fn move_by(&mut self, rows: isize) {
         self.at = self
             .at
             .saturating_add_signed(rows)
-            .min(self.board.issues.len());
+            .min(self.board.issues.len() + 1);
+    }
+
+    /// The next rule for a new issue: none, then each in turn.
+    pub fn next_rule(&mut self) {
+        let next = self.rule.map_or(1, |rule| rule + 1);
+        self.rule = (next <= self.board.rules.len()).then_some(next);
     }
 
     /// The next agent: none chosen, then each in turn.
@@ -82,13 +96,15 @@ impl NewWork {
                 PickupDecision::Take { agent, .. } => Some(agent.clone()),
                 _ => None,
             },
-            (None, Pick::Task) => None,
+            (None, Pick::Task | Pick::NewIssue) => None,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use nit_api::pickup::RuleInfo;
+
     use super::*;
 
     fn issue(identifier: &str, agent: Option<&str>) -> PickupIssue {
@@ -111,6 +127,13 @@ mod tests {
             repo: "app".to_string(),
             error: None,
             issues: vec![issue("KRO-1", Some("opus")), issue("KRO-2", None)],
+            rules: vec![RuleInfo {
+                rule: 1,
+                agent: "opus".into(),
+                draft: false,
+                says: "bot".into(),
+                alternatives: 0,
+            }],
         };
         NewWork::new(
             "app".to_string(),
@@ -123,6 +146,8 @@ mod tests {
     fn the_task_comes_first_then_the_issues_and_the_cursor_stays_on_them() {
         let mut work = new_work();
         assert_eq!(work.pick(), Pick::Task);
+        work.move_by(1);
+        assert_eq!(work.pick(), Pick::NewIssue);
         work.move_by(9);
         assert!(matches!(work.pick(), Pick::Issue(i) if i.identifier == "KRO-2"));
         work.move_by(-9);
@@ -130,9 +155,19 @@ mod tests {
     }
 
     #[test]
+    fn a_new_issue_is_for_no_rule_or_each_of_the_repo_s_in_turn() {
+        let mut work = new_work();
+        assert_eq!(work.rule, None);
+        work.next_rule();
+        assert_eq!(work.rule, Some(1));
+        work.next_rule();
+        assert_eq!(work.rule, None);
+    }
+
+    #[test]
     fn an_issue_goes_to_its_rule_s_agent_unless_another_is_chosen() {
         let mut work = new_work();
-        work.move_by(1);
+        work.move_by(2);
         assert_eq!(work.agent_for(&work.pick()).as_deref(), Some("opus"));
         assert_eq!(work.agent_for(&Pick::Task), None);
         work.next_agent();

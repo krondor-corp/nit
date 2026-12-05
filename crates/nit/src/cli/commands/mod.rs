@@ -38,4 +38,7 @@ pub enum ServerError {
     Context(#[from] ContextError),
     #[error(transparent)]
     Client(#[from] ClientError),
+    /// What was asked can't be done as asked.
+    #[error("{0}")]
+    Usage(String),
 }

@@ -376,11 +376,18 @@ pub const LINEAR_KEY: &str = "lin_api_good";
 /// Linear would answer them). Its URL. It answers `viewer`, `issues` (by
 /// number and by kind of state), `documents` (by slug id) and
 /// `workflowStates`, moves an issue on `issueUpdate`, and refuses any
-/// key but [`LINEAR_KEY`].
+/// key but [`LINEAR_KEY`]. Filing: the team `KRO`, the project `app`,
+/// the workspace label `bot` (others made on `issueLabelCreate`), the
+/// person `bob@example.com`, and `issueCreate` adding an issue it then
+/// lists.
 pub async fn linear(issues: Value, documents: Value) -> String {
     let issues = Arc::new(std::sync::Mutex::new(issues.as_array().cloned().unwrap()));
+    let labels = Arc::new(std::sync::Mutex::new(vec![
+        json!({ "id": "label-bot", "name": "bot", "team": null }),
+    ]));
     let answer = move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
         let issues = issues.clone();
+        let labels = labels.clone();
         let documents = documents.clone();
         async move {
             let key = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok());
@@ -409,6 +416,79 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                     .cloned()
                     .collect();
                 json!({ "issues": { "nodes": nodes } })
+            } else if query.contains("query TeamByKey") {
+                let found = variables["key"] == "KRO";
+                json!({ "teams": { "nodes": if found { json!([{ "id": "team-kro" }]) } else { json!([]) } } })
+            } else if query.contains("query ProjectByName") {
+                let found = variables["name"] == "app";
+                json!({ "projects": { "nodes": if found { json!([{ "id": "project-app" }]) } else { json!([]) } } })
+            } else if query.contains("query ListLabels") {
+                let names: Vec<String> = filter["or"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|f| f["name"]["eqIgnoreCase"].as_str().unwrap().to_lowercase())
+                    .collect();
+                let nodes: Vec<Value> = labels
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|l| names.contains(&l["name"].as_str().unwrap().to_lowercase()))
+                    .cloned()
+                    .collect();
+                json!({ "issueLabels": { "nodes": nodes } })
+            } else if query.contains("mutation CreateLabel") {
+                let name = variables["name"].as_str().unwrap();
+                let made = json!({ "id": format!("label-{name}"), "name": name, "team": { "id": variables["teamId"] } });
+                labels.lock().unwrap().push(made);
+                json!({ "issueLabelCreate": { "success": true, "issueLabel": { "id": format!("label-{name}") } } })
+            } else if query.contains("query FindUser") {
+                let who = filter["or"][0]["email"]["eqIgnoreCase"]
+                    .as_str()
+                    .unwrap_or_default();
+                let nodes = match who.eq_ignore_ascii_case("bob@example.com") {
+                    true => json!([{ "id": "u-bob" }]),
+                    false => json!([]),
+                };
+                json!({ "users": { "nodes": nodes } })
+            } else if query.contains("mutation CreateIssue") {
+                let input = &variables["input"];
+                let mut issues = issues.lock().unwrap();
+                let identifier = format!("KRO-{}", 100 + issues.len());
+                let names: Vec<Value> = input["labelIds"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|id| json!({ "name": id.as_str().unwrap().trim_start_matches("label-") }))
+                    .collect();
+                let assignee = match input["assigneeId"].as_str() {
+                    Some("u-me") => {
+                        json!({ "id": "u-me", "name": "Ada", "email": "ada@example.com" })
+                    }
+                    Some(id) => json!({ "id": id, "name": "Bob", "email": "bob@example.com" }),
+                    None => Value::Null,
+                };
+                let mut issue = linear_issue(
+                    &identifier,
+                    input["title"].as_str().unwrap(),
+                    input["description"].as_str().unwrap(),
+                );
+                issue["labels"] = json!({ "nodes": names });
+                issue["priority"] = input["priority"].clone();
+                issue["assignee"] = assignee;
+                issue["inverseRelations"] = json!({ "nodes": [] });
+                issue["filed"] = input.clone();
+                issues.push(issue);
+                json!({ "issueCreate": { "success": true, "issue": {
+                    "identifier": identifier,
+                    "url": format!("https://linear.app/k/issue/{identifier}"),
+                } } })
+            } else if query.contains("query ListWorkflowStates")
+                && filter["type"]["eq"] == "unstarted"
+            {
+                json!({ "workflowStates": { "nodes": [
+                    { "id": "state-todo", "name": "Todo", "type": "unstarted", "position": 1.0 },
+                ] } })
             } else if query.contains("query ListWorkflowStates") {
                 json!({ "workflowStates": { "nodes": [
                     { "id": "state-review", "name": "In Review", "type": "started", "position": 2.0 },

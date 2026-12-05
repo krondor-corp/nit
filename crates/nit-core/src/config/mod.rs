@@ -55,7 +55,8 @@ pub use harness::{Harness, HarnessError, Provider, Session, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
 pub use pickup::{
-    Candidate, Conditions, Person, Pickup, Priority, RepoConfig, Rule, DEFAULT_MAX_WORKERS,
+    Assign, Candidate, Conditions, Meets, Person, Pickup, Priority, RepoConfig, Rule,
+    DEFAULT_MAX_WORKERS,
 };
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;

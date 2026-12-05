@@ -205,10 +205,14 @@ looks at its PR on GitHub now rather than at the next minute. `?` lists
 every key.
 
 `S` starts new work in the repo. The first line is a task: name a
-branch, then say what to do in your editor. Below it is every open
-Linear issue of the repo, in board order; ◆ marks those pickup would
-start by itself, and why the others wouldn't is said (blocked, already
-worked, not in Todo). `enter` starts one, `a` changes the agent.
+branch, then say what to do in your editor. The second files a new
+Linear issue: `a` chooses which of the repo's pickup rules it is for
+(or none), and in your editor its first line is its title, the rest
+its description. It is filed with what that rule takes, so the rule's
+agent starts on it. Below them is every open Linear issue of the repo,
+in board order; ◆ marks those pickup would start by itself, and why
+the others wouldn't is said (blocked, already worked, not in Todo).
+`enter` starts one, `a` changes the agent.
 
 ## GitHub
 
@@ -274,8 +278,17 @@ environment of the shell that started it.
 nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
 nit issue show                 # the same, for the issue this directory's branch is for
+nit issue new "Add a thing" -d "So that." --rule 2   # file one, for the repo's pickup rule 2
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
 ```
+
+`nit issue new` files an issue for the repo you are in (or `--repo`),
+in its team and project, unstarted. With `--rule` it is filed with what
+that pickup rule takes (its labels, a label Linear hasn't got made; its
+assignee; a priority in its range), so the rule's agent starts on it,
+and pickup looks at once; nit refuses when an earlier rule would take
+it first. Agents file the same way, with nit's `issue_new` tool, and
+see the rules with `repo_issues`.
 
 A spawn on an issue gives the agent the issue and the text of every
 Linear document attached to it or linked from its description, then
@@ -326,7 +339,7 @@ the order they sit on the Linear board. A worker you spawn by hand is
 never counted.
 
 ```bash
-nit issue pickup   # what the rules would do with each unstarted issue; changes nothing
+nit issue pickup   # the rules, and what they would do with each unstarted issue; changes nothing
 ```
 
 The daemon is what picks up: it looks once a minute.

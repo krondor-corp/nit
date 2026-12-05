@@ -29,6 +29,14 @@ impl Render for PickupLsOutput {
             if let Some(error) = &repo.error {
                 write!(f, "\n  ✗ {error}")?;
             }
+            for rule in &repo.rules {
+                let draft = if rule.draft { ", draft" } else { "" };
+                write!(
+                    f,
+                    "\n  rule {} -> {}{draft}: {}",
+                    rule.rule, rule.agent, rule.says
+                )?;
+            }
             if repo.error.is_none() && repo.issues.is_empty() {
                 write!(f, "\n  no unstarted issues")?;
             }

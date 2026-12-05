@@ -199,6 +199,7 @@ fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
         repo: "app".to_string(),
         error: None,
         issues: Vec::new(),
+        rules: Vec::new(),
     };
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
     app.handle(Action::Agent);
@@ -343,4 +344,30 @@ fn a_review_is_thrown_away_only_by_x_twice_and_any_other_key_keeps_it() {
     assert!(!app.discarding);
     assert_eq!(app.status.text, "kept the review");
     assert!(app.reviews.contains_key(&worker));
+}
+
+#[test]
+fn a_new_issue_is_written_in_your_editor_for_the_rule_chosen() {
+    let mut app = app();
+    let board: PickupRepo = serde_json::from_value(json!({
+        "repo": "app", "issues": [],
+        "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "bot", "alternatives": 0 }],
+    }))
+    .unwrap();
+    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+    app.handle(Action::Down);
+    app.handle(Action::Agent); // rule 1, not an agent
+    assert_eq!(app.new_work.as_ref().unwrap().agent, None);
+    let outside = app.handle(Action::Open);
+    let Some(Outside::Write { compose, template }) = outside else {
+        panic!("{outside:?}");
+    };
+    assert_eq!(
+        compose,
+        Compose::FileIssue {
+            repo: "app".into(),
+            rule: Some(1)
+        }
+    );
+    assert!(template.contains("for rule 1 (opus: bot)"), "{template}");
 }

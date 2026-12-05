@@ -24,6 +24,9 @@ pub enum Compose {
         thread: String,
         quote: Option<(Anchor, String)>,
     },
+    /// A new Linear issue for `repo`, for pickup rule `rule` (or none):
+    /// its first line is its title, the rest its description.
+    FileIssue { repo: String, rule: Option<usize> },
     /// The prompt for a new worker on `branch`.
     Spawn {
         repo: String,
@@ -39,6 +42,7 @@ impl Compose {
     pub fn file(&self) -> &'static str {
         match self {
             Compose::Spawn { .. } => "prompt.md",
+            Compose::FileIssue { .. } => "issue.md",
             _ => "comment.md",
         }
     }

@@ -9,6 +9,7 @@ use nit_core::names::RepoName;
 
 use crate::pickup::Surveyed;
 use crate::repos::Repo;
+use crate::server::procedures::pickup::rule_infos;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
 pub use nit_api::repos::RepoIssues;
@@ -31,10 +32,13 @@ impl Procedure for RepoIssues {
         let name = RepoName::parse(&self.repo)?;
         Repo::named(&name, &ctx.state.db).await?;
         let board = Surveyed::board(&name, ctx.state).await;
+        let config = ctx.state.config().await.ok();
+        let rules = rule_infos(config.as_ref().and_then(|c| c.pickup().repos.get(&name)));
         Ok(PickupRepo {
             repo: board.repo.to_string(),
             error: board.error,
             issues: board.issues.into_iter().map(PickupIssue::from).collect(),
+            rules,
         })
     }
 }

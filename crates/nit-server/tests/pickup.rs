@@ -272,3 +272,64 @@ async fn a_repo_with_no_linear_team_says_so_in_its_issues() {
     let error = board["error"].as_str().unwrap();
     assert!(error.contains("names no Linear team"), "{error}");
 }
+
+const FILING_RULES: &str = "\
+[[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
+[[repos.app.pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"hard\"]\n\
+any = [{ assignee = \"none\", max_priority = \"low\" }, { assignee = \"bob@example.com\" }]\n\
+[[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"bot\", \"big\"]\n";
+
+#[tokio::test]
+async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_once() {
+    let server = with_rules(vec![], 3, FILING_RULES).await;
+    let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
+    assert_eq!(board["rules"][1]["agent"], "sonnet", "{board}");
+    assert_eq!(
+        board["rules"][1]["says"],
+        "bot · not hard · unassigned, at most low | bob@example.com"
+    );
+    assert_eq!(board["rules"][1]["alternatives"], 2);
+
+    let new = |rule: Option<usize>, alternative: Option<usize>| {
+        json!({ "repo": "app", "title": "Add a thing", "description": "So that.",
+                "rule": rule, "alternative": alternative })
+    };
+    let filed = server.ok("issue_new", new(Some(2), None)).await;
+    assert_eq!(
+        (&filed["rule"], &filed["agent"]),
+        (&json!(2), &json!("sonnet")),
+        "{filed}"
+    );
+    let id = filed["identifier"].as_str().unwrap().to_string();
+    let issue = server.ok("issue_get", json!({ "issue": id })).await;
+    assert_eq!(issue["labels"], json!(["bot"]), "{issue}");
+    assert_eq!(issue["priority"], 4, "low");
+    assert_eq!(issue["description"], "So that.");
+
+    // Its other alternative: assigned to a person; a label Linear hasn't
+    // got is made.
+    let to_bob = server.ok("issue_new", new(Some(2), Some(2))).await;
+    let issue = server
+        .ok("issue_get", json!({ "issue": to_bob["identifier"] }))
+        .await;
+    assert_eq!(issue["priority"], 0, "{issue}");
+    let hard = server.ok("issue_new", new(Some(1), None)).await;
+    let issue = server
+        .ok("issue_get", json!({ "issue": hard["identifier"] }))
+        .await;
+    assert_eq!(issue["labels"], json!(["hard"]), "{issue}");
+    assert_eq!(hard["agent"], "opus");
+
+    // No rule: nothing is asked to take it.
+    let plain = server.ok("issue_new", new(None, None)).await;
+    assert!(plain["rule"].is_null(), "{plain}");
+
+    // Rule 3 would always be taken by rule 2 first: refused, not filed.
+    let refused = server.call("issue_new", new(Some(3), None)).await;
+    assert!(
+        refused.to_string().contains("rule 2 comes first"),
+        "{refused}"
+    );
+    let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
+    assert_eq!(board["issues"].as_array().unwrap().len(), 4, "{board}");
+}

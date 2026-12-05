@@ -32,8 +32,10 @@ pub const MCP_CATALOGUE: &[&str] = &[
     threads::close::NAME,
     linear::issue_get::NAME,
     linear::issue_ls::NAME,
+    linear::issue_new::NAME,
     server::info::NAME,
     repos::ls::NAME,
+    repos::issues::NAME,
     worktrees::ls::NAME,
 ];
 

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use nit_api::pickup::{PickupDecision, PickupIssue, PickupLsOutput, PickupRepo};
 
+use super::rule_infos;
 use crate::pickup::{Considered, Decision, Survey};
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
 
@@ -52,6 +53,7 @@ impl Procedure for PickupLs {
         let survey = Survey::take(ctx.state)
             .await
             .map_err(ProcedureError::Failed)?;
+        let config = ctx.state.config().await.ok();
         Ok(PickupLsOutput {
             max_workers: survey.max_workers,
             active: survey.active,
@@ -59,6 +61,11 @@ impl Procedure for PickupLs {
                 .repos
                 .into_iter()
                 .map(|repo| PickupRepo {
+                    rules: rule_infos(
+                        config
+                            .as_ref()
+                            .and_then(|c| c.pickup().repos.get(&repo.repo)),
+                    ),
                     repo: repo.repo.to_string(),
                     error: repo.error,
                     issues: repo.issues.into_iter().map(PickupIssue::from).collect(),

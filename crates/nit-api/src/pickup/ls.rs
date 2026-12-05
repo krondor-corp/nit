@@ -52,6 +52,23 @@ pub struct PickupRepo {
     /// In the order Linear has them on the board, which is the order
     /// they are picked up in.
     pub issues: Vec<PickupIssue>,
+    /// Its pickup rules, in the order they are tried.
+    #[serde(default)]
+    pub rules: Vec<RuleInfo>,
+}
+
+/// A pickup rule, in brief.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RuleInfo {
+    /// Counting from 1.
+    pub rule: usize,
+    pub agent: String,
+    /// Its workers open their PRs as drafts.
+    pub draft: bool,
+    /// What it takes: `bot · not design · unassigned, at most low | yours`.
+    pub says: String,
+    /// How many alternatives (`any`) it has: one of them must hold.
+    pub alternatives: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

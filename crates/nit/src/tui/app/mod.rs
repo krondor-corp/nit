@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use nit_api::agents::AgentLs;
+use nit_api::linear::IssueNew;
 use nit_api::repos::RepoIssues;
 use nit_api::reviews::{ReviewDiscard, ReviewFind, ReviewInfo, ReviewLs, ReviewSend, ReviewStart};
 use nit_api::threads::{
@@ -474,8 +475,7 @@ impl App {
             return None;
         }
         if self.new_work.is_some() {
-            self.new_work_key(action);
-            return None;
+            return self.new_work_key(action);
         }
         match action {
             Action::Quit => self.quit = true,
@@ -1090,6 +1090,27 @@ impl App {
                     self.page = Page::Thread(self.conversation_or_reload());
                 }
             }
+            Compose::FileIssue { repo, rule } => {
+                let (title, description) = match body.split_once('\n') {
+                    Some((title, rest)) => (title.trim(), rest.trim()),
+                    None => (body.trim(), ""),
+                };
+                let filed = self.client.call(&IssueNew {
+                    repo,
+                    title: title.trim_start_matches('#').trim().to_string(),
+                    description: description.to_string(),
+                    rule,
+                    alternative: None,
+                })?;
+                self.say(match (filed.rule, filed.agent) {
+                    (Some(rule), Some(agent)) => format!(
+                        "filed {}: rule {rule} takes it, {agent} starts on it",
+                        filed.identifier
+                    ),
+                    _ => format!("filed {}: no rule takes it", filed.identifier),
+                });
+                self.open_new_work();
+            }
             Compose::Spawn {
                 repo,
                 branch,
@@ -1360,10 +1381,8 @@ impl App {
     }
 
     /// A key on the new-work screen.
-    fn new_work_key(&mut self, action: Action) {
-        let Some(work) = self.new_work.as_mut() else {
-            return;
-        };
+    fn new_work_key(&mut self, action: Action) -> Option<Outside> {
+        let work = self.new_work.as_mut()?;
         match action {
             Action::Quit => self.quit = true,
             Action::Help => self.help = true,
@@ -1374,11 +1393,32 @@ impl App {
             Action::HalfPageUp => work.move_by(-10),
             Action::Top => work.move_by(isize::MIN / 2),
             Action::Bottom => work.move_by(isize::MAX / 2),
+            Action::Agent if work.pick() == Pick::NewIssue => work.next_rule(),
             Action::Agent => work.next_agent(),
             Action::Draft => work.draft = !work.draft,
             Action::Update | Action::NewWork => self.open_new_work(),
             Action::Open => match work.pick() {
                 Pick::Task => work.branch = Some(String::new()),
+                Pick::NewIssue => {
+                    let rule = work.rule;
+                    let whose = match rule.and_then(|n| work.board.rules.get(n - 1)) {
+                        Some(rule) => {
+                            format!("for rule {} ({}: {})", rule.rule, rule.agent, rule.says)
+                        }
+                        None => "for no rule: nothing picks it up".to_string(),
+                    };
+                    let heading = format!(
+                        "A new issue for {}, {whose}. Its first line is its title.",
+                        work.repo
+                    );
+                    return Some(Outside::Write {
+                        template: Compose::template(&heading, ""),
+                        compose: Compose::FileIssue {
+                            repo: work.repo.clone(),
+                            rule,
+                        },
+                    });
+                }
                 Pick::Issue(issue) => {
                     let spawn = WorkerSpawn {
                         repo: work.repo.clone(),
@@ -1396,6 +1436,7 @@ impl App {
             },
             _ => self.say("on new work: enter starts it · a agent · d draft · esc back"),
         }
+        None
     }
 
     /// On the worker just started, out of new work.

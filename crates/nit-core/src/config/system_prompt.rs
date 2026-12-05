@@ -26,6 +26,10 @@ Where you are
 What you can call
 - `nit issue show` prints your Linear issue and the full text of the
   documents it links to. `nit issue show <ID>` prints another.
+- Work you find that is outside your task: file it as a Linear issue
+  with nit's `issue_new` tool rather than doing it. Name one of the
+  repo's pickup rules (`repo_issues` lists them) and that rule's agent
+  starts on it; leave the rule out to leave it for a person.
 - `gh` is the GitHub command line, already signed in.
 - The repository's own guide (AGENTS.md or CLAUDE.md) says how to build,
   test and check this project. Read it first.

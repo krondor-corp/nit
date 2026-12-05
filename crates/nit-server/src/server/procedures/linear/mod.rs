@@ -3,6 +3,7 @@
 
 pub mod issue_get;
 pub mod issue_ls;
+pub mod issue_new;
 
 use nit_api::linear::{BlockerInfo, DocumentInfo, IssueInfo};
 use nit_core::names::IssueId;

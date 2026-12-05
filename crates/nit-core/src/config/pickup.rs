@@ -53,6 +53,27 @@ pub enum Priority {
 }
 
 impl Priority {
+    /// Linear's number for it: 0 is none, 1 urgent, 4 low.
+    pub fn to_linear(self) -> u8 {
+        match self {
+            Priority::None => 0,
+            Priority::Urgent => 1,
+            Priority::High => 2,
+            Priority::Medium => 3,
+            Priority::Low => 4,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Priority::None => "none",
+            Priority::Low => "low",
+            Priority::Medium => "medium",
+            Priority::High => "high",
+            Priority::Urgent => "urgent",
+        }
+    }
+
     /// Linear's number for a priority: 0 is none, 1 urgent, 4 low.
     pub fn from_linear(number: u8) -> Self {
         match number {
@@ -151,6 +172,122 @@ impl Rule {
     pub fn matches(&self, issue: &Candidate<'_>) -> bool {
         self.all.hold(issue) && (self.any.is_empty() || self.any.iter().any(|c| c.hold(issue)))
     }
+
+    /// What an issue filed for this rule must be for it to match: its
+    /// conditions, with alternative `alternative` of `any` (counting from
+    /// 1; the first if none is named). Why it can't be met, if it can't.
+    pub fn to_meet(&self, alternative: Option<usize>) -> Result<Meets, String> {
+        let alt = match (alternative, self.any.as_slice()) {
+            (_, []) => Conditions::default(),
+            (None, [first, ..]) => first.clone(),
+            (Some(n), any) => any
+                .get(n.wrapping_sub(1))
+                .cloned()
+                .ok_or_else(|| format!("the rule has {} alternatives, not {n}", any.len()))?,
+        };
+        let mut labels: Vec<String> = Vec::new();
+        for label in self.all.labels.iter().chain(&alt.labels) {
+            if !labels.iter().any(|l| l.eq_ignore_ascii_case(label)) {
+                labels.push(label.clone());
+            }
+        }
+        let refused = self.all.not_labels.iter().chain(&alt.not_labels);
+        if let Some(both) = refused
+            .clone()
+            .find(|no| labels.iter().any(|l| l.eq_ignore_ascii_case(no)))
+        {
+            return Err(format!("it needs the label `{both}` and must not have it"));
+        }
+        let assignee = match (self.all.assignee.as_deref(), alt.assignee.as_deref()) {
+            (Some(a), Some(b)) if a != "any" && b != "any" && !a.eq_ignore_ascii_case(b) => {
+                return Err(format!("it must be assigned to both `{a}` and `{b}`"))
+            }
+            (_, Some(who)) | (Some(who), None) => Assign::from_rule(who),
+            (None, None) => Assign::Nobody,
+        };
+        let least = self.all.min_priority.max(alt.min_priority);
+        let most = match (self.all.max_priority, alt.max_priority) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let priority = match (least, most) {
+            (Some(least), Some(most)) if least > most => {
+                return Err(format!(
+                    "its priority must be at least {} and at most {}",
+                    least.as_str(),
+                    most.as_str()
+                ))
+            }
+            (Some(least), _) => least,
+            (None, Some(most)) => most,
+            (None, None) => Priority::None,
+        };
+        Ok(Meets {
+            labels,
+            assignee,
+            priority,
+        })
+    }
+
+    /// In brief, what it takes: `bot · not needs-design · unassigned,
+    /// at most low | bot@example.com`.
+    pub fn says(&self) -> String {
+        let mut parts = describe(&self.all);
+        let any: Vec<String> = self.any.iter().map(|c| describe(c).join(", ")).collect();
+        if !any.is_empty() {
+            parts.push(any.join(" | "));
+        }
+        match parts.is_empty() {
+            true => "any issue".to_string(),
+            false => parts.join(" · "),
+        }
+    }
+}
+
+fn describe(c: &Conditions) -> Vec<String> {
+    let mut parts: Vec<String> = c.labels.clone();
+    parts.extend(c.not_labels.iter().map(|l| format!("not {l}")));
+    match c.assignee.as_deref() {
+        Some("none") => parts.push("unassigned".to_string()),
+        Some("me") => parts.push("yours".to_string()),
+        Some("any") | None => {}
+        Some(who) => parts.push(who.to_string()),
+    }
+    if let Some(least) = c.min_priority {
+        parts.push(format!("at least {}", least.as_str()));
+    }
+    if let Some(most) = c.max_priority {
+        parts.push(format!("at most {}", most.as_str()));
+    }
+    parts
+}
+
+/// Who an issue filed for a rule is assigned to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Assign {
+    Nobody,
+    /// Whoever the Linear key is.
+    Me,
+    /// A person, by email or name.
+    Person(String),
+}
+
+impl Assign {
+    fn from_rule(who: &str) -> Self {
+        match who {
+            "none" | "any" => Assign::Nobody,
+            "me" => Assign::Me,
+            who => Assign::Person(who.to_string()),
+        }
+    }
+}
+
+/// What an issue must be for a rule to take it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Meets {
+    pub labels: Vec<String>,
+    pub assignee: Assign,
+    pub priority: Priority,
 }
 
 /// A repo's settings, under `[repos.<name>]`: how its worktrees are set
@@ -209,6 +346,47 @@ impl Pickup {
     /// Whether there is anything for pickup to do.
     pub fn is_on(&self) -> bool {
         self.repos.values().any(|repo| !repo.pickup.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod meets_tests {
+    use super::*;
+
+    fn rule(toml: &str) -> Rule {
+        toml::from_str(&format!("agent = \"opus\"\n{toml}")).unwrap()
+    }
+
+    #[test]
+    fn a_rule_says_what_an_issue_must_be_to_be_taken_by_it() {
+        let rule = rule(
+            "labels = [\"bot\"]\nnot_labels = [\"design\"]\n\
+             any = [{ assignee = \"none\", max_priority = \"low\" }, \
+                    { assignee = \"me\", labels = [\"hard\"], min_priority = \"high\" }]",
+        );
+        assert_eq!(
+            rule.to_meet(None),
+            Ok(Meets {
+                labels: vec!["bot".into()],
+                assignee: Assign::Nobody,
+                priority: Priority::Low,
+            })
+        );
+        assert_eq!(
+            rule.to_meet(Some(2)),
+            Ok(Meets {
+                labels: vec!["bot".into(), "hard".into()],
+                assignee: Assign::Me,
+                priority: Priority::High,
+            })
+        );
+        assert!(rule.to_meet(Some(3)).is_err());
+        assert_eq!(
+            rule.says(),
+            "bot · not design · unassigned, at most low | hard, yours, at least high"
+        );
+        let impossible = self::rule("labels = [\"x\"]\nnot_labels = [\"X\"]");
+        assert!(impossible.to_meet(None).is_err());
     }
 }
 
