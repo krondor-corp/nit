@@ -19,14 +19,19 @@ use crate::names::CommitId;
 
 /// The refs snapshots are kept under.
 const REFS: &str = "refs/nit/snapshots";
-/// Who a snapshot says made it. It is never pushed or shown as a commit
-/// of the branch; a fixed name means one can be made in a repo with no
-/// identity set.
-const WHO: [(&str, &str); 4] = [
+/// Who a snapshot says made it, and when. It is never pushed or shown
+/// as a commit of the branch: a fixed name means one can be made in a
+/// repo with no identity set, and a fixed date that a snapshot is its
+/// contents. The same worktree on the same `HEAD` is the same commit,
+/// however often it is looked at, so a comment's lines stay on the
+/// snapshot being looked at until the code changes.
+const WHO: [(&str, &str); 6] = [
     ("GIT_AUTHOR_NAME", "nit"),
     ("GIT_AUTHOR_EMAIL", "nit@localhost"),
+    ("GIT_AUTHOR_DATE", "2000-01-01T00:00:00+0000"),
     ("GIT_COMMITTER_NAME", "nit"),
     ("GIT_COMMITTER_EMAIL", "nit@localhost"),
+    ("GIT_COMMITTER_DATE", "2000-01-01T00:00:00+0000"),
 ];
 /// How every diff is asked for: the same shape whatever the person's git
 /// config says (`diff.noprefix`, `diff.mnemonicPrefix`, a color or an

@@ -415,6 +415,9 @@ fn a_snapshot_holds_the_worktree_as_it_is_and_changes_nothing_in_it() {
     assert!(diff.contains("+edited"), "{diff}");
     assert!(diff.contains("+fn new() {}"), "{diff}");
 
+    // Looked at again with nothing changed: the same snapshot.
+    assert_eq!(Snapshot::take(wt, "w1").unwrap(), first);
+
     // A later one shows only what changed since.
     fs::write(wt.join("new.rs"), "fn new() {}\nfn more() {}\n").unwrap();
     let second = Snapshot::take(wt, "w1").unwrap();
