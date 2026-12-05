@@ -324,3 +324,23 @@ fn a_message_that_changed_nothing_does_not_open() {
     app.handle(Action::Open);
     assert!(matches!(app.page, Page::Thread(_)));
 }
+
+#[test]
+fn a_review_is_thrown_away_only_by_x_twice_and_any_other_key_keeps_it() {
+    let mut app = app();
+    app.page = Page::Threads;
+    let worker = app.worker().unwrap().id.clone();
+    let review: ReviewInfo = serde_json::from_value(json!({
+        "id": "r1", "repo": "app", "branch": "a", "state": "open", "threads": ["t9"],
+        "created_at": "",
+    }))
+    .unwrap();
+    app.reviews.insert(worker.clone(), review);
+
+    app.handle(Action::DiscardReview);
+    assert!(app.discarding);
+    app.handle(Action::Down);
+    assert!(!app.discarding);
+    assert_eq!(app.status.text, "kept the review");
+    assert!(app.reviews.contains_key(&worker));
+}

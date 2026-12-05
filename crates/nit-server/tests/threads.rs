@@ -587,3 +587,34 @@ async fn a_thread_s_state_is_what_its_history_reduces_to_through_every_change() 
     assert_eq!(reduce(&chain), Some(ThreadState::Ignored));
     assert_eq!(last["state"], "ignored");
 }
+
+#[tokio::test]
+async fn a_review_thrown_away_takes_what_was_held_in_it_and_nothing_reaches_the_agent() {
+    let (server, worker) = worker().await;
+    let worker_s = json!({ "repo": "app", "branch": "a" });
+    let review = server.ok("review_start", worker_s.clone()).await;
+    let comment =
+        json!({ "repo": "app", "branch": "a", "body": "never mind", "path": "README.md" });
+    server.ok("thread_comment", comment).await;
+
+    let discarded = server
+        .ok("review_discard", json!({ "review": review["id"] }))
+        .await;
+    assert_eq!(discarded["threads"], 1);
+    assert!(server.ok("review_find", worker_s.clone()).await["review"].is_null());
+    let listed = server.ok("thread_ls", json!({})).await;
+    assert_eq!(listed["threads"], json!([]), "{listed}");
+    assert!(stop(&server, &worker).await["hold"].is_null());
+
+    // A sent one can't be.
+    let review = server.ok("review_start", worker_s).await;
+    let comment = json!({ "repo": "app", "branch": "a", "body": "this one", "path": "README.md" });
+    server.ok("thread_comment", comment).await;
+    server
+        .ok("review_send", json!({ "review": review["id"] }))
+        .await;
+    let refused = server
+        .call("review_discard", json!({ "review": review["id"] }))
+        .await;
+    assert!(refused.to_string().contains("sent already"), "{refused}");
+}

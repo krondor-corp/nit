@@ -2,12 +2,14 @@
 //! held while it is written and delivered together when it is sent.
 //! Each thread in it is answered on its own.
 
+pub mod discard;
 pub mod find;
 mod info;
 pub mod send;
 pub mod start;
 mod state;
 
+pub use discard::{ReviewDiscard, ReviewDiscarded};
 pub use find::{ReviewFind, ReviewFindOutput};
 pub use info::ReviewInfo;
 pub use send::ReviewSend;

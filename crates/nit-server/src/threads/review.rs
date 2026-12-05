@@ -130,6 +130,26 @@ impl Review {
         Ok(ids.into_iter().map(|(id,)| id.into()).collect())
     }
 
+    /// Throw it away, with the threads held in it (their messages and
+    /// history go with them): none of them was given to the agent. How
+    /// many threads went.
+    pub async fn discard(self, db: &Database) -> Result<usize, ReviewError> {
+        if self.state() == ReviewState::Sent {
+            return Err(ReviewError::Sent(self.id()));
+        }
+        let mut tx = db.begin().await?;
+        let gone = sqlx::query("DELETE FROM threads WHERE review_id = ?")
+            .bind(self.id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM reviews WHERE id = ?")
+            .bind(self.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(gone.rows_affected() as usize)
+    }
+
     /// Send it: its threads may now be delivered.
     pub async fn send(&mut self, db: &Database) -> Result<(), ReviewError> {
         if self.state() == ReviewState::Sent {

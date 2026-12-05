@@ -32,7 +32,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use nit_api::agents::AgentLs;
 use nit_api::repos::RepoIssues;
-use nit_api::reviews::{ReviewFind, ReviewInfo, ReviewSend, ReviewStart};
+use nit_api::reviews::{ReviewDiscard, ReviewFind, ReviewInfo, ReviewSend, ReviewStart};
 use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
@@ -165,6 +165,8 @@ pub struct App {
     left_changes: Option<(String, ChangesPage)>,
     /// Where a conversation opened from a file's diff goes back to.
     back_to: Option<Page>,
+    /// `X` was pressed once: the next `X` throws the review away.
+    pub discarding: bool,
     /// The cursor in the worker's threads.
     /// The cursor in the worker's threads, as listed (`thread_rows`).
     pub threads_at: usize,
@@ -198,6 +200,7 @@ impl App {
             page: Page::Workers,
             left_changes: None,
             back_to: None,
+            discarding: false,
             threads_at: 0,
             show_resolved: false,
             reviews: HashMap::new(),
@@ -457,6 +460,10 @@ impl App {
     /// Do what `action` asks: something for the loop to do off the
     /// screen, if it needs that.
     pub fn handle(&mut self, action: Action) -> Option<Outside> {
+        // Throwing a review away is confirmed by X again, and nothing else.
+        if action != Action::DiscardReview && mem::take(&mut self.discarding) {
+            self.say("kept the review");
+        }
         if self.help {
             self.help = false;
             return None;
@@ -535,6 +542,8 @@ impl App {
                     self.next_file(back);
                 }
                 Action::Review => self.review(),
+                Action::SendReview => self.send_review(),
+                Action::DiscardReview => self.discard_review(),
                 Action::Update => self.update(),
                 _ => {}
             },
@@ -1086,7 +1095,8 @@ impl App {
         }
     }
 
-    /// `R`, on the worker's changes: start a review, or send the open one.
+    /// `R`, on the worker's changes: start a review. Comments on the
+    /// worker are held in it until it is sent (`s`) or thrown away (`X`).
     fn review(&mut self) {
         if !matches!(
             self.page,
@@ -1100,30 +1110,74 @@ impl App {
         let Some(worker) = self.worker().cloned() else {
             return;
         };
-        let open = self.reviews.get(&worker.id).map(|review| review.id.clone());
-        let result = match open {
-            None => self
-                .client
-                .call(&ReviewStart {
-                    repo: worker.repo.clone(),
-                    branch: worker.branch.clone(),
-                })
-                .map(|review| {
-                    self.reviews.insert(worker.id.clone(), review);
-                    "review started: comments are held in it until you send it (R)".to_string()
-                }),
-            Some(review) => self.client.call(&ReviewSend { review }).map(|review| {
-                self.reviews.remove(&worker.id);
-                match review.threads.len() {
-                    1 => "review sent: 1 thread".to_string(),
-                    n => format!("review sent: {n} threads"),
-                }
-            }),
+        if self.reviews.contains_key(&worker.id) {
+            return self.say("a review is open: s sends it, X throws it away");
+        }
+        let started = self.client.call(&ReviewStart {
+            repo: worker.repo.clone(),
+            branch: worker.branch.clone(),
+        });
+        match started {
+            Ok(review) => {
+                self.reviews.insert(worker.id.clone(), review);
+                self.say("review started: comments are held in it until you send it (s)");
+            }
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// The worker's open review, by id, if it has one.
+    fn open_review(&self) -> Option<(String, String)> {
+        let worker = self.worker()?;
+        let review = self.reviews.get(&worker.id)?;
+        Some((worker.id.clone(), review.id.clone()))
+    }
+
+    /// `s`: send the worker's open review.
+    fn send_review(&mut self) {
+        let Some((worker, review)) = self.open_review() else {
+            return self.say("no review open: R starts one, on the worker's changes");
         };
-        match result {
-            Ok(said) => {
-                self.say(said);
+        match self.client.call(&ReviewSend { review }) {
+            Ok(sent) => {
+                self.reviews.remove(&worker);
+                self.say(match sent.threads.len() {
+                    1 => "review sent: 1 comment".to_string(),
+                    n => format!("review sent: {n} comments"),
+                });
                 self.reread();
+            }
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// `X`, twice: throw the worker's open review away, with what is held
+    /// in it.
+    fn discard_review(&mut self) {
+        let Some((worker, review)) = self.open_review() else {
+            return self.say("no review open");
+        };
+        if !self.discarding {
+            self.discarding = true;
+            // What is held in it now, not when it was last read.
+            if let Some(info) = self.worker().cloned() {
+                self.find_review(&info);
+            }
+            let held = self.reviews.get(&worker).map_or(0, |r| r.threads.len());
+            let what = match held {
+                0 => "the review".to_string(),
+                1 => "the review and its 1 comment".to_string(),
+                n => format!("the review and its {n} comments"),
+            };
+            return self.say(format!("X again throws away {what}"));
+        }
+        self.discarding = false;
+        match self.client.call(&ReviewDiscard { review }) {
+            Ok(_) => {
+                self.reviews.remove(&worker);
+                self.say("review thrown away");
+                self.reread();
+                self.place_threads();
             }
             Err(error) => self.fail(error.to_string()),
         }

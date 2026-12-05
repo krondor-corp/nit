@@ -30,8 +30,12 @@ pub enum Action {
     Reply,
     Resolve,
     Ignore,
-    /// Start a review, or send the open one.
+    /// Start a review: comments are held in it until it is sent.
     Review,
+    /// Send the open review.
+    SendReview,
+    /// Throw the open review away (twice, to be sure).
+    DiscardReview,
     /// Look again: a new snapshot of the worker.
     Update,
     /// Open the worker's session in its multiplexer.
@@ -70,7 +74,9 @@ pub const HELP: &[(&str, &str)] = &[
     ("i", "ignore the thread"),
     ("t", "changed files as a list, or a tree"),
     ("] [", "next, previous file"),
-    ("R", "start a review on the worker's changes, or send it"),
+    ("R", "start a review: comments are held until you send it"),
+    ("s", "send the open review"),
+    ("X", "throw the open review away (X again to be sure)"),
     ("u", "look again (a new snapshot)"),
     ("o", "open the worker's session"),
     ("P", "open the worker's PR in your browser"),
@@ -112,6 +118,8 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('i') => Action::Ignore,
         KeyCode::Char('d') => Action::Draft,
         KeyCode::Char('R') => Action::Review,
+        KeyCode::Char('s') => Action::SendReview,
+        KeyCode::Char('X') => Action::DiscardReview,
         KeyCode::Char('u') => Action::Update,
         KeyCode::Char('o') => Action::Session,
         KeyCode::Char('P') => Action::OpenPr,

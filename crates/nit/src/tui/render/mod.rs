@@ -74,9 +74,15 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         ]);
         return frame.render_widget(Paragraph::new(line), area);
     }
+    let reviewing = app
+        .worker()
+        .is_some_and(|worker| app.reviews.contains_key(&worker.id));
     let hint = match (&app.new_work, &app.page) {
         (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Workers) => "enter open · S new · o session · P PR · p repo · ? help",
+        (None, Page::Threads) if reviewing => {
+            "enter open · c comment · s send review · X discard · tab changes · ? help"
+        }
         (None, Page::Threads) => {
             "enter open · c comment · tab changes · P PR · p repo · S new · ? help"
         }
@@ -87,6 +93,12 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             _ => "enter changes · c reply · x resolve · esc back · ? help",
         },
         (None, Page::Changes(page)) => match (&page.of, page.open.is_some()) {
+            (DiffOf::Worker, false) if reviewing => {
+                "enter open · t tree · c comment · s send review · X discard · ? help"
+            }
+            (DiffOf::Worker, true) if reviewing => {
+                "v select · c comment · s send review · X discard · ] [ file · ? help"
+            }
             (DiffOf::Worker, false) => {
                 "enter open · t tree · c comment · R review · tab threads · ? help"
             }

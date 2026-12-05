@@ -318,6 +318,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<reviews::start::ReviewStart>()
         .with::<reviews::find::ReviewFind>()
         .with::<reviews::send::ReviewSend>()
+        .with::<reviews::discard::ReviewDiscard>()
         .build()
 }
 
