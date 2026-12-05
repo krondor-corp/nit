@@ -622,6 +622,10 @@ impl App {
                     });
                 };
                 let changes = Changes::new(step.to, step.from, &step.diff);
+                // Nothing changed: nothing to open.
+                if changes.files.is_empty() {
+                    return;
+                }
                 let Page::Thread(conversation) = mem::replace(&mut self.page, Page::Threads) else {
                     return;
                 };

@@ -292,3 +292,22 @@ fn what_just_happened_is_shown_for_a_few_seconds_and_what_went_wrong_for_longer(
     assert_eq!(app.status.shown(now + Duration::from_secs(5)), "no");
     assert_eq!(app.status.shown(now + Duration::from_secs(9)), "");
 }
+
+#[test]
+fn a_message_that_changed_nothing_does_not_open() {
+    let mut app = app();
+    let none = Step {
+        from: "s1".into(),
+        to: "s2".into(),
+        diff: String::new(),
+        summary: "no changes".into(),
+    };
+    app.page = Page::Thread(Conversation {
+        thread: "t1".into(),
+        at: 0,
+        steps: vec![Some(none)],
+        now: None,
+    });
+    app.handle(Action::Open);
+    assert!(matches!(app.page, Page::Thread(_)));
+}
