@@ -257,7 +257,7 @@ impl Thread {
                 Some(quote.as_str()),
             ),
         };
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_write().await?;
         sqlx::query(&format!(
             "INSERT INTO threads ({COLUMNS}) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, NULL, ?, ?, ?, ?)"
@@ -420,7 +420,7 @@ impl Thread {
         worktree: Uuid,
         db: &Database,
     ) -> Result<Vec<Self>, sqlx::Error> {
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_write().await?;
         let ids: Vec<(DbUuid,)> = sqlx::query_as(&format!(
             "SELECT t.id FROM threads t {DELIVERABLE} ORDER BY t.created_at, t.rowid"
         ))
@@ -518,6 +518,19 @@ impl Thread {
         Ok(())
     }
 
+    /// nit says something in it that changes nothing about where it is
+    /// (a reply that could not be posted): for you to see.
+    pub async fn note(&mut self, note: &str, db: &Database) -> Result<(), sqlx::Error> {
+        Message::create(self.id(), &Said::just(Author::Nit, note), &**db).await?;
+        sqlx::query("UPDATE threads SET unread = 1, updated_at = ? WHERE id = ?")
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        *self = Self::by_id(self.id, db).await?;
+        Ok(())
+    }
+
     /// You say more: it goes back to the agent, reopened if it was closed.
     pub async fn follow_up(&mut self, said: &Said<'_>, db: &Database) -> Result<(), sqlx::Error> {
         let by = Actor {
@@ -566,7 +579,7 @@ impl Thread {
         said: &Said<'_>,
         db: &Database,
     ) -> Result<(), ThreadError> {
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_write().await?;
         // Checked in the transaction, not on what was read before it: an
         // answer racing a close must not land on a closed thread.
         self.state = sqlx::query_scalar("SELECT state FROM threads WHERE id = ?")
@@ -622,7 +635,7 @@ impl Thread {
         said: Option<&Said<'_>>,
         db: &Database,
     ) -> Result<Option<Uuid>, sqlx::Error> {
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_write().await?;
         let from: DbText<ThreadState> =
             sqlx::query_scalar("SELECT state FROM threads WHERE id = ?")
                 .bind(self.id)

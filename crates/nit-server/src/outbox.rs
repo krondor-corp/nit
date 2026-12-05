@@ -8,7 +8,10 @@
 //! thread with one already in flight), posts it, and marks it sent. So
 //! each action is posted once, and a thread's in the order they were
 //! written. A post that fails goes back to pending, to be tried again,
-//! and after [`MOST_TRIES`] is failed, with why.
+//! and after [`MOST_TRIES`] is failed, with why: said in its thread, and
+//! the thread's later actions wait behind it (a thread is not resolved
+//! without the reply that says why). A post that could not be tried at
+//! all (no GitHub login, GitHub unreachable) is not a try.
 //!
 //! NOTE(canonical): everything nit posts to GitHub goes through here.
 
@@ -64,6 +67,28 @@ impl FromStr for Kind {
     }
 }
 
+/// Where a row is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Pending,
+    /// Claimed by a sender.
+    Sending,
+    Sent,
+    /// Out of tries.
+    Failed,
+}
+
+impl State {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            State::Pending => "pending",
+            State::Sending => "sending",
+            State::Sent => "sent",
+            State::Failed => "failed",
+        }
+    }
+}
+
 /// A row claimed to be sent.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Entry {
@@ -110,24 +135,29 @@ impl Outbox {
         Ok(())
     }
 
-    /// The oldest pending action of a thread with none in flight, now
-    /// claimed: no other sender will have it.
+    /// The oldest pending action of a thread with none in flight and
+    /// none failed, now claimed: no other sender will have it.
     pub async fn claim(db: &Database) -> Result<Option<Entry>, sqlx::Error> {
         sqlx::query_as(
-            "UPDATE outbox SET state = 'sending', attempts = attempts + 1 \
+            "UPDATE outbox SET state = ?1, attempts = attempts + 1 \
              WHERE id = ( \
-               SELECT id FROM outbox WHERE state = 'pending' \
-               AND thread_id NOT IN (SELECT thread_id FROM outbox WHERE state = 'sending') \
+               SELECT id FROM outbox WHERE state = ?2 \
+               AND thread_id NOT IN \
+                 (SELECT thread_id FROM outbox WHERE state IN (?1, ?3)) \
                ORDER BY id LIMIT 1 \
-             ) AND state = 'pending' \
+             ) AND state = ?2 \
              RETURNING id, thread_id, message_id, kind, attempts",
         )
+        .bind(State::Sending.as_str())
+        .bind(State::Pending.as_str())
+        .bind(State::Failed.as_str())
         .fetch_optional(&**db)
         .await
     }
 
     pub async fn sent(entry: &Entry, db: &Database) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE outbox SET state = 'sent', error = NULL, sent_at = ? WHERE id = ?")
+        sqlx::query("UPDATE outbox SET state = ?, error = NULL, sent_at = ? WHERE id = ?")
+            .bind(State::Sent.as_str())
             .bind(Utc::now())
             .bind(entry.id)
             .execute(&**db)
@@ -136,14 +166,27 @@ impl Outbox {
     }
 
     /// It could not be posted: tried again later, or, out of tries,
-    /// failed.
-    pub async fn not_sent(entry: &Entry, error: &str, db: &Database) -> Result<(), sqlx::Error> {
-        let state = match entry.attempts >= MOST_TRIES {
-            true => "failed",
-            false => "pending",
+    /// failed. Whether it is failed.
+    pub async fn not_sent(entry: &Entry, error: &str, db: &Database) -> Result<bool, sqlx::Error> {
+        let failed = entry.attempts >= MOST_TRIES;
+        let state = match failed {
+            true => State::Failed,
+            false => State::Pending,
         };
         sqlx::query("UPDATE outbox SET state = ?, error = ? WHERE id = ?")
-            .bind(state)
+            .bind(state.as_str())
+            .bind(error)
+            .bind(entry.id)
+            .execute(&**db)
+            .await?;
+        Ok(failed)
+    }
+
+    /// It could not be tried (no GitHub login, GitHub unreachable):
+    /// pending again, and not a try.
+    pub async fn release(entry: &Entry, error: &str, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE outbox SET state = ?, attempts = attempts - 1, error = ? WHERE id = ?")
+            .bind(State::Pending.as_str())
             .bind(error)
             .bind(entry.id)
             .execute(&**db)
@@ -155,7 +198,9 @@ impl Outbox {
     /// again. (A post that reached GitHub before the stop is posted again;
     /// a stop is rarer than a race.)
     pub async fn recover(db: &Database) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE outbox SET state = 'pending' WHERE state = 'sending'")
+        sqlx::query("UPDATE outbox SET state = ? WHERE state = ?")
+            .bind(State::Pending.as_str())
+            .bind(State::Sending.as_str())
             .execute(&**db)
             .await?;
         Ok(())

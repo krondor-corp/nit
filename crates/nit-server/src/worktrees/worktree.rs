@@ -205,12 +205,13 @@ impl Worktree {
         Ok(added.rows_affected() == 1)
     }
 
-    /// Every worktree with a worker whose PR is open or not found yet:
-    /// what the PR watch looks at.
+    /// Every worktree with a worker whose PR is open, not found yet, or
+    /// merged: what the PR watch looks at. (A merged PR ends its worker;
+    /// one still here is one whose ending failed, to be tried again.)
     pub async fn ls_watched(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
             "{SELECT} WHERE s.worktree_id IS NOT NULL AND w.path IS NOT NULL \
-             AND (w.pr_state IS NULL OR w.pr_state = 'open') \
+             AND (w.pr_state IS NULL OR w.pr_state IN ('open', 'merged')) \
              ORDER BY r.name, w.created_at"
         ))
         .fetch_all(&**db)
@@ -519,7 +520,7 @@ impl Worktree {
             ),
         };
         let now = Utc::now();
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_write().await?;
         let asked = sqlx::query(&format!(
             "UPDATE worktrees SET state = ?, phase = ?, error = NULL, updated_at = ? \
              WHERE id = ? AND ({free})"

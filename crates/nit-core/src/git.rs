@@ -19,8 +19,19 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
     git_with(dir, &[], args)
 }
 
+/// Run `git <args>` in `dir`; its stdout exactly as written. For what is
+/// read by line (a file's text, a diff): trimming it would drop blank
+/// lines at its start and end, and so move every line after them.
+pub fn git_raw(dir: &Path, args: &[&str]) -> Result<String, GitError> {
+    run(dir, &[], args)
+}
+
 /// [`git`], with `env` set for it: another index file, say.
 pub fn git_with(dir: &Path, env: &[(&str, &OsStr)], args: &[&str]) -> Result<String, GitError> {
+    Ok(run(dir, env, args)?.trim().to_string())
+}
+
+fn run(dir: &Path, env: &[(&str, &OsStr)], args: &[&str]) -> Result<String, GitError> {
     let output = Command::new("git")
         .current_dir(dir)
         .envs(env.iter().copied())
@@ -33,7 +44,7 @@ pub fn git_with(dir: &Path, env: &[(&str, &OsStr)], args: &[&str]) -> Result<Str
             stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
         });
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Whether `git <args>` succeeds in `dir` — for questions git answers with

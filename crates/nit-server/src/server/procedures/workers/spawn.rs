@@ -135,38 +135,57 @@ impl Procedure for WorkerSpawn {
                 }
             }
         };
-        // The task is a thread on the worker, opened with what the agent
-        // is told; a spawn on a worker that has one says it there.
-        let mut task = match &prompt {
-            Some(text) => Some(task(&worktree, text, issue_id.is_some(), ctx).await?),
-            None => None,
-        };
         // The mode the spawn names, else what the worker has (`ready`
         // for a new one).
         let pr_mode = self.pr_mode.unwrap_or_else(|| worktree.pr_mode());
-        let prompt = match (&prompt, &task) {
-            (Some(text), Some(thread)) => Some(format!(
-                "{text}\n\n{}\n\n{}",
-                task_line(thread),
-                pr_line(pr_mode)
-            )),
-            _ => prompt,
-        };
+        // The worker is taken before anything is written for it: a spawn
+        // that is refused (it is busy) leaves nothing said to its agent.
         let wanted = NewAgent {
             parent: parent.as_ref(),
             pr_mode: self.pr_mode,
             agent: agent.as_ref(),
         };
         worktree.want_agent(&wanted, from, db).await?;
-        if let Some(thread) = &mut task {
-            thread.given_at_start(db).await?;
+        // It is `starting` now, and only its setup job moves it on: if
+        // that is never queued, it is failed here rather than left so.
+        let queued = async {
+            // The task is a thread on the worker, opened with what the
+            // agent is told; a spawn on a worker that has one says it
+            // there.
+            let mut task = match &prompt {
+                Some(text) => Some(task(&worktree, text, issue_id.is_some(), ctx).await?),
+                None => None,
+            };
+            let prompt = match (&prompt, &task) {
+                (Some(text), Some(thread)) => Some(format!(
+                    "{text}\n\n{}\n\n{}",
+                    task_line(thread),
+                    pr_line(pr_mode)
+                )),
+                _ => prompt.clone(),
+            };
+            if let Some(thread) = &mut task {
+                thread.given_at_start(db).await?;
+            }
+            if let Some(issue) = &issue_id {
+                worktree.set_issue(issue, db).await?;
+            }
+            worktree
+                .queue_set_up(Want::Agent { prompt }, ctx.state)
+                .await?;
+            Ok::<(), ProcedureError>(())
         }
-        if let Some(issue) = &issue_id {
-            worktree.set_issue(issue, db).await?;
+        .await;
+        if let Err(error) = queued {
+            let why = format!("its setup was never started: {error}");
+            if let Err(e) = worktree.fail(&why, db).await {
+                tracing::warn!(
+                    "{}: {why} (and it could not be marked failed: {e})",
+                    worktree.label()
+                );
+            }
+            return Err(error);
         }
-        worktree
-            .queue_set_up(Want::Agent { prompt }, ctx.state)
-            .await?;
         // Someone is on it now: Linear says so. Queued once the worker
         // is, so an issue is never left started with nobody on it.
         if let Some(issue) = issue_id {

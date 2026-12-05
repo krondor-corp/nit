@@ -37,7 +37,7 @@ pub enum Want {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RemoveError {
-    #[error("`{0}` is still being set up: wait for it to start or fail")]
+    #[error("`{0}` is still being set up: wait for it to start or fail, or remove it anyway with --force")]
     Starting(String),
     #[error("could not end the session: {0}")]
     Session(String),
@@ -314,9 +314,11 @@ impl Worktree {
     /// Take this worktree down: its agent's session if it has one, the
     /// worktree, its row. The branch is kept. A worktree with changes in
     /// it is refused unless `force`, and then nothing has been removed
-    /// but the session.
+    /// but the session. One still being set up is refused too, unless
+    /// `force`: a setup that hangs, or that nothing is running any more,
+    /// must not keep it for good.
     pub async fn remove(self, force: bool, state: &AppState) -> Result<(), RemoveError> {
-        if self.state() == WorktreeState::Starting {
+        if self.state() == WorktreeState::Starting && !force {
             return Err(RemoveError::Starting(self.branch().to_string()));
         }
         if let Some(session) = self.session() {

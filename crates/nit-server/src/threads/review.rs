@@ -147,7 +147,7 @@ impl Review {
         if self.state() == ReviewState::Sent {
             return Err(ReviewError::Sent(self.id()));
         }
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_write().await?;
         let gone = sqlx::query("DELETE FROM threads WHERE review_id = ?")
             .bind(self.id)
             .execute(&mut *tx)

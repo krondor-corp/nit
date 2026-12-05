@@ -18,9 +18,11 @@ use std::io;
 use std::path::Path;
 use std::process::Output;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::process::Command;
+use tokio::time::timeout;
 
 pub use memory::Memory;
 pub use opening::Opening;
@@ -55,7 +57,13 @@ pub enum MuxError {
     Unexpected { program: &'static str, what: String },
     #[error("NIT_MUX is `{0}`: use `rex` or `tmux`")]
     Unknown(String),
+    #[error("{command} did not answer within {}s", ANSWERS_WITHIN.as_secs())]
+    TimedOut { command: String },
 }
+
+/// How long a multiplexer has to answer. One that hangs must not hold
+/// every listing, delivery and setup with it.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(15);
 
 #[async_trait]
 pub trait Multiplexer: Send + Sync {
@@ -93,10 +101,11 @@ pub fn from_config(kind: &str, server: Option<String>) -> Result<Arc<dyn Multipl
 
 /// Run `program args`; its output, or what it said when it failed.
 async fn run(program: &'static str, args: &[&str]) -> Result<Output, MuxError> {
-    let output = Command::new(program)
-        .args(args)
-        .output()
+    let command = || format!("{program} {}", args.join(" "));
+    let asked = Command::new(program).args(args).kill_on_drop(true).output();
+    let output = timeout(ANSWERS_WITHIN, asked)
         .await
+        .map_err(|_| MuxError::TimedOut { command: command() })?
         .map_err(|error| MuxError::Spawn { program, error })?;
     if output.status.success() {
         return Ok(output);
@@ -106,7 +115,7 @@ async fn run(program: &'static str, args: &[&str]) -> Result<Output, MuxError> {
         said = String::from_utf8_lossy(&output.stdout).trim().to_string();
     }
     Err(MuxError::Failed {
-        command: format!("{program} {}", args.join(" ")),
+        command: command(),
         output: said,
     })
 }

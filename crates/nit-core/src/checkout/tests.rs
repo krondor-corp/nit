@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::thread;
 
 use tempfile::TempDir;
 
@@ -439,4 +440,32 @@ fn a_snapshot_holds_the_worktree_as_it_is_and_changes_nothing_in_it() {
     Snapshot::forget(repo.root(), "w1").unwrap();
     assert_eq!(kept(repo.root()), "");
     assert_eq!(Snapshot::of(first.commit().clone()), first);
+}
+
+#[test]
+fn quoted_lines_are_counted_from_the_file_s_first_line_blank_or_not() {
+    let (_dir, repo) = repo();
+    let made = repo
+        .add_worktree(&branch("a"), &CreateOptions::default())
+        .unwrap();
+    let wt = &made.path;
+    fs::write(wt.join("blank.rs"), "\n\nfn third() {}\nfn fourth() {}\n\n").unwrap();
+    let shot = Snapshot::take(wt, "w1").unwrap();
+    assert_eq!(
+        shot.lines(wt, "blank.rs", 3, 3).unwrap().as_deref(),
+        Some("fn third() {}")
+    );
+    // Its last line, blank, is a line too.
+    assert_eq!(
+        shot.lines(wt, "blank.rs", 5, 5).unwrap().as_deref(),
+        Some("")
+    );
+
+    // Two taken at once don't trip over each other's index.
+    let (a, b) = thread::scope(|scope| {
+        let a = scope.spawn(|| Snapshot::take(wt, "w1"));
+        let b = scope.spawn(|| Snapshot::take(wt, "w1"));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert_eq!(a.unwrap(), b.unwrap());
 }

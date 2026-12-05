@@ -221,7 +221,30 @@ impl Config {
                         .to_string(),
                 )),
             };
+        if file.max_workers == Some(0) {
+            return Err(invalid(
+                "max_workers is 0: pickup would never start anything. Leave pickup rules out \
+                 instead"
+                    .to_string(),
+            ));
+        }
         for (repo, rules) in &file.repos {
+            // Copied from the repo's root into a worktree: a path that is
+            // absolute, or climbs out, would be copied onto itself or
+            // written somewhere else.
+            let outside = |path: &&String| {
+                Path::new(path.as_str()).is_absolute() || path.split('/').any(|part| part == "..")
+            };
+            if let Some(path) = rules.copy.iter().find(outside) {
+                return Err(invalid(format!(
+                    "repos.{repo}.copy: `{path}` is not a path inside the repo"
+                )));
+            }
+            if rules.project.is_some() && rules.team.is_none() {
+                return Err(invalid(format!(
+                    "repos.{repo}: `project` needs the Linear `team` it is in"
+                )));
+            }
             if let Some(agent) = rules.agent.as_ref().filter(|a| !agents.contains_key(*a)) {
                 return Err(invalid(format!(
                     "repos.{repo}: there is no agent `{agent}`"
@@ -415,6 +438,16 @@ mod tests {
         let agents = parse(TEMPLATE).unwrap();
         assert_eq!(agents.default_name().as_str(), "claude");
         assert_eq!(agents.harnesses().count(), 1);
+    }
+
+    #[test]
+    fn what_would_fail_much_later_is_refused_when_the_config_is_read() {
+        let said = |text: &str| parse(text).unwrap_err().to_string();
+        assert!(said("[repos.app]\ncopy = [\"/etc/passwd\"]\n").contains("not a path inside"));
+        assert!(said("[repos.app]\ncopy = [\"../.env\"]\n").contains("not a path inside"));
+        assert!(said("[repos.app]\nproject = \"app\"\n").contains("needs the Linear `team`"));
+        assert!(said("max_workers = 0\n").contains("max_workers is 0"));
+        assert!(parse("[repos.app]\ncopy = [\"config/.env\"]\n").is_ok());
     }
 
     #[test]

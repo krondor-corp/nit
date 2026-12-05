@@ -39,9 +39,9 @@ How to proceed
 - Commit as you go, in small commits, on this branch. Never commit to or
   push the default branch.
 - Run the project's checks before you call the work done.
-- When the work is ready, push the branch and open a draft pull request
-  with `gh pr create --draft`. Say what changed and why, and name the
-  issue if there is one.
+- When the work is ready, push the branch and open its pull request the
+  way nit tells you with your task (ready for review, or a draft). Say
+  what changed and why, and name the issue if there is one.
 - If you are blocked, or the task is unclear, say so plainly and stop.
   A person is watching what you report.
 

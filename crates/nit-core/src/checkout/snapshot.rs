@@ -13,9 +13,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::git::{git, git_with, GitError};
+use crate::git::{git, git_raw, git_with, GitError};
 use crate::names::CommitId;
+
+/// How many snapshots this process has taken: what tells one's scratch
+/// index from the next's.
+static TAKEN: AtomicU64 = AtomicU64::new(0);
 
 /// The refs snapshots are kept under.
 const REFS: &str = "refs/nit/snapshots";
@@ -92,7 +97,7 @@ impl Snapshot {
     /// from `base`: a unified diff.
     pub fn diff_from(&self, worktree: &Path, base: &str) -> Result<String, SnapshotError> {
         let fork = git(worktree, &["merge-base", base, self.commit.as_str()])?;
-        Ok(git(
+        Ok(git_raw(
             worktree,
             &[DIFF, &[&fork, self.commit.as_str()]].concat(),
         )?)
@@ -100,7 +105,7 @@ impl Snapshot {
 
     /// What changed between this snapshot and `later`: a unified diff.
     pub fn diff_to(&self, worktree: &Path, later: &Snapshot) -> Result<String, SnapshotError> {
-        Ok(git(
+        Ok(git_raw(
             worktree,
             &[DIFF, &[self.commit.as_str(), later.commit.as_str()]].concat(),
         )?)
@@ -117,7 +122,7 @@ impl Snapshot {
         end: u32,
     ) -> Result<Option<String>, SnapshotError> {
         let spec = format!("{}:{path}", self.commit);
-        let text = match git(worktree, &["show", &spec]) {
+        let text = match git_raw(worktree, &["show", &spec]) {
             Ok(text) => text,
             Err(GitError::Failed { .. }) => return Ok(None),
             Err(e) => return Err(e.into()),
@@ -177,7 +182,14 @@ impl Snapshot {
             worktree,
             &["rev-parse", "--path-format=absolute", "--git-path", "index"],
         )?);
-        let scratch = real.with_file_name(format!("nit-snapshot-{}.index", process::id()));
+        // One of its own for each snapshot: two taken at once in one
+        // worktree (a diff read while a message is written) must not
+        // share it.
+        let scratch = real.with_file_name(format!(
+            "nit-snapshot-{}-{}.index",
+            process::id(),
+            TAKEN.fetch_add(1, Ordering::Relaxed)
+        ));
         if real.exists() {
             fs::copy(&real, &scratch).map_err(|error| SnapshotError::Io {
                 path: scratch.clone(),

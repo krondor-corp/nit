@@ -16,7 +16,7 @@ pub mod types;
 use std::ops::Deref;
 use std::path::Path;
 
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqlitePool, Transaction};
 
 pub use sqlite::DatabaseSetupError;
 pub use types::{DbText, DbUuid};
@@ -31,6 +31,17 @@ impl Database {
     /// they aren't there, and bring its schema up to date.
     pub async fn open(path: &Path) -> Result<Self, DatabaseSetupError> {
         Ok(Self(sqlite::open(path).await?))
+    }
+
+    /// Begin a transaction that reads and then writes on what it read.
+    ///
+    /// NOTE(canonical): use this, not `begin()`, wherever a transaction
+    /// reads before it writes. It takes the write lock at once (`BEGIN
+    /// IMMEDIATE`), waiting its turn; a plain `BEGIN` that reads, and
+    /// then finds another connection has written, fails at its first
+    /// write with "database is locked" however long it would wait.
+    pub async fn begin_write(&self) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
+        self.0.begin_with("BEGIN IMMEDIATE").await
     }
 }
 
