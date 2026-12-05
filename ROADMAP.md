@@ -214,9 +214,22 @@ an integration branch; whether a coordinator is a worker like any other
 - **The TUI, from testing**: a key to look at a worker's PR now rather
   than at the next minute (and on demand, nit's PR watch for one
   worker); a key to open the worker's PR in the browser (`P`, begun).
-- **GitHub, second cut**: threads anchored to their lines (GitHub gives
-  the line; nit pins to the file for now); webhooks once a host is
-  reachable from GitHub; a PR closed without merging.
+- **GitHub, second cut**: webhooks once a host is reachable from
+  GitHub; a PR closed without merging. (Threads are anchored to their
+  lines in the PR's head since 2026-12-04.)
+- **Agents reviewing each other's work** (wanted, 2026-12-04; for
+  another day). Agents, in different worktrees or the same one, leave
+  comments and reviews on each other's work, for coordination and for
+  the record, as a person does: threads on a worker, its files or its
+  lines, held in a review and sent together, answered by the worker's
+  agent like anyone's. Today an agent writes only in its own worker's
+  threads (MCP), and reviews are the TUI's alone. Needs: agents allowed
+  to comment on a worker other than their own; an author that says
+  which agent (and worker) wrote it, beyond `agent`; review procedures
+  over MCP; and, for agents sharing a worktree, telling them apart.
+  Possible shapes: a reviewer agent pointed at a worker; a worker's
+  agent asking for review of its own changes; a review step nit runs
+  when a worker stops.
 - **Learning from conversations**: threads are kept for good so that
   what was corrected, and how, can be read back: the same correction
   across workers, a proposed edit to a repo's agent docs that a person
