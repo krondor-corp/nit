@@ -214,6 +214,29 @@ an integration branch; whether a coordinator is a worker like any other
 - **GitHub, second cut**: webhooks once a host is reachable from
   GitHub; a PR closed without merging. (Threads are anchored to their
   lines in the PR's head since 2026-12-04.)
+- **Writing issues** (decided 2026-12-04; to build). nit's Linear
+  client only reads, bar an issue's status; it learns `issueCreate` and
+  `issueUpdate`.
+  - **From the TUI:** in new work (`S`), a "new issue" beside a task:
+    title and description in your editor, then a pickup rule chosen (as
+    `a` chooses an agent). nit files it in the repo's team and project,
+    unstarted, with what makes the rule match it: its labels (never a
+    `not_labels` one), its assignee (`me`, a named person looked up,
+    `none`), a priority in its range, one alternative of `any`. Then
+    pickup runs at once rather than at its next pass. No rule is
+    allowed: a plain issue that nothing picks up.
+  - **A label the rule needs that Linear hasn't got:** created if the
+    key may; else filing fails, saying so.
+  - **Keys:** a read-only Linear key is refused outright (at connect,
+    not at first write): nit writes progress back to Linear.
+  - **Editing issues** that aren't picked up yet: title, description,
+    labels, priority, assignee.
+  - **Held from pickup:** one switch, in nit's data model, that keeps an
+    issue from ever being spawned by pickup whatever its labels, so one
+    can be stopped quickly; shown in the issue list, toggled with a key.
+  - **From the CLI:** `nit issue` lists, shows and explains pickup; it
+    can't file one. `nit issue new` (and so an agent, through its shell)
+    comes with the same client work.
 - **Agents reviewing each other's work** (wanted, 2026-12-04; for
   another day). Agents, in different worktrees or the same one, leave
   comments and reviews on each other's work, for coordination and for
