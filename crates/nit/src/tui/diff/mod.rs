@@ -56,7 +56,7 @@ impl Diff {
                 }
             }
             if line.starts_with("@@") {
-                let Some((o, n)) = hunk_starts(line) else {
+                let Some((o, _, n, _)) = hunk_ranges(line) else {
                     continue;
                 };
                 (old, new) = (o, n);
@@ -193,7 +193,6 @@ fn git_path(rest: &str) -> String {
     }
 }
 
-/// The first old and new line numbers of `@@ -a,b +c,d @@`.
 /// A hunk's `(old start, old count, new start, new count)`; a count left
 /// out is 1.
 fn hunk_ranges(line: &str) -> Option<(u32, u32, u32, u32)> {
@@ -211,14 +210,6 @@ fn hunk_ranges(line: &str) -> Option<(u32, u32, u32, u32)> {
     };
     let ((a, b), (c, d)) = (range(old)?, range(new)?);
     Some((a, b, c, d))
-}
-
-fn hunk_starts(line: &str) -> Option<(u32, u32)> {
-    let mut words = line.split_whitespace().skip(1);
-    let old = words.next()?.strip_prefix('-')?;
-    let new = words.next()?.strip_prefix('+')?;
-    let start = |range: &str| range.split(',').next()?.parse().ok();
-    Some((start(old)?, start(new)?))
 }
 
 #[cfg(test)]

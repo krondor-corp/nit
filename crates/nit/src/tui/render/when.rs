@@ -1,15 +1,29 @@
 //! When something happened, as the TUI says it: local time, short; or
 //! how long ago.
 
-use chrono::{DateTime, Local, Utc};
+#[cfg(not(test))]
+use chrono::Local;
+use chrono::{DateTime, Utc};
 
 /// `Nov 24 14:03`, in local time; what the daemon said if it isn't
 /// RFC 3339.
 pub fn when(rfc3339: &str) -> String {
     match DateTime::parse_from_rfc3339(rfc3339) {
-        Ok(at) => at.with_timezone(&Local).format("%b %d %H:%M").to_string(),
+        Ok(at) => at.with_timezone(&zone()).format("%b %d %H:%M").to_string(),
         Err(_) => rfc3339.to_string(),
     }
+}
+
+/// The zone times are said in: yours.
+#[cfg(not(test))]
+fn zone() -> Local {
+    Local
+}
+
+/// Under test, UTC: what is drawn must not depend on where it is run.
+#[cfg(test)]
+fn zone() -> Utc {
+    Utc
 }
 
 /// `just now`, `5m ago`, `3h ago`, `2d ago`, from `now`.

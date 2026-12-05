@@ -56,11 +56,6 @@ impl Doing {
             Doing::Ignored => "ignored",
         }
     }
-
-    /// Whether it is with the agent: given, read, or being worked on.
-    pub const fn with_agent(self) -> bool {
-        matches!(self, Doing::Given | Doing::OnIt | Doing::Read)
-    }
 }
 
 impl fmt::Display for Doing {

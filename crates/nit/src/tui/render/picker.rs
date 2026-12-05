@@ -13,7 +13,8 @@ use crate::tui::app::{App, Picker};
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, picker: &Picker) {
     let matches = picker.matches(&app.feed.repos);
     let width = 60.min(area.width);
-    let height = (matches.len() as u16 + 4).clamp(5, area.height);
+    // At least its frame and one line, and never more than there is.
+    let height = (matches.len() as u16 + 4).max(5).min(area.height);
     let at = Rect {
         x: area.x + (area.width - width) / 2,
         y: area.y + (area.height - height) / 3,
@@ -71,7 +72,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, picker: &Picker) {
     let list = List::new(items)
         .block(
             Block::bordered()
-                .title(" repo · enter goes to it · esc ")
+                .title(" repo ")
                 .border_style(Style::new().fg(palette::FOCUSED)),
         )
         .highlight_style(

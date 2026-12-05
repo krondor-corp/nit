@@ -25,6 +25,8 @@ const EVERY: Duration = Duration::from_secs(1);
 /// on, as the daemon last said.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Feed {
+    /// The repo its threads are of: what it was read for.
+    pub repo: Option<String>,
     pub repos: Vec<RepoInfo>,
     pub workers: Vec<WorktreeInfo>,
     pub inbox: InboxOutput,
@@ -39,6 +41,7 @@ impl Feed {
             ..ThreadLs::default()
         };
         Ok(Self {
+            repo: repo.map(str::to_string),
             repos: client.call(&RepoLs {})?.repos,
             workers: client
                 .call(&WorktreeLs {
@@ -65,13 +68,6 @@ impl Feed {
             }
         });
         receive
-    }
-
-    pub fn worker(&self, id: &str) -> Option<&WorktreeInfo> {
-        self.workers
-            .iter()
-            .chain(&self.inbox.stopped)
-            .find(|worker| worker.id == id)
     }
 
     pub fn thread(&self, id: &str) -> Option<&ThreadInfo> {

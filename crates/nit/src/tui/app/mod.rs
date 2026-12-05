@@ -226,13 +226,23 @@ impl App {
                 if self.status.failed && self.status.text.starts_with(UNREACHABLE) {
                     self.status = Status::default();
                 }
-                self.set_feed(feed);
+                // A read begun before the repo changed is the last
+                // repo's: the next one is this one's.
+                if feed.repo == self.repo {
+                    self.set_feed(feed);
+                }
             }
             Err(error) => self.fail(format!("{UNREACHABLE}{error}")),
         }
     }
 
     fn set_feed(&mut self, feed: Feed) {
+        // The thread the cursor is on, to stay on it: the list is in a
+        // new order whenever one of them changes.
+        let on = match self.thread_rows().get(self.threads_at) {
+            Some(ThreadRow::Thread(thread)) => Some(thread.id.clone()),
+            _ => None,
+        };
         self.feed = feed;
         let known = self
             .worker
@@ -242,9 +252,20 @@ impl App {
             self.worker = self.workers().first().map(|worker| worker.id.clone());
             self.page = Page::Workers;
         }
-        self.threads_at = self
-            .threads_at
-            .min(self.thread_rows().len().saturating_sub(1));
+        let rows = self.thread_rows();
+        let found = on.and_then(|id| {
+            rows.iter()
+                .position(|row| matches!(row, ThreadRow::Thread(t) if t.id == id))
+        });
+        self.threads_at = found.unwrap_or(self.threads_at.min(rows.len().saturating_sub(1)));
+        // Something was said in the thread that is open: what changed by
+        // each message is read again.
+        if let Page::Thread(open) = &self.page {
+            let said = self.feed.thread(&open.thread).map(|t| t.messages.len());
+            if said.is_some_and(|said| said != open.steps.len()) {
+                self.reload_conversation();
+            }
+        }
         self.place_threads();
     }
 
@@ -438,7 +459,7 @@ impl App {
                 branch.pop();
             }
             KeyCode::Char(c) if !c.is_whitespace() => branch.push(c),
-            KeyCode::Enter if branch.is_empty() => self.say("name the branch first"),
+            KeyCode::Enter if branch.is_empty() => self.say("no branch name"),
             KeyCode::Enter => {
                 let branch = branch.clone();
                 work.branch = None;
@@ -468,17 +489,15 @@ impl App {
             Action::Quit => self.quit = true,
             Action::Help => self.help = true,
             Action::Repos => match self.feed.repos.is_empty() {
-                true => self.say("no repos: add one with `nit repo add`"),
+                true => self.say("no repos"),
                 false => self.picker = Some(Picker::default()),
             },
             Action::NewWork => self.open_new_work(),
-            Action::Agent => self.say("which agent starts new work (S)"),
             Action::Session => return self.session(),
             Action::OpenPr => return self.open_pr(),
             Action::LookAtPr => self.look_at_pr(),
             Action::Leader => self.leader = true,
             Action::Tab => self.tab(),
-            Action::Draft => self.say("draft or ready, for new work (S)"),
             Action::Resolve => self.close(Outcome::Resolved),
             Action::Ignore => self.close(Outcome::Ignored),
             Action::Comment => return self.write(false),
@@ -515,22 +534,21 @@ impl App {
             (_, None) => match action {
                 Action::Open => self.open(),
                 Action::Back => self.back(),
-                Action::Select => match &mut self.page {
-                    Page::Changes(ChangesPage {
+                Action::Select => {
+                    if let Page::Changes(ChangesPage {
                         open: Some(open), ..
-                    }) => {
-                        let view = &mut open.view;
-                        view.mark = match view.mark {
-                            Some(_) => None,
-                            None => Some(view.cursor),
+                    }) = &mut self.page
+                    {
+                        open.view.toggle_mark();
+                    }
+                }
+                Action::Tree => {
+                    if let Page::Changes(page) = &mut self.page {
+                        if page.open.is_none() {
+                            page.changes.toggle_tree();
                         }
                     }
-                    _ => self.say("select lines in a file's diff"),
-                },
-                Action::Tree => match &mut self.page {
-                    Page::Changes(page) if page.open.is_none() => page.changes.toggle_tree(),
-                    _ => self.say("a list or a tree, of changed files"),
-                },
+                }
                 Action::NextFile | Action::PrevFile => {
                     let back = action == Action::PrevFile;
                     self.next_file(back);
@@ -596,7 +614,7 @@ impl App {
         if let Page::Reviews(page) = &mut self.page {
             if page.open.is_none() {
                 if !page.open_here() {
-                    self.say("no reviews yet: R starts one, on the worker's changes");
+                    self.say("no reviews");
                 }
                 return;
             }
@@ -613,7 +631,7 @@ impl App {
             }
             Page::Workers => match self.worker.clone() {
                 Some(id) => self.on_worker(id),
-                None => self.say("no workers: S starts one"),
+                None => self.say("no workers"),
             },
             Page::Threads
                 if matches!(
@@ -626,7 +644,7 @@ impl App {
             Page::Threads => {
                 self.back_to = None;
                 let Some(thread) = self.thread().cloned() else {
-                    return self.say("no thread here: c starts one on the worker");
+                    return self.say("no thread here");
                 };
                 let conversation = Conversation::load(&self.client, &thread);
                 if let Err(error) = self.client.call(&ThreadSeen { thread: thread.id }) {
@@ -637,10 +655,7 @@ impl App {
             }
             Page::Thread(conversation) => {
                 let Some(step) = conversation.step().cloned() else {
-                    return self.say(match conversation.on_now() {
-                        true => "nothing to compare: no message here has a snapshot",
-                        false => "this message has no snapshot to show changes from",
-                    });
+                    return self.say("no snapshot");
                 };
                 let changes = Changes::new(step.to, step.from, &step.diff);
                 // Nothing changed: nothing to open.
@@ -720,7 +735,7 @@ impl App {
     /// `]` `[`: the next file shown, or the one before.
     fn next_file(&mut self, back: bool) {
         let Page::Changes(page) = &mut self.page else {
-            return self.say("next file: in a diff");
+            return;
         };
         let on = match &page.open {
             Some(open) => Some(open.file),
@@ -757,7 +772,7 @@ impl App {
                 self.open_reviews();
             }
             Page::Reviews(_) => self.page = Page::Threads,
-            _ => self.say("tab: a worker's threads, its changes, its reviews"),
+            _ => {}
         }
     }
 
@@ -765,7 +780,7 @@ impl App {
     /// are in it.
     fn open_reviews(&mut self) {
         let Some(worker) = self.worker().cloned() else {
-            return self.say("no worker: S starts one");
+            return self.say("no worker");
         };
         let read = self.client.call(&ReviewLs {
             repo: worker.repo.clone(),
@@ -822,7 +837,7 @@ impl App {
             Page::Changes(ChangesPage {
                 of: DiffOf::Worker, ..
             }) => self.open_worker_changes(),
-            Page::Changes(_) => self.say("this is what changed by a message: it doesn't change"),
+            Page::Changes(_) => {}
         }
     }
 
@@ -842,7 +857,7 @@ impl App {
     /// snapshot: where you were in it, if you have been.
     fn open_worker_changes(&mut self) {
         let Some(worker) = self.worker().cloned() else {
-            return self.say("no worker: S starts one");
+            return self.say("no worker");
         };
         if worker.path.is_none() {
             return self.say(format!("`{}` has no worktree yet", worker.branch));
@@ -903,7 +918,6 @@ impl App {
                 Some(DiffOf::Message(_))
             )
         {
-            self.say("r: in a thread's changes, a reply quoting the lines");
             return None;
         }
         let worker = self.worker()?.clone();
@@ -940,7 +954,7 @@ impl App {
                 ..
             }) => {
                 let Some(index) = changes.file() else {
-                    self.say("on a folder: comment on a file, or lines of one");
+                    self.say("on a folder");
                     return None;
                 };
                 let anchor = Anchor::File(changes.files[index].path.clone());
@@ -1027,7 +1041,7 @@ impl App {
     /// by the caller until this says it was sent.
     pub fn written(&mut self, compose: Compose, written: &str) -> Result<(), ClientError> {
         let Some(body) = Compose::body(written) else {
-            self.say("nothing written: nothing sent");
+            self.say("nothing sent");
             return Ok(());
         };
         match compose {
@@ -1071,10 +1085,12 @@ impl App {
                     lines,
                     snapshot,
                 })?;
-                self.say("said: it goes to the agent");
+                self.say("said");
                 self.reread();
-                if !matches!(self.page, Page::Threads) {
-                    self.page = Page::Thread(self.conversation_or_reload());
+                // In the conversation, on what was just said; anywhere
+                // else (a file's diff, a review) you stay where you are.
+                if let Page::Thread(conversation) = &mut self.page {
+                    conversation.at = conversation.steps.len().saturating_sub(1);
                 }
             }
             Compose::FileIssue { repo } => {
@@ -1126,23 +1142,6 @@ impl App {
         Ok(())
     }
 
-    /// The thread you are in, read again: after you said something in it,
-    /// on its last message.
-    fn conversation_or_reload(&mut self) -> Conversation {
-        let thread = self.thread().cloned();
-        let mut fresh = match thread {
-            Some(thread) => Conversation::load(&self.client, &thread),
-            None => Conversation {
-                thread: String::new(),
-                at: 0,
-                steps: Vec::new(),
-                now: None,
-            },
-        };
-        fresh.at = fresh.steps.len().saturating_sub(1);
-        fresh
-    }
-
     fn close(&mut self, outcome: Outcome) {
         let Some(thread) = self.thread().map(|t| t.id.clone()) else {
             return self.say("no thread here");
@@ -1155,7 +1154,7 @@ impl App {
         });
         match closed {
             Ok(thread) => {
-                self.say(format!("thread {}: c in it reopens it", thread.state));
+                self.say(format!("thread {}", thread.state));
                 self.reread();
             }
             Err(error) => self.fail(error.to_string()),
@@ -1172,13 +1171,13 @@ impl App {
                 ..
             })
         ) {
-            return self.say("reviews are written on the worker's changes (tab)");
+            return;
         }
         let Some(worker) = self.worker().cloned() else {
             return;
         };
         if self.reviews.contains_key(&worker.id) {
-            return self.say("a review is open: s sends it, X throws it away");
+            return self.say("a review is open");
         }
         let started = self.client.call(&ReviewStart {
             repo: worker.repo.clone(),
@@ -1187,7 +1186,7 @@ impl App {
         match started {
             Ok(review) => {
                 self.reviews.insert(worker.id.clone(), review);
-                self.say("review started: comments are held in it until you send it (s)");
+                self.say("review started");
             }
             Err(error) => self.fail(error.to_string()),
         }
@@ -1203,7 +1202,7 @@ impl App {
     /// `s`: send the worker's open review.
     fn send_review(&mut self) {
         let Some((worker, review)) = self.open_review() else {
-            return self.say("no review open: R starts one, on the worker's changes");
+            return self.say("no review open");
         };
         match self.client.call(&ReviewSend { review }) {
             Ok(sent) => {
@@ -1272,7 +1271,7 @@ impl App {
     /// goes to its agent.
     fn look_at_pr(&mut self) {
         let Some(worker) = self.worker().cloned() else {
-            return self.say("no worker: S starts one");
+            return self.say("no worker");
         };
         let looked = self.client.call(&WorkerLook {
             repo: worker.repo.clone(),
@@ -1318,10 +1317,7 @@ impl App {
     fn open_pr(&mut self) -> Option<Outside> {
         let worker = self.worker()?.clone();
         let Some(pr) = worker.pr else {
-            self.say(format!(
-                "no PR found for `{}` yet: nit looks for one each minute",
-                worker.branch
-            ));
+            self.say("no PR yet");
             return None;
         };
         let opener = if cfg!(target_os = "macos") {
@@ -1358,7 +1354,7 @@ impl App {
     /// `S`: the new-work screen for the repo, with its issues read now.
     fn open_new_work(&mut self) {
         let Some(repo) = self.repo.clone() else {
-            return self.say("no repo: add one with `nit repo add`");
+            return self.say("no repos");
         };
         let board = match self.client.call(&RepoIssues { repo: repo.clone() }) {
             Ok(board) => board,

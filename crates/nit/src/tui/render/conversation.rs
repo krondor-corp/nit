@@ -3,7 +3,7 @@
 //! -1`); last, now, with how much changed since. The cursor is on one
 //! message (or now): `enter` opens its changes.
 
-use nit_api::threads::{MessageInfo, ThreadInfo, ThreadState};
+use nit_api::threads::{MessageInfo, ThreadInfo};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -53,13 +53,6 @@ pub fn draw(
     let title = Span::styled(title, palette::doing(doing));
     let block = Block::bordered()
         .title(title)
-        .title_bottom(match thread.state {
-            // Closed: replying is what reopens it.
-            ThreadState::Resolved | ThreadState::Ignored => {
-                " enter its changes · c reply · esc back "
-            }
-            _ => " enter its changes · c reply · x resolve · i ignore · esc back ",
-        })
         .border_style(Style::new().fg(palette::FOCUSED));
     let inner = area.height.saturating_sub(2) as usize;
     let scroll = cursor_at.saturating_sub(inner / 2) as u16;

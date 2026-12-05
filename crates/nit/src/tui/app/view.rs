@@ -284,23 +284,12 @@ impl DiffView {
         }
     }
 
-    /// Go to the next row after the cursor (or before it, `back`) that
-    /// `is`; whether there was one.
-    pub fn seek(&mut self, back: bool, is: impl Fn(&Row) -> bool) -> bool {
-        let hits: Vec<bool> = self
-            .items
-            .iter()
-            .map(|item| matches!(item, Item::Row(row) if is(&self.rows()[*row])))
-            .collect();
-        let found = if back {
-            (0..self.cursor).rev().find(|&at| hits[at])
-        } else {
-            (self.cursor + 1..hits.len()).find(|&at| hits[at])
+    /// `v`: start selecting at the cursor, or stop.
+    pub fn toggle_mark(&mut self) {
+        self.mark = match self.mark {
+            Some(_) => None,
+            None => Some(self.cursor),
         };
-        if let Some(at) = found {
-            self.cursor = at;
-        }
-        found.is_some()
     }
 
     /// The selected rows, or the cursor's alone.
@@ -516,16 +505,5 @@ diff --git a/b.rs b/b.rs
         let mut now = self::view();
         now.keep_place(&was);
         assert_eq!(now.cursor, 5);
-    }
-
-    #[test]
-    fn the_cursor_seeks_the_next_file_and_stops_at_the_last() {
-        let mut view = view();
-        let file = |row: &Row| matches!(row.kind, RowKind::File { .. });
-        assert!(view.seek(false, file));
-        assert_eq!(view.cursor, 6);
-        assert!(!view.seek(false, file));
-        assert!(view.seek(true, file));
-        assert_eq!(view.cursor, 0);
     }
 }

@@ -14,13 +14,13 @@ pub enum Anchor {
 /// Why what is selected can't be commented on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AnchorError {
-    #[error("a hunk's header is not code: move to a line, or to the file's header")]
+    #[error("a hunk's header is not code")]
     Hunk,
     #[error("nothing selected is code")]
     NoCode,
-    #[error("a comment is on one file: select within one")]
+    #[error("a comment is on one file")]
     Files,
-    #[error("those lines were removed: comment on the file, from its header")]
+    #[error("those lines were removed")]
     Removed,
 }
 

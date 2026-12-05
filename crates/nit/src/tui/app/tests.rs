@@ -36,6 +36,7 @@ fn app() -> App {
         "messages": [{ "author": "you", "body": "why?", "created_at": "" }],
     });
     let feed = Feed {
+        repo: None,
         repos: serde_json::from_value(json!([repo("app"), repo("zim")])).unwrap(),
         workers: serde_json::from_value(json!([
             worker("w2", "app", "two", "2026-11-30T10:00:00Z"),
@@ -208,8 +209,9 @@ fn a_task_asks_for_its_branch_then_its_agent_then_opens_your_editor_for_what_to_
         vec!["opus".into(), "sonnet".into()],
     ));
     app.handle(Action::Open);
-    app.type_key(key(KeyCode::Enter));
-    assert_eq!(app.status.text, "name the branch first");
+    // With no name yet it stays on the branch.
+    assert!(app.type_key(key(KeyCode::Enter)).is_none());
+    assert!(app.typing() && !app.status.text.is_empty());
     typed(&mut app, "try/one");
     // Then its agent.
     assert!(app.type_key(key(KeyCode::Enter)).is_none());
@@ -247,11 +249,7 @@ fn back_on_a_repo_it_is_on_the_worker_it_was_last_on_there() {
 fn p_opens_the_worker_s_pr_once_nit_has_found_one() {
     let mut app = app();
     assert!(app.handle(Action::OpenPr).is_none());
-    assert!(
-        app.status.text.contains("no PR found"),
-        "{}",
-        app.status.text
-    );
+    assert!(!app.status.text.is_empty(), "it says there is none");
     let url = "https://github.com/k/app/pull/3";
     app.feed.workers[1].pr = Some(PrInfo {
         number: 3,

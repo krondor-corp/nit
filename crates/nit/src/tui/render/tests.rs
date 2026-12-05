@@ -71,6 +71,7 @@ fn app() -> App {
     let repo =
         |name: &str| json!({ "name": name, "path": format!("/code/{name}"), "created_at": "" });
     let feed = Feed {
+        repo: None,
         repos: serde_json::from_value(json!([repo("app"), repo("zim")])).unwrap(),
         workers: serde_json::from_value(json!([
             worker("w1", "app", "a", "running"),
@@ -222,12 +223,12 @@ fn a_thread_reads_as_its_messages_each_with_how_much_changed_since_the_one_befor
             .to_string()
     };
     assert!(
-        header("you  Nov 24 05:00").contains("· src/lib.rs +1 -1"),
+        header("you  Nov 24 10:00").contains("· src/lib.rs +1 -1"),
         "{shown}"
     );
     assert!(!header("▸ agent").contains('·'), "{shown}");
     assert!(
-        header("you  Nov 24 05:02").contains("· src/lib.rs +1 -1"),
+        header("you  Nov 24 10:02").contains("· src/lib.rs +1 -1"),
         "{shown}"
     );
     assert!(!shown.contains("changed by"), "{shown}");

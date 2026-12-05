@@ -69,10 +69,6 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled("branch: ", palette::FOCUSED),
             Span::raw(branch.as_str()),
             Span::styled("▏", palette::FOCUSED),
-            Span::styled(
-                "   enter: what it's to do, in your editor · esc",
-                palette::DIM,
-            ),
         ]);
         return frame.render_widget(Paragraph::new(line), area);
     }
@@ -94,7 +90,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             Some(ThreadState::Resolved | ThreadState::Ignored) => {
                 "enter changes · c reply · esc back · ? help"
             }
-            _ => "enter changes · c reply · x resolve · esc back · ? help",
+            _ => "enter changes · c reply · x resolve · i ignore · esc back · ? help",
         },
         (None, Page::Reviews(page)) => match page.open {
             None => "enter open · tab threads · ? help",
@@ -131,9 +127,12 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         };
         return frame.render_widget(Paragraph::new(Span::styled(shown, style)), area);
     }
-    let [_, keys] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(hint.len() as u16)])
-            .areas(area);
+    let [_, keys] = Layout::horizontal([
+        Constraint::Fill(1),
+        // Its width on screen: `·` is one column, and two bytes.
+        Constraint::Length(hint.chars().count() as u16),
+    ])
+    .areas(area);
     frame.render_widget(Paragraph::new(Span::styled(hint, palette::DIM)), keys);
 }
 
@@ -160,7 +159,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         .collect();
     frame.render_widget(Clear, at);
     frame.render_widget(
-        Paragraph::new(lines).block(Block::bordered().title(" keys · any key closes ")),
+        Paragraph::new(lines).block(Block::bordered().title(" keys ")),
         at,
     );
 }
