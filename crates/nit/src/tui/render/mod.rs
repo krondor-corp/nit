@@ -16,6 +16,8 @@ mod threads;
 mod when;
 mod workers;
 
+use std::time::Instant;
+
 use nit_api::threads::ThreadState;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -105,7 +107,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         false => Style::new(),
     };
     frame.render_widget(
-        Paragraph::new(Span::styled(app.status.text.as_str(), style)),
+        Paragraph::new(Span::styled(app.status.shown(Instant::now()), style)),
         said,
     );
     frame.render_widget(Paragraph::new(Span::styled(hint, palette::DIM)), keys);

@@ -26,6 +26,7 @@ mod view;
 use std::collections::HashMap;
 use std::env;
 use std::mem;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -95,11 +96,39 @@ pub enum DiffOf {
     Message(Conversation),
 }
 
-/// The line at the bottom: what just happened, or what went wrong.
+/// The line at the bottom: what just happened, or what went wrong, for
+/// a few seconds ([`Status::shown`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
     pub text: String,
     pub failed: bool,
+    /// When it was said.
+    pub at: Option<Instant>,
+}
+
+/// How long what just happened is shown; what went wrong, twice that.
+const SHOWN_FOR: Duration = Duration::from_secs(4);
+
+impl Status {
+    fn new(text: String, failed: bool) -> Self {
+        Self {
+            text,
+            failed,
+            at: Some(Instant::now()),
+        }
+    }
+
+    /// What is shown now: nothing, once it has been up long enough.
+    pub fn shown(&self, now: Instant) -> &str {
+        let lasts = match self.failed {
+            true => SHOWN_FOR * 2,
+            false => SHOWN_FOR,
+        };
+        match self.at {
+            Some(at) if now.duration_since(at) < lasts => &self.text,
+            _ => "",
+        }
+    }
 }
 
 pub struct App {
@@ -1110,17 +1139,11 @@ impl App {
     }
 
     pub fn say(&mut self, text: impl Into<String>) {
-        self.status = Status {
-            text: text.into(),
-            failed: false,
-        };
+        self.status = Status::new(text.into(), false);
     }
 
     pub fn fail(&mut self, text: impl Into<String>) {
-        self.status = Status {
-            text: text.into(),
-            failed: true,
-        };
+        self.status = Status::new(text.into(), true);
     }
 }
 

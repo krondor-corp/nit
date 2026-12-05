@@ -281,3 +281,16 @@ fn tab_leaves_a_worker_s_changes_for_its_threads_and_esc_closes_a_file_before_le
     app.handle(Action::Tab);
     assert!(matches!(app.page, Page::Threads));
 }
+
+#[test]
+fn what_just_happened_is_shown_for_a_few_seconds_and_what_went_wrong_for_longer() {
+    let mut app = app();
+    app.say("opened");
+    let now = app.status.at.unwrap();
+    assert_eq!(app.status.shown(now), "opened");
+    assert_eq!(app.status.shown(now + Duration::from_secs(5)), "");
+    app.fail("no");
+    let now = app.status.at.unwrap();
+    assert_eq!(app.status.shown(now + Duration::from_secs(5)), "no");
+    assert_eq!(app.status.shown(now + Duration::from_secs(9)), "");
+}
