@@ -19,7 +19,7 @@ query PrStatus($owner: String!, $name: String!, $number: Int!) {
         ... on StatusContext { context state targetUrl }
       } } } } } }
       reviewThreads(first: 100) { nodes {
-        id isResolved isOutdated path line
+        id isResolved isOutdated path line startLine
         comments(first: 100) { nodes { id body createdAt author { login } } }
       } }
     }
@@ -84,7 +84,11 @@ pub struct ReviewThread {
     /// What it was on has changed since.
     pub outdated: bool,
     pub path: Option<String>,
+    /// The last line it is on, in the PR's head; none when it is on the
+    /// file, or what it was on is gone.
     pub line: Option<u32>,
+    /// The first, when it is on more than one.
+    pub start_line: Option<u32>,
     pub comments: Vec<ReviewComment>,
 }
 
@@ -168,6 +172,7 @@ struct RawThread {
     is_outdated: bool,
     path: Option<String>,
     line: Option<u32>,
+    start_line: Option<u32>,
     comments: Nodes<RawComment>,
 }
 
@@ -259,6 +264,7 @@ impl GitHubRequest for PrStatus<'_> {
                 outdated: thread.is_outdated,
                 path: thread.path,
                 line: thread.line,
+                start_line: thread.start_line,
                 comments: thread
                     .comments
                     .nodes

@@ -7,7 +7,9 @@
 //! its PR now (see `PrMode::heard`: always in `ready`, only while a draft
 //! in `draft`):
 //!
-//! - each unresolved review thread is a nit thread (source GitHub), and
+//! - each unresolved review thread is a nit thread (source GitHub) on
+//!   its lines in the PR's head, quoted (on its file, its line said, if
+//!   the worker's repo hasn't that commit), and
 //!   each comment in it not seen yet is a message in it, from its author's
 //!   login: new ones go to the agent as any thread does;
 //! - a failing check, or the PR conflicting with its base, is said in the
@@ -28,7 +30,8 @@ use std::path::PathBuf;
 use tokio::task::spawn_blocking;
 
 use nit_api::threads::{Author, Source};
-use nit_core::checkout::Checkout;
+use nit_core::checkout::{Checkout, Snapshot};
+use nit_core::names::CommitId;
 
 use crate::github::queries::pr_for_branch::PrForBranch;
 use crate::github::queries::pr_status::{Pr as GitHubPr, PrStatus, ReviewThread};
@@ -159,7 +162,7 @@ impl Watch {
         }
         let mut news = false;
         for thread in pr.threads.iter().filter(|t| !t.resolved) {
-            news |= Self::review_thread(worker, thread, state, watched).await?;
+            news |= Self::review_thread(worker, thread, &pr.head, state, watched).await?;
         }
         news |= Self::reports(worker, &pr, remote, github, state, watched).await?;
         if news {
@@ -176,6 +179,7 @@ impl Watch {
     async fn review_thread(
         worker: &Worktree,
         review: &ReviewThread,
+        head: &str,
         state: &AppState,
         watched: &mut Watched,
     ) -> Result<bool, String> {
@@ -203,15 +207,18 @@ impl Watch {
                 let Some((first, rest)) = fresh.split_first() else {
                     return Ok(false);
                 };
-                let anchor = match &review.path {
-                    Some(path) => Anchor::File { path: path.clone() },
-                    None => Anchor::Worker,
+                let anchor = Self::anchor(worker, review, head).await;
+                let body = match (&anchor, review.line) {
+                    // Its lines it could not be anchored to are said.
+                    (Anchor::File { .. }, Some(line)) => format!("(line {line}) {}", first.body),
+                    _ => first.body.clone(),
                 };
-                let body = match review.line {
-                    Some(line) => format!("(line {line}) {}", first.body),
-                    None => first.body.clone(),
+                let snapshot = match &anchor {
+                    Anchor::Lines { snapshot, .. } => Some(snapshot.clone()),
+                    _ => None,
                 };
                 let new = NewThread {
+                    snapshot: snapshot.as_ref(),
                     source: Source::Github,
                     external_id: Some(&review.id),
                     author_name: Some(&first.author),
@@ -236,6 +243,35 @@ impl Watch {
             watched.comments += 1;
         }
         Ok(!fresh.is_empty())
+    }
+
+    /// What a review thread is on: its lines in the PR's head, quoted,
+    /// when the worker's repo has that commit; else its file, or the
+    /// worker.
+    async fn anchor(worker: &Worktree, review: &ReviewThread, head: &str) -> Anchor {
+        let Some(path) = review.path.clone() else {
+            return Anchor::Worker;
+        };
+        let file = Anchor::File { path: path.clone() };
+        let (Some(end), Some(dir)) = (review.line, worker.path().map(PathBuf::from)) else {
+            return file;
+        };
+        let start = review.start_line.unwrap_or(end).min(end);
+        let Ok(commit) = CommitId::parse(head) else {
+            return file;
+        };
+        let (of, at) = (commit.clone(), path.clone());
+        let quote = spawn_blocking(move || Snapshot::of(of).lines(&dir, &at, start, end)).await;
+        match quote {
+            Ok(Ok(Some(quote))) => Anchor::Lines {
+                path,
+                start,
+                end,
+                snapshot: commit,
+                quote,
+            },
+            _ => file,
+        }
     }
 
     /// Failing checks and a conflict, said in the task thread once per

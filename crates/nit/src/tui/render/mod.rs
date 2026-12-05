@@ -78,7 +78,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Workers) => "enter open · S new · o session · P PR · p repo · ? help",
         (None, Page::Threads) => {
-            "enter open · c new thread · tab changes · P PR · p repo · S new · ? help"
+            "enter open · c comment · tab changes · P PR · p repo · S new · ? help"
         }
         (None, Page::Thread(_)) => match app.thread().map(|t| t.state) {
             Some(ThreadState::Resolved | ThreadState::Ignored) => {
@@ -88,11 +88,11 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         },
         (None, Page::Changes(page)) => match (&page.of, page.open.is_some()) {
             (DiffOf::Worker, false) => {
-                "enter open · t tree · c comment on file · R review · tab threads · ? help"
+                "enter open · t tree · c comment · R review · tab threads · ? help"
             }
             (DiffOf::Message(_), false) => "enter open · t tree · c reply · esc back · ? help",
             (DiffOf::Worker, true) => {
-                "v select · c new thread · R review · ] [ file · esc files · ? help"
+                "v select · c comment · R review · ] [ file · esc files · ? help"
             }
             (DiffOf::Message(_), true) => {
                 "v select · c reply quoting it · ] [ file · esc files · ? help"

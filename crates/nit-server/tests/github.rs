@@ -312,3 +312,52 @@ async fn answers_given_at_once_are_each_posted_once_in_order() {
     github.change(|pr| pr["reviewThreads"]["nodes"][0]["isResolved"] = json!(false));
     assert_eq!(look(&server).await.comments, 0);
 }
+
+#[tokio::test]
+async fn a_review_thread_on_lines_is_on_those_lines_of_the_pr_s_head_quoted() {
+    let github = GitHub::start(github_pr("a", 10)).await;
+    let (server, worker) = worker(&github, "ready").await;
+    let dir = Path::new(worker["path"].as_str().unwrap()).to_path_buf();
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/lib.rs"), "one\ntwo\nthree\nfour\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "lib"]);
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let head = String::from_utf8(head.stdout).unwrap().trim().to_string();
+    github.change(|pr| {
+        pr["headRefOid"] = json!(head);
+        let mut thread = github_thread("T1", "src/lib.rs", 3, "rev", "why two and three?");
+        thread["startLine"] = json!(2);
+        pr["reviewThreads"]["nodes"] = json!([thread]);
+    });
+    look(&server).await;
+
+    let thread = from_github(&server).await;
+    assert_eq!(thread["lines"], json!({ "start": 2, "end": 3 }), "{thread}");
+    assert_eq!(thread["snapshot"], head.as_str());
+    assert_eq!(thread["quote"], "two\nthree");
+    assert_eq!(thread["messages"][0]["body"], "why two and three?");
+
+    // Lines of a head the repo doesn't have: the file, with its line said.
+    github.change(|pr| {
+        pr["headRefOid"] = json!("abcdef1234567890");
+        let thread = github_thread("T2", "src/lib.rs", 4, "rev", "and four?");
+        pr["reviewThreads"]["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .push(thread);
+    });
+    look(&server).await;
+    let listed = server.ok("thread_ls", json!({})).await;
+    let other = listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["messages"][0]["body"] == "(line 4) and four?")
+        .cloned();
+    assert!(other.is_some_and(|t| t["lines"].is_null()), "{listed}");
+}
