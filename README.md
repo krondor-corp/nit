@@ -164,9 +164,10 @@ at once if it is idle; **held** in your review), and **resolved**
 (resolved, ignored), hidden until you open it with `enter`. Writing in a
 resolved thread reopens it. Below the list is what the agent is on and
 how much waits where. `enter` on a thread opens it: its
-messages in order, and under each what had changed in the worktree by
-then (every message keeps a snapshot of it); last, what changed since,
-up to now. `enter` on a message opens its changes; `esc` goes back up.
+messages in order, each with how much changed in the worktree since the
+one before (`2 files +3 -1`; every message keeps a snapshot of it);
+last, now, with how much changed since. `enter` on a message opens its
+changes; `esc` goes back up.
 
 A worker has two tabs, switched with `tab`: its threads, and its
 changes, from its base to now, uncommitted work included. Changes are
@@ -184,9 +185,6 @@ on an earlier snapshot is followed to where its lines are now, through
 the diff between the two; one whose lines have changed or gone since is
 shown on the file, outdated. `c` in a thread replies in it, `x` and `i`
 close it, and `enter` on a message opens the conversation at it.
-
-In a conversation, what changed by the message the cursor is on is
-shown underneath.
 
 `c` writes, and where you are decides what: on the worker's threads, a
 new thread on the worker; on a file in its changes, a new thread on the

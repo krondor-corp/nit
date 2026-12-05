@@ -185,7 +185,7 @@ fn a_worker_s_threads_are_ready_then_working_with_resolved_hidden_until_opened()
 }
 
 #[test]
-fn a_thread_reads_as_its_messages_with_what_changed_by_the_one_on_underneath() {
+fn a_thread_reads_as_its_messages_each_with_how_much_changed_since_the_one_before() {
     let mut app = app();
     app.page = Page::Thread(Conversation {
         thread: "t1".into(),
@@ -203,27 +203,26 @@ fn a_thread_reads_as_its_messages_with_what_changed_by_the_one_on_underneath() {
     let answer = shown.find("▸ agent").expect(&shown);
     let quoted = shown.find("on src/lib.rs:2").expect(&shown);
     assert!(first < answer && answer < quoted, "{shown}");
+    // How much changed since the message before, in its header; nothing
+    // when nothing did.
+    let header = |who: &str| {
+        shown
+            .lines()
+            .find(|line| line.contains(who))
+            .unwrap_or_default()
+            .to_string()
+    };
     assert!(
-        shown.contains("◇ changed by then: src/lib.rs +1 -1"),
+        header("you  Nov 24 05:00").contains("· src/lib.rs +1 -1"),
         "{shown}"
     );
-    assert!(shown.contains("◇ changed by then: no changes"), "{shown}");
-    // Underneath, what changed by the message the cursor is on.
+    assert!(!header("▸ agent").contains('·'), "{shown}");
     assert!(
-        shown.contains("what changed by agent's message · no changes"),
+        header("you  Nov 24 05:02").contains("· src/lib.rs +1 -1"),
         "{shown}"
     );
-    if let Page::Thread(conversation) = &mut app.page {
-        conversation.at = 0;
-    }
-    let shown = screen(&mut app);
-    assert!(shown.contains("what changed by your message"), "{shown}");
-    assert!(shown.contains("+ fn deux() {}"), "{shown}");
-    if let Page::Thread(conversation) = &mut app.page {
-        conversation.at = 3;
-    }
-    let shown = screen(&mut app);
-    assert!(shown.contains("◇ since, up to now: unknown"), "{shown}");
+    assert!(!shown.contains("changed by"), "{shown}");
+    assert!(shown.contains("  now"), "{shown}");
 }
 
 #[test]

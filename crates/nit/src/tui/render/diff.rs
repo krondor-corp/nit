@@ -14,7 +14,7 @@ use super::changes::bottom;
 use super::palette;
 use super::threads::author;
 use crate::tui::app::{App, ChangesPage, DiffView, Doing, Inline, Item, Page, Placed};
-use crate::tui::diff::{Change, Diff, RowKind};
+use crate::tui::diff::{Change, RowKind};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let height = area.height.saturating_sub(2) as usize;
@@ -198,48 +198,4 @@ pub fn most_pressing(threads: &[&ThreadInfo]) -> Option<ThreadState> {
         ThreadState::Resolved | ThreadState::Ignored => 3,
     };
     threads.iter().map(|t| t.state).min_by_key(|s| rank(*s))
-}
-
-/// A diff drawn plainly, without syntax colours or marks: a preview.
-pub fn preview(diff: &Diff) -> Vec<Line<'static>> {
-    if diff.rows().is_empty() {
-        return vec![Line::styled("  no changes", palette::DIM)];
-    }
-    diff.rows()
-        .iter()
-        .map(|row| match &row.kind {
-            RowKind::File { added, removed } => Line::from(vec![
-                Span::styled(
-                    format!("▾ {}", row.path.as_deref().unwrap_or_default()),
-                    Style::new().add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    format!("  +{added}"),
-                    palette::thread(ThreadState::Answered),
-                ),
-                Span::styled(format!(" -{removed}"), palette::FAILED),
-            ])
-            .style(Style::new().bg(palette::FILE_BG)),
-            RowKind::Hunk(header) => Line::styled(header.clone(), Style::new().fg(palette::HUNK)),
-            RowKind::Line(change) => {
-                let (sign, bg) = match change {
-                    Change::Added => ("+", Some(palette::ADDED_BG)),
-                    Change::Removed => ("-", Some(palette::REMOVED_BG)),
-                    Change::Context => (" ", None),
-                };
-                let number = row
-                    .new
-                    .or(row.old)
-                    .map_or("    ".to_string(), |n| format!("{n:>4}"));
-                let line = Line::from(vec![
-                    Span::styled(format!("{number} "), palette::DIM),
-                    Span::raw(format!("{sign} {}", row.text)),
-                ]);
-                match bg {
-                    Some(bg) => line.style(Style::new().bg(bg)),
-                    None => line,
-                }
-            }
-        })
-        .collect()
 }
