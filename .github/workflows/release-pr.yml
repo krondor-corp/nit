@@ -1,0 +1,99 @@
+name: Create Release PR
+
+# Run by hand (Actions → Create Release PR → Run workflow), saying how
+# far to bump. It opens a PR that bumps the version; merging it tags the
+# release (release-tag.yml), and the tag builds it (release.yml).
+#
+# jig's works out the bump from conventional-commit prefixes. nit's
+# commits don't use them, so it is asked.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'How far to bump the version'
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+jobs:
+  release-pr:
+    name: Create/Update Release PR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Bump the version
+        id: bump
+        run: |
+          # The workspace's version: the one every crate takes.
+          CURRENT=$(grep '^version = ' Cargo.toml | head -1 | cut -d'"' -f2)
+          MAJOR=$(echo "$CURRENT" | cut -d. -f1)
+          MINOR=$(echo "$CURRENT" | cut -d. -f2)
+          PATCH=$(echo "$CURRENT" | cut -d. -f3)
+          case "${{ inputs.bump }}" in
+            major) NEW="$((MAJOR + 1)).0.0" ;;
+            minor) NEW="${MAJOR}.$((MINOR + 1)).0" ;;
+            patch) NEW="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+          esac
+          echo "$CURRENT -> $NEW"
+
+          if git rev-parse "v$NEW" >/dev/null 2>&1; then
+            echo "::error::v$NEW is already tagged"
+            exit 1
+          fi
+
+          sed -i "s/^version = \"$CURRENT\"/version = \"$NEW\"/" Cargo.toml
+          # Only the workspace's own crates: the rest of Cargo.lock is
+          # held where it is (see Cargo.toml on Apalis).
+          cargo update --workspace
+
+          echo "version=$NEW" >> "$GITHUB_OUTPUT"
+
+      - name: Push the release branch
+        run: |
+          git checkout -B release-automation
+          git add Cargo.toml Cargo.lock
+          git commit -m "chore: release v${{ steps.bump.outputs.version }}"
+          git push -u origin release-automation --force
+
+      - name: Create or update PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          BODY="Bumps nit to **v$VERSION**.
+
+          When this is merged:
+          1. \`v$VERSION\` is tagged (release-tag.yml).
+          2. Binaries are built for Linux x86_64 and macOS arm64 (release.yml).
+          3. A GitHub release is published with them, and notes of what changed since the last.
+
+          Keep the merge commit's title as it is: the tag is made for a commit that says \`chore: release v\`."
+
+          PR=$(gh pr list --head release-automation --base main --json number --jq '.[0].number')
+          if [ -z "$PR" ]; then
+            gh pr create --base main --head release-automation \
+              --title "chore: release v$VERSION" --body "$BODY"
+          else
+            gh pr edit "$PR" --title "chore: release v$VERSION" --body "$BODY"
+          fi

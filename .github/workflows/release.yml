@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build a release for (e.g. v0.2.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            arch: x86_64
+            platform: linux
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            arch: aarch64
+            platform: darwin
+
+    steps:
+      # With its history's tip: the build names the commit it is of
+      # (`nit --version`).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} --package nit
+
+      - name: Package
+        shell: bash
+        run: |
+          VERSION=${{ inputs.tag || github.ref_name }}
+          NAME="nit-${VERSION}-${{ matrix.arch }}-${{ matrix.platform }}"
+          mkdir -p "dist/${NAME}"
+          cp "target/${{ matrix.target }}/release/nit" "dist/${NAME}/"
+          cp README.md LICENSE "dist/${NAME}/"
+
+          cd dist
+          # Owned by root in the archive, not the runner's uid: an
+          # installer run as root extracts it as it finds it.
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            tar --uid 0 --gid 0 -czvf "${NAME}.tar.gz" "${NAME}"
+          else
+            tar --owner=0 --group=0 --numeric-owner -czvf "${NAME}.tar.gz" "${NAME}"
+          fi
+          echo "ASSET=${NAME}.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: dist/${{ env.ASSET }}
+
+  release:
+    name: Create Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: artifacts/**/*
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}

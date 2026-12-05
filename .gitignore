@@ -5,3 +5,7 @@
 *.db
 *.db-shm
 *.db-wal
+
+# The doc site, built
+wiki/_site/
+wiki/.jekyll-cache/

@@ -4,6 +4,7 @@
 |---|---|
 | [../ROADMAP.md](../ROADMAP.md) | What nit is for, what is decided, what is built, what is next |
 | [PATTERNS.md](PATTERNS.md) | How the code is put together |
+| [RELEASING.md](RELEASING.md) | Cutting a release, the install script, and the doc site (`wiki/`) |
 | [../README.md](../README.md) | Using it |
 
 By source file:

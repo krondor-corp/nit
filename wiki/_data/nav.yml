@@ -1,0 +1,19 @@
+- title: Guides
+  items:
+    - overview
+    - install
+    - concepts
+
+- title: Usage
+  items:
+    - tui
+    - spawning
+    - threads
+    - github
+    - linear
+    - group:
+        title: Reference
+        items:
+          - config
+          - daemon
+          - commands

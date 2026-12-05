@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% include head.html %}
+</head>
+<body>
+  {% include header.html %}
+  <main class="home">
+
+    <section class="hero">
+      <span class="hero-eyebrow">Agents in worktrees, and the conversation about their work</span>
+      <h1 class="hero-title">nit</h1>
+      <p class="hero-tagline">Runs coding agents in git worktrees. It picks up Linear issues, the agents open their PRs, and every review comment reaches them &mdash; from GitHub or from your terminal &mdash; and is answered.</p>
+      <div class="hero-install" id="hero-install">
+        <code>gh repo clone krondor-corp/nit && cd nit && make install</code>
+        <button class="copy-btn copy-btn-visible" onclick="navigator.clipboard.writeText('gh repo clone krondor-corp/nit && cd nit && make install').then(function(){var b=document.querySelector('#hero-install .copy-btn');b.textContent='copied';setTimeout(function(){b.textContent='copy'},1500)})">copy</button>
+      </div>
+      <div class="hero-links">
+        <a href="{{ '/docs/install/' | relative_url }}" class="hero-cta">Get started</a>
+        <a href="https://github.com/krondor-corp/nit" class="hero-link">View on GitHub</a>
+      </div>
+    </section>
+
+    <section class="features">
+      <div class="feature-grid">
+        <div class="feature">
+          <h3>Workers</h3>
+          <p>An agent in a git worktree of its own, in a tmux or Rex session you can open. One daemon, running as you, keeps track of them all.</p>
+        </div>
+        <div class="feature">
+          <h3>Threads</h3>
+          <p>Comment on a worker, a file or the lines you select. The agent is given every thread and must answer it; what changed by each message is kept.</p>
+        </div>
+        <div class="feature">
+          <h3>GitHub and Linear</h3>
+          <p>Review threads, failing checks and conflicts on a worker's PR become threads for its agent, and its answers are posted back. Linear issues are picked up by rule.</p>
+        </div>
+        <div class="feature">
+          <h3>Terminal-native</h3>
+          <p>One terminal UI: workers, their threads, their changes file by file, their reviews. Your editor for anything you write.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="workflow-preview">
+      <h2>The loop</h2>
+      <div class="workflow-steps">
+        <div class="workflow-step">
+          <span class="step-num">1</span>
+          <div>
+            <strong>Give it work</strong>
+            <p>A task you write, or a Linear issue: <code>nit spawn app --issue KRO-12</code></p>
+          </div>
+        </div>
+        <div class="workflow-step">
+          <span class="step-num">2</span>
+          <div>
+            <strong>An agent takes it</strong>
+            <p>In its own worktree and session. It commits, pushes, and opens its PR.</p>
+          </div>
+        </div>
+        <div class="workflow-step">
+          <span class="step-num">3</span>
+          <div>
+            <strong>Pick nits</strong>
+            <p><code>nit</code> &mdash; read its changes, select lines, comment. Or review the PR on GitHub.</p>
+          </div>
+        </div>
+        <div class="workflow-step">
+          <span class="step-num">4</span>
+          <div>
+            <strong>Merge</strong>
+            <p>Every thread is answered or resolved. Merging ends the worker and clears its worktree.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lifecycle">
+      <h2>What happens after spawn</h2>
+      <div class="lifecycle-flow">
+        <div class="lifecycle-node">Agent works</div>
+        <span class="lifecycle-arrow">&rarr;</span>
+        <div class="lifecycle-node">Opens its PR</div>
+        <span class="lifecycle-arrow">&rarr;</span>
+        <div class="lifecycle-node lifecycle-daemon">
+          nit watches
+          <span class="lifecycle-detail">A review comment, a failing check, a conflict: each becomes a thread for the agent.</span>
+        </div>
+        <span class="lifecycle-arrow">&rarr;</span>
+        <div class="lifecycle-node">Agent answers &amp; pushes</div>
+        <span class="lifecycle-arrow">&rarr;</span>
+        <div class="lifecycle-node lifecycle-you">You review &amp; merge</div>
+      </div>
+      <p class="lifecycle-caption">An agent can't stop with a thread unanswered. What it says in a GitHub thread is posted there, signed as its own. You decide what is resolved.</p>
+    </section>
+
+    <section class="home-bottom">
+      <p>Read the <a href="{{ '/docs/overview/' | relative_url }}">docs</a>: how it runs, what you set, and each screen of the terminal UI.</p>
+    </section>
+
+  </main>
+  {% include footer.html %}
+</body>
+</html>

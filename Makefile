@@ -1,4 +1,4 @@
-.PHONY: check fmt clippy test build install dev
+.PHONY: check fmt clippy test build install dev docs docs-build
 
 # Everything CI would run.
 check: fmt clippy test
@@ -26,6 +26,14 @@ install:
 	cargo install --locked --path crates/nit
 	@$(BIN)/nit --version
 	@$(BIN)/nit daemon restart --if-running
+
+# The doc site (wiki/): served at http://localhost:4000, rebuilt as it
+# changes; or built into wiki/_site.
+docs:
+	cd wiki && bundle install --quiet && bundle exec jekyll serve --livereload
+
+docs-build:
+	cd wiki && bundle install --quiet && bundle exec jekyll build
 
 # The dev loop: the daemon in the foreground, restarted when its source
 # changes.

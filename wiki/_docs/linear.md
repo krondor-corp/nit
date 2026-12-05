@@ -1,0 +1,72 @@
+---
+title: Linear and pickup
+slug: linear
+date: 2026-12-05
+---
+
+nit reads issues from Linear, and the documents they link to, with one API key, which it keeps nowhere. Name a file holding it in the config:
+
+```toml
+linear_key_file = "~/.config/nit/linear-key"   # top of config.toml; keep it 0600
+```
+
+A daemon started with `LINEAR_API_KEY` in its environment uses that instead.
+
+## Issues
+
+```bash
+nit issue ls --team KRO --project zim --state unstarted --label bot
+nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
+nit issue show                 # the same, for the issue this directory's branch is for
+nit spawn zim --issue KRO-12   # an agent on the issue
+```
+
+A spawn on an issue gives the agent the issue and the text of every Linear document attached to it or linked from its description. It moves the issue to the team's first started state.
+
+## Picking issues up
+
+A repo can take issues on by itself. In the config, a repo names where its issues are and lists rules; each rule gives the issues it matches to an agent:
+
+```toml
+max_workers = 5                      # top of the file; counts only what pickup starts
+
+[repos.zim]
+team = "KRO"
+project = "zim"
+
+[[repos.zim.pickup]]                 # the first rule that matches takes the issue
+agent = "opus"
+draft = true                         # its PR opens as a draft
+any = [
+  { labels = ["hard"] },
+  { min_priority = "high" },
+]
+
+[[repos.zim.pickup]]
+agent = "sonnet"
+labels = ["bot"]                     # every alternative needs this
+not_labels = ["needs-design"]
+any = [
+  { assignee = "none", max_priority = "low" },
+  { assignee = "me" },
+]
+```
+
+The conditions on a rule must all hold; `any` lists alternatives of which one must. Conditions are `labels`, `not_labels`, `assignee` (`me`, `none`, `any`, or a person's email or name), `min_priority` and `max_priority` (`none`, `low`, `medium`, `high`, `urgent`).
+
+What can be picked up at all is fixed: an issue in an unstarted state (Todo, not Backlog), with nothing open blocking it, that nit has no worktree for. The daemon looks once a minute.
+
+```bash
+nit issue pickup   # the rules, and what they would do with each unstarted issue; changes nothing
+```
+
+## Filing issues
+
+```bash
+nit issue new "Add a thing" -d "So that." --rule 2
+nit issue new "Someday" --status Backlog
+```
+
+`nit issue new` files an issue for the repo you are in (or `--repo`), in its team and project. With `--rule` it is filed with what that pickup rule takes: its labels (one Linear hasn't got is made), its assignee, a priority in its range. The rule's agent then starts on it. nit refuses when an earlier rule would take it first.
+
+Agents file the same way, with nit's `issue_new` tool, and are told to file work outside their task rather than do it. In the terminal UI, new work (`S`) has an **issue** line that walks through status and rule, then opens your editor.

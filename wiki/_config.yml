@@ -1,0 +1,38 @@
+title: nit
+tagline: Agents in worktrees, and the conversation about their work
+description: nit runs coding agents in git worktrees. It picks up Linear issues, lets the agents open PRs, and carries review comments to them and their answers back, with a terminal UI over all of it.
+baseurl: ""
+url: https://nit.krondor.org
+
+markdown: kramdown
+highlighter: rouge
+
+collections:
+  docs:
+    output: true
+    permalink: /docs/:slug/
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+  - scope:
+      path: ""
+      type: docs
+    values:
+      layout: doc
+  - scope:
+      path: "index.md"
+    values:
+      layout: home
+
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - Makefile
+
+brand:
+  primary_color: "#ffcc29"
+  accent_color: "#0c1424"
+  tagline: "Pick nits. Agents fix them."

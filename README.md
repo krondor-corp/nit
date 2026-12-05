@@ -424,7 +424,11 @@ make test
 make build      # release
 make install    # nit into ~/.cargo/bin, and restarts a daemon running in the background
 make dev        # the daemon in the foreground, restarted on change
+make docs       # the doc site (wiki/), served locally
 ```
+
+Releases are cut by workflow: see [docs/RELEASING.md](docs/RELEASING.md).
+The doc site is [nit.krondor.org](https://nit.krondor.org).
 
 Trying nit by hand, with a real Claude, a real GitHub remote and
 Linear, is done in [nit-playground](https://github.com/krondor-corp/nit-playground)
