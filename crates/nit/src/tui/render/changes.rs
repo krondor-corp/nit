@@ -11,6 +11,7 @@ use ratatui::Frame;
 use super::diff::most_pressing;
 use super::palette;
 use super::tabs::{self, Tab};
+use super::threads::whose;
 use super::when::when;
 use crate::tui::app::{App, ChangesPage, Conversation, DiffOf, Entry};
 use crate::tui::diff::{FileDiff, FileStatus};
@@ -175,8 +176,8 @@ fn by_message(app: &App, conversation: &Conversation) -> String {
         .and_then(|thread| thread.messages.get(conversation.at));
     match said {
         Some(message) => format!(
-            "what changed by {}'s message, {}",
-            message.author,
+            "what changed by {}, {}",
+            whose(message),
             when(&message.created_at)
         ),
         None => "since the last message, up to now".to_string(),

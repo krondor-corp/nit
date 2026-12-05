@@ -114,6 +114,45 @@ impl Diff {
         &self.rows
     }
 
+    /// Where line `old` of `path` on this diff's from side is on its to
+    /// side: moved by what was added and removed above it, or `None` if
+    /// it was removed or changed. A file the diff doesn't touch keeps its
+    /// lines.
+    pub fn follow(&self, path: &str, old: u32) -> Option<u32> {
+        // How far lines after the hunks so far have moved.
+        let mut moved: i64 = 0;
+        for row in self
+            .rows
+            .iter()
+            .filter(|row| row.path.as_deref() == Some(path))
+        {
+            match &row.kind {
+                RowKind::Hunk(header) => {
+                    let (a, b, c, d) = hunk_ranges(header)?;
+                    if old < a.max(1) {
+                        break;
+                    }
+                    if old >= a + b {
+                        moved = i64::from(c + d) - i64::from(a + b);
+                    }
+                }
+                RowKind::Line(_) if row.old == Some(old) => return row.new,
+                _ => {}
+            }
+        }
+        u32::try_from(i64::from(old) + moved).ok()
+    }
+
+    /// Where lines `start` to `end` of `path` are on the to side, if every
+    /// one of them is still there, unchanged.
+    pub fn follow_lines(&self, path: &str, start: u32, end: u32) -> Option<(u32, u32)> {
+        let mut to = Vec::new();
+        for line in start..=end {
+            to.push(self.follow(path, line)?);
+        }
+        Some((*to.first()?, *to.last()?))
+    }
+
     /// The files in it, in order.
     pub fn files(&self) -> usize {
         self.rows
@@ -155,6 +194,25 @@ fn git_path(rest: &str) -> String {
 }
 
 /// The first old and new line numbers of `@@ -a,b +c,d @@`.
+/// A hunk's `(old start, old count, new start, new count)`; a count left
+/// out is 1.
+fn hunk_ranges(line: &str) -> Option<(u32, u32, u32, u32)> {
+    let mut words = line.split_whitespace().skip(1);
+    let old = words.next()?.strip_prefix('-')?;
+    let new = words.next()?.strip_prefix('+')?;
+    let range = |range: &str| -> Option<(u32, u32)> {
+        let mut parts = range.split(',');
+        let start = parts.next()?.parse().ok()?;
+        let count = match parts.next() {
+            Some(count) => count.parse().ok()?,
+            None => 1,
+        };
+        Some((start, count))
+    };
+    let ((a, b), (c, d)) = (range(old)?, range(new)?);
+    Some((a, b, c, d))
+}
+
 fn hunk_starts(line: &str) -> Option<(u32, u32)> {
     let mut words = line.split_whitespace().skip(1);
     let old = words.next()?.strip_prefix('-')?;
@@ -166,6 +224,28 @@ fn hunk_starts(line: &str) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_is_followed_past_what_was_added_and_removed_above_it_and_lost_if_changed() {
+        // Line 2 changed, one line added after line 3; then, further
+        // down, line 20 removed.
+        let diff = Diff::parse(
+            "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n\
+             @@ -1,4 +1,5 @@\n one\n-two\n+deux\n three\n+new\n four\n\
+             @@ -19,3 +20,2 @@\n x\n-y\n z\n",
+        );
+        assert_eq!(diff.follow("a.rs", 1), Some(1));
+        assert_eq!(diff.follow("a.rs", 2), None, "changed");
+        assert_eq!(diff.follow("a.rs", 3), Some(3));
+        assert_eq!(diff.follow("a.rs", 4), Some(5), "in a hunk");
+        assert_eq!(diff.follow("a.rs", 10), Some(11), "between hunks");
+        assert_eq!(diff.follow("a.rs", 20), None, "removed");
+        assert_eq!(diff.follow("a.rs", 21), Some(21));
+        assert_eq!(diff.follow("a.rs", 40), Some(40), "after them all");
+        assert_eq!(diff.follow("other.rs", 7), Some(7), "untouched");
+        assert_eq!(diff.follow_lines("a.rs", 3, 4), Some((3, 5)));
+        assert_eq!(diff.follow_lines("a.rs", 1, 3), None);
+    }
 
     const TWO_FILES: &str = "\
 diff --git a/src/lib.rs b/src/lib.rs

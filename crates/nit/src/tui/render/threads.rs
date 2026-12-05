@@ -76,6 +76,15 @@ fn heading(group: Group, n: usize, open: bool) -> Line<'static> {
     )
 }
 
+/// Whose `message` is: `your message`, `agent's message`, `rev's
+/// message`.
+pub fn whose(message: &MessageInfo) -> String {
+    match message.author {
+        Author::You => "your message".to_string(),
+        _ => format!("{}'s message", author(message)),
+    }
+}
+
 /// Who said `message`: you, the agent, nit, or a GitHub login.
 pub fn author(message: &MessageInfo) -> String {
     match (message.author, &message.author_name) {

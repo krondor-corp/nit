@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::cli::client::Client;
-use crate::tui::app::{Changes, ChangesPage, Conversation, NewWork, Picker, Step};
+use crate::tui::app::{Changes, ChangesPage, Conversation, Item, NewWork, Picker, Step};
 use crate::tui::feed::Feed;
 use crate::tui::keys::Action;
 
@@ -185,7 +185,7 @@ fn a_worker_s_threads_are_ready_then_working_with_resolved_hidden_until_opened()
 }
 
 #[test]
-fn a_thread_reads_as_its_messages_with_what_changed_by_each_and_since() {
+fn a_thread_reads_as_its_messages_with_what_changed_by_the_one_on_underneath() {
     let mut app = app();
     app.page = Page::Thread(Conversation {
         thread: "t1".into(),
@@ -208,6 +208,21 @@ fn a_thread_reads_as_its_messages_with_what_changed_by_each_and_since() {
         "{shown}"
     );
     assert!(shown.contains("◇ changed by then: no changes"), "{shown}");
+    // Underneath, what changed by the message the cursor is on.
+    assert!(
+        shown.contains("what changed by agent's message · no changes"),
+        "{shown}"
+    );
+    if let Page::Thread(conversation) = &mut app.page {
+        conversation.at = 0;
+    }
+    let shown = screen(&mut app);
+    assert!(shown.contains("what changed by your message"), "{shown}");
+    assert!(shown.contains("+ fn deux() {}"), "{shown}");
+    if let Page::Thread(conversation) = &mut app.page {
+        conversation.at = 3;
+    }
+    let shown = screen(&mut app);
     assert!(shown.contains("◇ since, up to now: unknown"), "{shown}");
 }
 
@@ -220,11 +235,10 @@ fn a_message_s_changes_are_its_files_and_one_changed_opens_straight_into_it() {
         steps: vec![None, step("s1", "s2", DIFF, "src/lib.rs +1 -1"), None],
         now: None,
     };
-    app.page = Page::Changes(ChangesPage {
-        changes: Changes::new("s2".into(), "s1".into(), DIFF),
-        of: DiffOf::Message(conversation),
-        open: None,
-    });
+    app.page = Page::Changes(ChangesPage::new(
+        Changes::new("s2".into(), "s1".into(), DIFF),
+        DiffOf::Message(conversation),
+    ));
     app.handle(Action::Open);
     let shown = screen(&mut app);
     assert!(shown.contains("src/lib.rs · 1 of 1"), "{shown}");
@@ -235,11 +249,10 @@ fn a_message_s_changes_are_its_files_and_one_changed_opens_straight_into_it() {
 
 /// The worker's changes tab, on [`DIFF`] at its snapshot.
 fn worker_changes(app: &mut App) {
-    app.page = Page::Changes(ChangesPage {
-        changes: Changes::new("0123456789abcdef".into(), "main".into(), DIFF),
-        of: DiffOf::Worker,
-        open: None,
-    });
+    app.page = Page::Changes(ChangesPage::new(
+        Changes::new("0123456789abcdef".into(), "main".into(), DIFF),
+        DiffOf::Worker,
+    ));
 }
 
 #[test]
@@ -275,6 +288,30 @@ fn a_file_of_the_worker_s_changes_opens_on_its_own_marking_the_lines_a_thread_is
     let marked = shown.lines().find(|line| line.contains("+ fn deux"));
     assert!(marked.is_some_and(|line| line.contains('●')), "{shown}");
     assert!(shown.contains("esc files"), "{shown}");
+    // The thread on line 2, whole, under it.
+    let deux = shown.find("+ fn deux").expect(&shown);
+    let head = shown
+        .find("▾ ● answered · line 2 · 3 messages")
+        .expect(&shown);
+    let said = shown.find("│ agent: it is French").expect(&shown);
+    assert!(deux < head && head < said, "{shown}");
+
+    // On its heading, enter folds it to what was said last.
+    let on_head = |app: &App| {
+        let view = &app.changes().and_then(|p| p.open.as_ref()).unwrap().view;
+        matches!(view.items().get(view.cursor), Some(Item::Head(_)))
+            && view.thread_here().is_some_and(|(t, _)| t.id == "t1")
+    };
+    while !on_head(&app) {
+        app.handle(Action::Down);
+    }
+    app.handle(Action::Open);
+    let shown = screen(&mut app);
+    assert!(
+        shown.contains("▸ ● answered · line 2 · you: call it two"),
+        "{shown}"
+    );
+    assert!(!shown.contains("it is French"), "{shown}");
     app.handle(Action::Back);
     assert!(screen(&mut app).contains("M src/lib.rs"));
 }

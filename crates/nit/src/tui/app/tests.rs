@@ -123,11 +123,10 @@ fn c_inside_a_thread_is_its_next_message_and_on_a_message_s_lines_quotes_them() 
         steps: vec![None],
         now: None,
     };
-    app.page = Page::Changes(ChangesPage {
-        changes: Changes::new("s2".into(), "s1".into(), diff),
-        of: DiffOf::Message(conversation),
-        open: None,
-    });
+    app.page = Page::Changes(ChangesPage::new(
+        Changes::new("s2".into(), "s1".into(), diff),
+        DiffOf::Message(conversation),
+    ));
     app.handle(Action::Open);
     let Page::Changes(ChangesPage {
         open: Some(open), ..
@@ -256,11 +255,10 @@ fn tab_leaves_a_worker_s_changes_for_its_threads_and_esc_closes_a_file_before_le
     let mut app = app();
     let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-x\n+y\n\
                 diff --git a/b.rs b/b.rs\n--- a/b.rs\n+++ b/b.rs\n@@ -1 +1 @@\n-x\n+y\n";
-    app.page = Page::Changes(ChangesPage {
-        changes: Changes::new("s".into(), "main".into(), diff),
-        of: DiffOf::Worker,
-        open: None,
-    });
+    app.page = Page::Changes(ChangesPage::new(
+        Changes::new("s".into(), "main".into(), diff),
+        DiffOf::Worker,
+    ));
     app.handle(Action::Open);
     app.handle(Action::NextFile);
     let Page::Changes(page) = &app.page else {

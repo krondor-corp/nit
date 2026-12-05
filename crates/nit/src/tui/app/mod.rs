@@ -48,9 +48,10 @@ pub use group::{Group, Row as ThreadRow};
 pub use new_work::{NewWork, Pick};
 pub use outside::Outside;
 pub use picker::Picker;
-pub use view::DiffView;
+pub use view::{DiffView, Inline, Item, Placed};
 
 use crate::cli::client::{Client, ClientError};
+use crate::tui::diff::Diff;
 use crate::tui::feed::{Feed, Watching};
 use crate::tui::highlight::Highlighter;
 use crate::tui::keys::Action;
@@ -77,6 +78,21 @@ pub struct ChangesPage {
     pub of: DiffOf,
     /// The file open, if one is.
     pub open: Option<Box<FileView>>,
+    /// From each snapshot a thread's lines are of to `changes.to`: how
+    /// to follow its lines here. None for one that can't be read.
+    pub followed: HashMap<String, Option<Diff>>,
+}
+
+impl ChangesPage {
+    /// `changes` of `of`, as a list, no file open.
+    pub fn new(changes: Changes, of: DiffOf) -> Self {
+        Self {
+            changes,
+            of,
+            open: None,
+            followed: HashMap::new(),
+        }
+    }
 }
 
 /// One file's diff, open.
@@ -147,6 +163,8 @@ pub struct App {
     /// The changes tab of the worker, by id, as you left it: where you
     /// come back to.
     left_changes: Option<(String, ChangesPage)>,
+    /// Where a conversation opened from a file's diff goes back to.
+    back_to: Option<Page>,
     /// The cursor in the worker's threads.
     /// The cursor in the worker's threads, as listed (`thread_rows`).
     pub threads_at: usize,
@@ -179,6 +197,7 @@ impl App {
             worker: None,
             page: Page::Workers,
             left_changes: None,
+            back_to: None,
             threads_at: 0,
             show_resolved: false,
             reviews: HashMap::new(),
@@ -218,6 +237,60 @@ impl App {
         self.threads_at = self
             .threads_at
             .min(self.thread_rows().len().saturating_sub(1));
+        self.place_threads();
+    }
+
+    /// The worker's threads on the file open in its changes, each under
+    /// its lines: where they are now if they were written on another
+    /// snapshot, followed through the diff from that one to this.
+    fn place_threads(&mut self) {
+        let Some(worker) = self.worker().cloned() else {
+            return;
+        };
+        let Page::Changes(page) = &mut self.page else {
+            return;
+        };
+        let Some(open) = page.open.as_mut() else {
+            return;
+        };
+        if !matches!(page.of, DiffOf::Worker) {
+            return;
+        }
+        let path = page.changes.files[open.file].path.clone();
+        let to = page.changes.to.clone();
+        let mut placed = Vec::new();
+        for thread in self.feed.threads_of(&worker) {
+            if thread.path.as_deref() != Some(path.as_str()) {
+                continue;
+            }
+            let at = match (thread.lines, thread.snapshot.as_deref()) {
+                (Some(lines), Some(of)) if of == to => Placed::Lines {
+                    start: lines.start,
+                    end: lines.end,
+                },
+                (Some(lines), Some(of)) => {
+                    let followed = page.followed.entry(of.to_string()).or_insert_with(|| {
+                        let read = self.client.call(&WorktreeDiff {
+                            repo: worker.repo.clone(),
+                            branch: worker.branch.clone(),
+                            from: Some(of.to_string()),
+                            to: Some(to.clone()),
+                        });
+                        read.ok().map(|read| Diff::parse(&read.diff))
+                    });
+                    match followed
+                        .as_ref()
+                        .and_then(|diff| diff.follow_lines(&path, lines.start, lines.end))
+                    {
+                        Some((start, end)) => Placed::Lines { start, end },
+                        None => Placed::Outdated,
+                    }
+                }
+                _ => Placed::File,
+            };
+            placed.push((thread.clone(), at));
+        }
+        open.view.set_threads(placed);
     }
 
     /// The feed, read now: after you change something, so it shows at
@@ -291,6 +364,12 @@ impl App {
     /// the cursor in the list.
     pub fn thread(&self) -> Option<&ThreadInfo> {
         let id = match &self.page {
+            Page::Changes(ChangesPage {
+                open: Some(open), ..
+            }) if open.view.thread_here().is_some() => {
+                let (thread, _) = open.view.thread_here()?;
+                &thread.id
+            }
             Page::Thread(conversation)
             | Page::Changes(ChangesPage {
                 of: DiffOf::Message(conversation),
@@ -489,6 +568,7 @@ impl App {
     }
 
     fn on_worker(&mut self, id: String) {
+        self.back_to = None;
         if self.worker.as_ref() != Some(&id) {
             self.threads_at = 0;
             self.show_resolved = false;
@@ -523,6 +603,7 @@ impl App {
                 self.show_resolved = !self.show_resolved;
             }
             Page::Threads => {
+                self.back_to = None;
                 let Some(thread) = self.thread().cloned() else {
                     return self.say("no thread here: c starts one on the worker");
                 };
@@ -544,11 +625,7 @@ impl App {
                 let Page::Thread(conversation) = mem::replace(&mut self.page, Page::Threads) else {
                     return;
                 };
-                self.page = Page::Changes(ChangesPage {
-                    changes,
-                    of: DiffOf::Message(conversation),
-                    open: None,
-                });
+                self.page = Page::Changes(ChangesPage::new(changes, DiffOf::Message(conversation)));
                 // One file changed: straight into it.
                 if let Page::Changes(page) = &self.page {
                     if page.changes.files.len() == 1 {
@@ -566,7 +643,32 @@ impl App {
                     }
                 }
             }
-            Page::Changes(_) => {}
+            Page::Changes(page) => {
+                let Some(open) = page.open.as_ref() else {
+                    return;
+                };
+                let Some((thread, message)) = open.view.thread_here() else {
+                    return;
+                };
+                let (thread, message) = (thread.id.clone(), message);
+                if let Page::Changes(page) = &mut self.page {
+                    if let Some(open) = page.open.as_mut() {
+                        if open.view.toggle_thread() {
+                            return;
+                        }
+                    }
+                }
+                // On a message: the whole conversation, on it.
+                let Some(thread) = self.feed.thread(&thread).cloned() else {
+                    return;
+                };
+                let mut conversation = Conversation::load(&self.client, &thread);
+                if let Some(message) = message {
+                    conversation.at = message;
+                }
+                let here = mem::replace(&mut self.page, Page::Thread(conversation));
+                self.back_to = Some(here);
+            }
         }
     }
 
@@ -587,6 +689,7 @@ impl App {
         );
         changes.point_at(index);
         page.open = Some(Box::new(FileView { file: index, view }));
+        self.place_threads();
     }
 
     /// `]` `[`: the next file shown, or the one before.
@@ -651,8 +754,9 @@ impl App {
                 Page::Threads
             }
             Page::Threads | Page::Workers => Page::Workers,
-            Page::Thread(_) => Page::Threads,
+            Page::Thread(_) => self.back_to.take().unwrap_or(Page::Threads),
         };
+        self.place_threads();
     }
 
     /// `u`: look again.
@@ -712,11 +816,7 @@ impl App {
         if let Some(was) = &was {
             changes.keep_place(&was.changes);
         }
-        self.page = Page::Changes(ChangesPage {
-            changes,
-            of: DiffOf::Worker,
-            open: None,
-        });
+        self.page = Page::Changes(ChangesPage::new(changes, DiffOf::Worker));
         // The file that was open, open again where it was.
         if let Some(ChangesPage {
             changes: was,
@@ -771,6 +871,7 @@ impl App {
                 changes,
                 of,
                 open: None,
+                ..
             }) => {
                 let Some(index) = changes.file() else {
                     self.say("on a folder: comment on a file, or lines of one");
@@ -783,6 +884,10 @@ impl App {
                     DiffOf::Message(_) => self.reply(Some((anchor, snapshot, String::new()))),
                 }
             }
+            // In a thread shown under its lines: a reply in it.
+            Page::Changes(ChangesPage {
+                open: Some(open), ..
+            }) if open.view.thread_here().is_some() => self.reply(None),
             Page::Changes(ChangesPage {
                 open: Some(open), ..
             }) => {

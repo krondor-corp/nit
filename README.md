@@ -177,6 +177,17 @@ file's own diff; `]` `[` go to the next and previous file, `esc` back
 to the list. A message's changes are shown the same way, and a message
 that changed one file opens straight into it.
 
+In a file's diff, each of its threads is shown whole under the lines it
+is on: open ones unfolded, resolved and ignored ones folded to what was
+said last (`enter` on a heading folds or unfolds it). A thread written
+on an earlier snapshot is followed to where its lines are now, through
+the diff between the two; one whose lines have changed or gone since is
+shown on the file, outdated. `c` in a thread replies in it, `x` and `i`
+close it, and `enter` on a message opens the conversation at it.
+
+In a conversation, what changed by the message the cursor is on is
+shown underneath.
+
 `c` writes, and where you are decides what: on the worker's threads, a
 new thread on the worker; on a file in its changes, a new thread on the
 file; in a file's diff, on the lines selected (`v`); inside a thread,
