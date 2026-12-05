@@ -104,6 +104,16 @@ impl Review {
             .await
     }
 
+    /// A worker's reviews, the newest first.
+    pub async fn ls_for(worktree: Uuid, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "{SELECT} WHERE v.worktree_id = ? ORDER BY v.created_at DESC, v.rowid DESC"
+        ))
+        .bind(DbUuid::from(worktree))
+        .fetch_all(&**db)
+        .await
+    }
+
     /// The review `id`, which must be there.
     pub async fn named(id: Uuid, db: &Database) -> Result<Self, ReviewError> {
         sqlx::query_as(&format!("{SELECT} WHERE v.id = ?"))

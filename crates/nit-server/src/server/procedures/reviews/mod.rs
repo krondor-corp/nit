@@ -1,8 +1,9 @@
-//! Review procedures: start one for a worker, find it, send it, or
-//! throw it away.
+//! Review procedures: start one for a worker, find it, list them, send
+//! it, or throw it away.
 
 pub mod discard;
 pub mod find;
+pub mod ls;
 pub mod send;
 pub mod start;
 

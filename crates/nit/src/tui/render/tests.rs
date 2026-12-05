@@ -1,12 +1,15 @@
 //! The TUI drawn into a test terminal, from a canned feed, and read.
 
+use nit_api::reviews::ReviewInfo;
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 use serde_json::json;
 
 use super::*;
 use crate::cli::client::Client;
-use crate::tui::app::{Changes, ChangesPage, Conversation, Item, NewWork, Picker, Step};
+use crate::tui::app::{
+    Changes, ChangesPage, Conversation, Item, NewWork, Picker, ReviewsPage, Step,
+};
 use crate::tui::feed::Feed;
 use crate::tui::keys::Action;
 
@@ -379,4 +382,27 @@ fn what_was_just_said_has_the_line_to_itself_and_the_keys_come_back_after() {
     let last = shown.lines().last().unwrap();
     assert!(last.contains(said) && !last.contains("? help"), "{shown}");
     assert!(keys(&mut app).contains("? help"));
+}
+
+#[test]
+fn a_worker_s_reviews_say_how_many_comments_and_where_they_are_and_open_to_their_threads() {
+    let mut app = app();
+    let review: ReviewInfo = serde_json::from_value(json!({
+        "id": "r1", "repo": "app", "branch": "a", "state": "sent", "threads": ["t1"],
+        "created_at": "2026-11-24T05:00:00Z", "sent_at": "2026-11-24T05:00:00Z",
+    }))
+    .unwrap();
+    app.page = Page::Reviews(ReviewsPage::new(vec![review]));
+    let shown = screen(&mut app);
+    assert!(shown.contains("a │ threads  changes  reviews"), "{shown}");
+    let row = shown.lines().find(|l| l.contains("● sent")).expect(&shown);
+    assert!(row.contains("1 comment · 1 ready"), "{shown}");
+
+    app.handle(Action::Open);
+    let shown = screen(&mut app);
+    assert!(shown.contains("review sent"), "{shown}");
+    assert!(shown.contains("call it two"), "{shown}");
+    assert!(keys(&mut app).contains("esc reviews"));
+    app.handle(Action::Back);
+    assert!(screen(&mut app).contains("● sent"));
 }

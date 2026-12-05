@@ -317,6 +317,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<threads::get::ThreadGet>()
         .with::<reviews::start::ReviewStart>()
         .with::<reviews::find::ReviewFind>()
+        .with::<reviews::ls::ReviewLs>()
         .with::<reviews::send::ReviewSend>()
         .with::<reviews::discard::ReviewDiscard>()
         .with::<workers::look::WorkerLook>()

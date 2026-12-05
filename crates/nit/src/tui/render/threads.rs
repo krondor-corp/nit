@@ -149,10 +149,10 @@ fn summary(threads: &[&ThreadInfo], worker: Option<&WorktreeInfo>) -> Line<'stat
 }
 
 /// The widest the "on" column gets.
-const ON_WIDTH: usize = 30;
+pub const ON_WIDTH: usize = 30;
 
 /// A thread's row, its "on" column `width` wide (none at 0).
-fn line(thread: &ThreadInfo, doing: Doing, width: usize) -> Line<'_> {
+pub fn line(thread: &ThreadInfo, doing: Doing, width: usize) -> Line<'_> {
     let last = thread.messages.last();
     let who = last.map_or(String::new(), author);
     let said = last.and_then(|m| m.body.lines().next()).unwrap_or_default();

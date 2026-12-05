@@ -21,6 +21,7 @@ mod group;
 mod new_work;
 mod outside;
 mod picker;
+mod reviews;
 mod view;
 
 use std::collections::HashMap;
@@ -32,7 +33,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use nit_api::agents::AgentLs;
 use nit_api::repos::RepoIssues;
-use nit_api::reviews::{ReviewDiscard, ReviewFind, ReviewInfo, ReviewSend, ReviewStart};
+use nit_api::reviews::{ReviewDiscard, ReviewFind, ReviewInfo, ReviewLs, ReviewSend, ReviewStart};
 use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
@@ -48,6 +49,7 @@ pub use group::{Group, Row as ThreadRow};
 pub use new_work::{NewWork, Pick};
 pub use outside::Outside;
 pub use picker::Picker;
+pub use reviews::ReviewsPage;
 pub use view::{DiffView, Inline, Item, Placed};
 
 use crate::cli::client::{Client, ClientError};
@@ -71,6 +73,8 @@ pub enum Page {
     Thread(Conversation),
     /// A diff's files, or one of them open.
     Changes(ChangesPage),
+    /// A worker's reviews, or the threads of one.
+    Reviews(ReviewsPage),
 }
 
 pub struct ChangesPage {
@@ -367,6 +371,7 @@ impl App {
     /// the cursor in the list.
     pub fn thread(&self) -> Option<&ThreadInfo> {
         let id = match &self.page {
+            Page::Reviews(page) => page.thread()?,
             Page::Changes(ChangesPage {
                 open: Some(open), ..
             }) if open.view.thread_here().is_some() => {
@@ -510,6 +515,7 @@ impl App {
         };
         match (&mut self.page, rows) {
             (Page::Workers, Some(rows)) => self.move_worker(rows),
+            (Page::Reviews(page), Some(rows)) => page.move_by(rows),
             (Page::Threads, Some(rows)) => {
                 let last = self.thread_rows().len().saturating_sub(1);
                 self.threads_at = self.threads_at.saturating_add_signed(rows).min(last);
@@ -600,7 +606,24 @@ impl App {
     /// `enter`: into the thread under the cursor, or into the changes
     /// of the message under it.
     fn open(&mut self) {
+        if let Page::Reviews(page) = &mut self.page {
+            if page.open.is_none() {
+                if !page.open_here() {
+                    self.say("no reviews yet: R starts one, on the worker's changes");
+                }
+                return;
+            }
+        }
         match &self.page {
+            Page::Reviews(_) => {
+                // A thread of the review: its conversation, back to here.
+                let Some(thread) = self.thread().cloned() else {
+                    return;
+                };
+                let conversation = Conversation::load(&self.client, &thread);
+                let here = mem::replace(&mut self.page, Page::Thread(conversation));
+                self.back_to = Some(here);
+            }
             Page::Workers => match self.worker.clone() {
                 Some(id) => self.on_worker(id),
                 None => self.say("no workers: S starts one"),
@@ -744,9 +767,32 @@ impl App {
                     return;
                 };
                 self.left_changes = self.worker.clone().map(|id| (id, page));
+                self.open_reviews();
             }
-            _ => self.say("tab: a worker's threads, or its changes"),
+            Page::Reviews(_) => self.page = Page::Threads,
+            _ => self.say("tab: a worker's threads, its changes, its reviews"),
         }
+    }
+
+    /// The worker's reviews tab, read now: where you were in it, if you
+    /// are in it.
+    fn open_reviews(&mut self) {
+        let Some(worker) = self.worker().cloned() else {
+            return self.say("no worker: S starts one");
+        };
+        let read = self.client.call(&ReviewLs {
+            repo: worker.repo.clone(),
+            branch: worker.branch.clone(),
+        });
+        let reviews = match read {
+            Ok(read) => read.reviews,
+            Err(error) => return self.fail(error.to_string()),
+        };
+        let mut page = ReviewsPage::new(reviews);
+        if let Page::Reviews(was) = &self.page {
+            page.keep_place(was);
+        }
+        self.page = Page::Reviews(page);
     }
 
     /// `esc`: leave a selection, else go back up.
@@ -768,6 +814,12 @@ impl App {
                 self.left_changes = self.worker.clone().map(|id| (id, page));
                 Page::Threads
             }
+            // An opened review closes; the reviews go back to the threads.
+            Page::Reviews(mut page) if page.open.is_some() => {
+                page.open = None;
+                Page::Reviews(page)
+            }
+            Page::Reviews(_) => Page::Threads,
             Page::Threads | Page::Workers => Page::Workers,
             Page::Thread(_) => self.back_to.take().unwrap_or(Page::Threads),
         };
@@ -778,6 +830,7 @@ impl App {
     fn update(&mut self) {
         match &self.page {
             Page::Workers | Page::Threads => self.reread(),
+            Page::Reviews(_) => self.open_reviews(),
             Page::Thread(_) => self.reload_conversation(),
             Page::Changes(ChangesPage {
                 of: DiffOf::Worker, ..
@@ -888,7 +941,8 @@ impl App {
             }
         };
         match &self.page {
-            Page::Workers | Page::Threads => {
+            Page::Reviews(page) if page.thread().is_some() => self.reply(None),
+            Page::Workers | Page::Threads | Page::Reviews(_) => {
                 Some(on_worker(Anchor::Worker, String::new(), String::new()))
             }
             Page::Thread(_) => self.reply(None),

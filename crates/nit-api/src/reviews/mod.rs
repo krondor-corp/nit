@@ -5,6 +5,7 @@
 pub mod discard;
 pub mod find;
 mod info;
+pub mod ls;
 pub mod send;
 pub mod start;
 mod state;
@@ -12,6 +13,7 @@ mod state;
 pub use discard::{ReviewDiscard, ReviewDiscarded};
 pub use find::{ReviewFind, ReviewFindOutput};
 pub use info::ReviewInfo;
+pub use ls::{ReviewLs, ReviewLsOutput};
 pub use send::ReviewSend;
 pub use start::ReviewStart;
 pub use state::{ReviewState, ReviewStateParseError};

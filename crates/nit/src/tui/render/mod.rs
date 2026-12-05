@@ -11,6 +11,7 @@ mod header;
 mod new_work;
 mod palette;
 mod picker;
+mod reviews;
 mod tabs;
 mod threads;
 mod when;
@@ -51,6 +52,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             }
             Page::Changes(page) if page.open.is_some() => diff::draw(frame, body, app),
             Page::Changes(_) => changes::draw(frame, body, app),
+            Page::Reviews(page) => reviews::draw(frame, body, app, page),
         }
     }
     if let Some(picker) = &app.picker {
@@ -94,6 +96,10 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             }
             _ => "enter changes · c reply · x resolve · esc back · ? help",
         },
+        (None, Page::Reviews(page)) => match page.open {
+            None => "enter open · tab threads · ? help",
+            Some(_) => "enter open · c reply · esc reviews · ? help",
+        },
         (None, Page::Changes(page)) => match (&page.of, page.open.is_some()) {
             (DiffOf::Worker, false) if reviewing => {
                 "enter open · t tree · c comment · s send review · X discard · ? help"
@@ -102,7 +108,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
                 "v select · c comment · s send review · X discard · ] [ file · ? help"
             }
             (DiffOf::Worker, false) => {
-                "enter open · t tree · c comment · R review · tab threads · ? help"
+                "enter open · t tree · c comment · R review · tab reviews · ? help"
             }
             (DiffOf::Message(_), false) => {
                 "enter open · t tree · c comment · r reply · esc back · ? help"

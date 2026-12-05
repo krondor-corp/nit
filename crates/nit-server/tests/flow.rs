@@ -38,6 +38,7 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "repo_rm",
             "review_discard",
             "review_find",
+            "review_ls",
             "review_send",
             "review_start",
             "server_info",

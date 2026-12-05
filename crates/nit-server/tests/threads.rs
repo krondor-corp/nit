@@ -306,7 +306,10 @@ async fn a_review_is_held_until_sent_then_given_whole_and_each_thread_answered_o
         .await;
     assert_eq!(sent["state"], "sent");
     assert_eq!(sent["threads"], json!([first["id"], second["id"]]));
-    assert!(server.ok("review_find", worker_s).await["review"].is_null());
+    assert!(server.ok("review_find", worker_s.clone()).await["review"].is_null());
+    let listed = server.ok("review_ls", worker_s).await;
+    assert_eq!(listed["reviews"][0]["id"], review["id"], "{listed}");
+    assert_eq!(listed["reviews"][0]["state"], "sent");
     let given = stop(&server, &worker).await;
     assert!(hold(&given).contains("2 threads"), "{given}");
     assert!(hold(&given).contains(id(&first)) && hold(&given).contains(id(&second)));

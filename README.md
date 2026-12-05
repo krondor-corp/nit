@@ -169,8 +169,10 @@ one before (`2 files +3 -1`; every message keeps a snapshot of it);
 last, now, with how much changed since. `enter` on a message opens its
 changes; `esc` goes back up.
 
-A worker has two tabs, switched with `tab`: its threads, and its
-changes, from its base to now, uncommitted work included. Changes are
+A worker has three tabs, in turn with `tab`: its threads; its changes,
+from its base to now, uncommitted work included; and its reviews, the
+newest first, each with how many comments it holds and where they are
+now (`enter` lists them; `enter` on one opens its conversation). Changes are
 a list of files, each with what happened to it (A, M, D, R), the lines
 it adds and removes, and the open threads on it; `t` shows them as a
 tree of folders instead (`enter` opens and closes one). `enter` opens a
