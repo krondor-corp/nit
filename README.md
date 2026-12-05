@@ -432,3 +432,7 @@ Linear, is done in [nit-playground](https://github.com/krondor-corp/nit-playgrou
 it at this checkout in its `.env.target`, then `make dev`.
 
 Conventions are in [docs/PATTERNS.md](docs/PATTERNS.md).
+
+Why does nit run every agent in a worktree of its own? Because the last
+time two of them shared a checkout, they spent the afternoon resolving
+each other's merge conflicts and called it a standup.
