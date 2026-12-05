@@ -245,6 +245,64 @@ an integration branch; whether a coordinator is a worker like any other
   its hooks, its session flags and its MCP config.
 - **Notifications** beyond the TUI's inbox.
 
+## From the review of 2026-12-04
+
+Three read-only reviews (the daemon; the TUI; core, API and CLI) before
+running nit as a daemon for real. Fixed then: the outbox's retries, a
+spawn that is refused or half done, merged workers stranded, write
+transactions, multiplexer timeouts, snapshot indexes and trimmed git
+output, the system prompt's PR line, config validation, the daemon's
+lock and foreground daemons, the build in the version, `mux` in the
+config, and in the TUI the cursor, an open thread, where a reply leaves
+you, stale reads, and its copy. Left, in the order I would take them:
+
+**Correctness, still open**
+
+- **A corrupt or outdated `sessions.run` silently replaces a worker**
+  (`Worktree::run()` swallows a parse failure): store it as typed JSON
+  that fails where it is read, with `AgentName`/`HarnessName` in it.
+- **Writes that must agree are not in one transaction**: a PR report
+  recorded as said before its message is written; `Worktree::started`
+  updating `sessions` then `worktrees`; `addressed_by` set after the
+  agent's message has committed.
+- **Threads claimed for a resume stay `delivered` when the resume
+  fails**: undeliver them where `start_agent` fails.
+- **Linear and GitHub lists stop at 100** without paging or saying so.
+- **Every listing asks the multiplexer about every worker**, each
+  second, per client: one listing of live sessions per pass.
+- **The TUI waits on the daemon in the UI thread** for the issue board
+  (Linear), `f` (GitHub), a conversation's diffs and following threads'
+  lines; and `App.reviews` is a cache filled only when the changes tab
+  opens. Both belong on the feed's thread.
+- **Hooks call `nit` by bare name and fail silently**: nothing checks
+  that the `nit` on a worker's PATH is this one.
+- **`on_create` has no timeout.**
+
+**Structure, worth doing before more screens and procedures**
+
+- **`Worker::spawn` as a model operation.** Spawning is a 140-line
+  procedure body that pickup calls through the server layer; `picked_up`
+  is then set in a second write that can be lost.
+- **Typed errors in jobs and subjects** (`WatchError`, `PickupError`,
+  `StartError`): they are `String` at the first hop, which is why a
+  transient failure could not be told from a permanent one.
+- **One `Task` trait with a generic `register`**: seven jobs carry the
+  same registration; a new one copies it and touches four places.
+- **One GraphQL client** under the GitHub and Linear ones, and one
+  `reqwest::Client` kept on the state.
+- **Thread lists that don't grow with history**: `thread_ls` runs two or
+  three queries per thread, for every thread, each second.
+- **The TUI's `app/mod.rs` (1500 lines) split by responsibility**; pages
+  as types with their own operations, so a new page is one variant, not
+  nine `match` blocks; keys as one table that the help and the hints are
+  built from; the wizard's steps in one place.
+- **Wire enums by one macro** (each hand-rolls `as_str`/`Display`/
+  `FromStr`), and the strings still on the wire as enums: PR state,
+  hooks' `current | outdated | missing`, the multiplexer, a rule's
+  assignee.
+- **Smaller**: the two `edit` commands are one file twice; command
+  groups repeat a forwarding `Op`; procedures repeat `input_schema`.
+
 ## Known limits
 
 - **Threads should be containers** (tech debt, 2026-12-04). Internally
