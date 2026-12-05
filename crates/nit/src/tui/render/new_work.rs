@@ -63,9 +63,28 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
     frame.render_stateful_widget(list, area, &mut state);
 }
 
-/// Filing a new issue: its status, then its rule.
+/// A task's agent; a new issue's status, then its rule.
 fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
-    let (step, items, at): (&str, Vec<ListItem>, usize) = match wizard {
+    let issue = |step: &str| format!(" new issue · {} · {step} ", work.repo);
+    let (title, items, at): (String, Vec<ListItem>, usize) = match wizard {
+        Wizard::Agent { branch, at } => {
+            let items = work
+                .agents
+                .iter()
+                .map(|agent| {
+                    let mut about: Vec<&str> = work.model(agent).into_iter().collect();
+                    if work.default_agent.as_ref() == Some(agent) {
+                        about.push("default");
+                    }
+                    ListItem::new(Line::from(vec![
+                        Span::raw(format!("  {agent:<16}")),
+                        Span::styled(about.join(" · "), palette::DIM),
+                    ]))
+                })
+                .collect();
+            let title = format!(" new task · {}/{branch} · agent ", work.repo);
+            (title, items, *at)
+        }
         Wizard::Status { at } => {
             let items = work
                 .board
@@ -78,7 +97,7 @@ fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
                     ]))
                 })
                 .collect();
-            ("status", items, *at)
+            (issue("status"), items, *at)
         }
         Wizard::Rule { at, .. } => {
             let mut items: Vec<ListItem> = work
@@ -96,13 +115,13 @@ fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
                 })
                 .collect();
             items.push(ListItem::new("  no rule"));
-            ("rule", items, *at)
+            (issue("rule"), items, *at)
         }
     };
     let list = List::new(items)
         .block(
             Block::bordered()
-                .title(format!(" new issue · {} · {step} ", work.repo))
+                .title(title)
                 .border_style(Style::new().fg(palette::FOCUSED)),
         )
         .highlight_style(

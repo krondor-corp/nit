@@ -205,7 +205,8 @@ looks at its PR on GitHub now rather than at the next minute. `?` lists
 every key.
 
 `S` starts new work in the repo. The first line is a task: name a
-branch, then say what to do in your editor. The second files a new
+branch, choose which of your agents works it (the default first), then
+say what to do in your editor. The second files a new
 Linear issue: choose its status among the team's states, then (in an
 unstarted one, the only kind pickup takes) which of the repo's pickup
 rules it is for, or none. Your editor opens on `issue.md`: a header

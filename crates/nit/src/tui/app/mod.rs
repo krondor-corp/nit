@@ -47,7 +47,7 @@ pub use compose::{Compose, IssueText};
 pub use conversation::{Conversation, Step};
 pub use doing::{Doing, Tally};
 pub use group::{Group, Row as ThreadRow};
-pub use new_work::{Chosen, NewWork, Pick, Wizard};
+pub use new_work::{Chosen, Done, NewWork, Pick, Wizard};
 pub use outside::Outside;
 pub use picker::Picker;
 pub use reviews::ReviewsPage;
@@ -442,21 +442,8 @@ impl App {
             KeyCode::Enter => {
                 let branch = branch.clone();
                 work.branch = None;
-                let agent = work.agent_for(&Pick::Task);
-                let heading = format!(
-                    "What the agent on {}/{branch} is to do ({}):",
-                    work.repo,
-                    agent.as_deref().unwrap_or("the repo's agent")
-                );
-                return Some(Outside::Write {
-                    template: Compose::template(&heading, ""),
-                    compose: Compose::Spawn {
-                        repo: work.repo.clone(),
-                        branch,
-                        agent,
-                        draft: work.draft,
-                    },
-                });
+                let done = work.start_task(branch)?;
+                return Some(Self::wizard_editor(work, &done));
             }
             _ => {}
         }
@@ -1377,11 +1364,18 @@ impl App {
             Ok(board) => board,
             Err(error) => return self.fail(error.to_string()),
         };
-        let agents = match self.client.call(&AgentLs {}) {
-            Ok(listed) => listed.agents.into_iter().map(|a| a.name).collect(),
+        let listed = match self.client.call(&AgentLs {}) {
+            Ok(listed) => listed.agents,
             Err(error) => return self.fail(error.to_string()),
         };
-        self.new_work = Some(NewWork::new(repo, board, agents));
+        let agents = listed.iter().map(|a| a.name.clone()).collect();
+        let mut work = NewWork::new(repo, board, agents);
+        work.models = listed
+            .iter()
+            .filter_map(|a| Some((a.name.clone(), a.model.clone()?)))
+            .collect();
+        work.default_agent = listed.iter().find(|a| a.default).map(|a| a.name.clone());
+        self.new_work = Some(work);
     }
 
     /// A key on the new-work screen.
@@ -1393,8 +1387,8 @@ impl App {
                 Action::Up => work.wizard_move(-1),
                 Action::Back => work.wizard_back(),
                 Action::Open => {
-                    let chosen = work.wizard_next()?;
-                    return Some(Self::issue_editor(work, &chosen));
+                    let done = work.wizard_next()?;
+                    return Some(Self::wizard_editor(work, &done));
                 }
                 Action::Quit => self.quit = true,
                 _ => {}
@@ -1418,7 +1412,7 @@ impl App {
                 Pick::Task => work.branch = Some(String::new()),
                 Pick::NewIssue => {
                     let chosen = work.start_issue()?;
-                    return Some(Self::issue_editor(work, &chosen));
+                    return Some(Self::wizard_editor(work, &Done::Issue(chosen)));
                 }
                 Pick::Issue(issue) => {
                     let spawn = WorkerSpawn {
@@ -1440,9 +1434,29 @@ impl App {
         None
     }
 
-    /// Your editor on a new issue, its header filled in with what was
-    /// `chosen`; below, what its status and rule can be.
-    fn issue_editor(work: &NewWork, chosen: &Chosen) -> Outside {
+    /// Your editor, once the wizard is `done`: a task's prompt, or a new
+    /// issue.
+    fn wizard_editor(work: &NewWork, done: &Done) -> Outside {
+        let chosen = match done {
+            Done::Issue(chosen) => chosen,
+            Done::Task { branch, agent } => {
+                let agent = (!agent.is_empty()).then(|| agent.clone());
+                let heading = format!(
+                    "{}/{branch} · {}",
+                    work.repo,
+                    agent.as_deref().unwrap_or("the repo's agent")
+                );
+                return Outside::Write {
+                    template: Compose::template(&heading, ""),
+                    compose: Compose::Spawn {
+                        repo: work.repo.clone(),
+                        branch: branch.clone(),
+                        agent,
+                        draft: work.draft,
+                    },
+                };
+            }
+        };
         let states: Vec<&str> = work.board.states.iter().map(|s| s.name.as_str()).collect();
         let mut can_be = format!("status: {}", states.join(", "));
         can_be.push_str("\nrule: none");

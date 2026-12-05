@@ -193,7 +193,7 @@ fn p_then_a_name_then_enter_moves_the_tui_to_that_repo_and_its_first_worker() {
 }
 
 #[test]
-fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
+fn a_task_asks_for_its_branch_then_its_agent_then_opens_your_editor_for_what_to_do() {
     let mut app = app();
     let board = PickupRepo {
         repo: "app".to_string(),
@@ -202,13 +202,18 @@ fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
         rules: Vec::new(),
         states: Vec::new(),
     };
-    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
-    app.handle(Action::Agent);
+    app.new_work = Some(NewWork::new(
+        "app".into(),
+        board,
+        vec!["opus".into(), "sonnet".into()],
+    ));
     app.handle(Action::Open);
     app.type_key(key(KeyCode::Enter));
     assert_eq!(app.status.text, "name the branch first");
     typed(&mut app, "try/one");
-    let outside = app.type_key(key(KeyCode::Enter));
+    // Then its agent.
+    assert!(app.type_key(key(KeyCode::Enter)).is_none());
+    let outside = app.handle(Action::Open);
     let Some(Outside::Write { compose, template }) = outside else {
         panic!("{outside:?}");
     };

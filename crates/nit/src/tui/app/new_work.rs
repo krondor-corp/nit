@@ -23,6 +23,10 @@ pub struct NewWork {
     pub at: usize,
     /// Every agent there is, by name, to choose from.
     pub agents: Vec<String>,
+    /// Each agent's model, by name, where it names one.
+    pub models: Vec<(String, String)>,
+    /// The agent a spawn naming none gets.
+    pub default_agent: Option<String>,
     /// The agent chosen, if one was: else the repo's, or the rule's.
     pub agent: Option<String>,
     /// The branch being typed for a task, once it is asked for.
@@ -30,13 +34,16 @@ pub struct NewWork {
     /// Whether what it starts opens its PR as a draft, heard only while
     /// a draft (else ready for review).
     pub draft: bool,
-    /// Filing a new issue: its status, then its rule, before your editor.
+    /// A task's agent, or a new issue's status then rule, before your
+    /// editor.
     pub wizard: Option<Wizard>,
 }
 
-/// Where filing a new issue is.
+/// Where starting a task, or filing a new issue, is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wizard {
+    /// Choosing the agent for a task on `branch`.
+    Agent { branch: String, at: usize },
     /// Choosing its status, among the team's states.
     Status { at: usize },
     /// Choosing its rule (the repo's, then none), in `status`.
@@ -50,6 +57,17 @@ pub struct Chosen {
     pub rule: Option<usize>,
 }
 
+/// What the wizard comes to, before your editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Done {
+    /// A task on `branch`, for `agent`.
+    Task {
+        branch: String,
+        agent: String,
+    },
+    Issue(Chosen),
+}
+
 impl NewWork {
     pub fn new(repo: String, board: PickupRepo, agents: Vec<String>) -> Self {
         Self {
@@ -57,6 +75,8 @@ impl NewWork {
             board,
             at: 0,
             agents,
+            models: Vec::new(),
+            default_agent: None,
             agent: None,
             branch: None,
             draft: false,
@@ -119,10 +139,37 @@ impl NewWork {
         None
     }
 
-    /// How many choices the wizard's step has: the states, or the rules
-    /// and none.
+    /// Start a task on `branch`: on its agent, at the default one. With
+    /// no agents to choose from, it is done.
+    pub fn start_task(&mut self, branch: String) -> Option<Done> {
+        if self.agents.is_empty() {
+            return Some(Done::Task {
+                branch,
+                agent: String::new(),
+            });
+        }
+        let at = self
+            .default_agent
+            .as_ref()
+            .and_then(|d| self.agents.iter().position(|a| a == d))
+            .unwrap_or(0);
+        self.wizard = Some(Wizard::Agent { branch, at });
+        None
+    }
+
+    /// An agent's model, if it names one.
+    pub fn model(&self, agent: &str) -> Option<&str> {
+        self.models
+            .iter()
+            .find(|(name, _)| name == agent)
+            .map(|(_, model)| model.as_str())
+    }
+
+    /// How many choices the wizard's step has: the agents, the states, or
+    /// the rules and none.
     pub fn choices(&self) -> usize {
         match &self.wizard {
+            Some(Wizard::Agent { .. }) => self.agents.len(),
             Some(Wizard::Status { .. }) => self.board.states.len(),
             Some(Wizard::Rule { .. }) => self.board.rules.len() + 1,
             None => 0,
@@ -131,30 +178,42 @@ impl NewWork {
 
     pub fn wizard_move(&mut self, by: isize) {
         let last = self.choices().saturating_sub(1);
-        if let Some(Wizard::Status { at } | Wizard::Rule { at, .. }) = &mut self.wizard {
+        if let Some(Wizard::Agent { at, .. } | Wizard::Status { at } | Wizard::Rule { at, .. }) =
+            &mut self.wizard
+        {
             *at = at.saturating_add_signed(by).min(last);
         }
     }
 
     /// `enter` in the wizard: on to its next step, or what was chosen
     /// once there is none.
-    pub fn wizard_next(&mut self) -> Option<Chosen> {
+    pub fn wizard_next(&mut self) -> Option<Done> {
         match self.wizard.clone()? {
+            Wizard::Agent { branch, at } => {
+                self.wizard = None;
+                let agent = self.agents.get(at).cloned().unwrap_or_default();
+                Some(Done::Task { branch, agent })
+            }
             Wizard::Status { at } => {
                 let status = self.board.states.get(at).map(|s| s.name.clone());
-                self.ask_rule(status)
+                self.ask_rule(status).map(Done::Issue)
             }
             Wizard::Rule { status, at } => {
                 self.wizard = None;
                 let rule = (at < self.board.rules.len()).then_some(at + 1);
-                Some(Chosen { status, rule })
+                Some(Done::Issue(Chosen { status, rule }))
             }
         }
     }
 
-    /// `esc` in the wizard: a step back, or out of it.
+    /// `esc` in the wizard: a step back (a task's agent, to its branch),
+    /// or out of it.
     pub fn wizard_back(&mut self) {
         self.wizard = match self.wizard.take() {
+            Some(Wizard::Agent { branch, .. }) => {
+                self.branch = Some(branch);
+                None
+            }
             Some(Wizard::Rule { status, .. }) if !self.board.states.is_empty() => {
                 let at = self
                     .board
@@ -267,10 +326,10 @@ mod tests {
         assert_eq!(work.choices(), 2, "rule 1, and none");
         assert_eq!(
             work.wizard_next(),
-            Some(Chosen {
+            Some(Done::Issue(Chosen {
                 status: Some("Todo".into()),
                 rule: Some(1)
-            })
+            }))
         );
 
         // In Backlog, pickup never takes it: no rule is asked.
@@ -278,10 +337,10 @@ mod tests {
         work.wizard_move(-1);
         assert_eq!(
             work.wizard_next(),
-            Some(Chosen {
+            Some(Done::Issue(Chosen {
                 status: Some("Backlog".into()),
                 rule: None
-            })
+            }))
         );
 
         // esc steps back, then out.
@@ -291,6 +350,34 @@ mod tests {
         assert_eq!(work.wizard, Some(Wizard::Status { at: 1 }));
         work.wizard_back();
         assert_eq!(work.wizard, None);
+    }
+
+    #[test]
+    fn a_task_asks_its_agent_starting_on_the_default_and_esc_goes_back_to_its_branch() {
+        let mut work = new_work();
+        work.default_agent = Some("sonnet".into());
+        assert_eq!(work.start_task("try/one".into()), None);
+        assert_eq!(
+            work.wizard,
+            Some(Wizard::Agent {
+                branch: "try/one".into(),
+                at: 1
+            })
+        );
+        work.wizard_move(-1);
+        assert_eq!(
+            work.wizard_next(),
+            Some(Done::Task {
+                branch: "try/one".into(),
+                agent: "opus".into()
+            })
+        );
+        work.start_task("try/two".into());
+        work.wizard_back();
+        assert_eq!(
+            (work.wizard.clone(), work.branch.as_deref()),
+            (None, Some("try/two"))
+        );
     }
 
     #[test]

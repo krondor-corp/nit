@@ -437,3 +437,25 @@ fn a_new_issue_s_wizard_shows_the_team_s_states_then_the_rules_and_none() {
     );
     assert!(shown.contains("no rule"), "{shown}");
 }
+
+#[test]
+fn a_task_s_wizard_shows_the_agents_with_their_models_and_the_default() {
+    let mut app = app();
+    let board = serde_json::from_value(json!({ "repo": "app", "issues": [] })).unwrap();
+    let mut work = NewWork::new("app".into(), board, vec!["opus".into(), "haiku".into()]);
+    work.models = vec![("opus".into(), "claude-opus-5-5".into())];
+    work.default_agent = Some("haiku".into());
+    work.start_task("try/one".into());
+    app.new_work = Some(work);
+    let shown = screen(&mut app);
+    assert!(shown.contains("new task · app/try/one · agent"), "{shown}");
+    let line = |name: &str| {
+        shown
+            .lines()
+            .find(|l| l.contains(name))
+            .unwrap()
+            .to_string()
+    };
+    assert!(line("opus").contains("claude-opus-5-5"), "{shown}");
+    assert!(line("haiku").contains("default"), "{shown}");
+}
