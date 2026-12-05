@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::linear::IssueNewOutput;
+use nit_api::linear::{IssueNewOutput, StateKind};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
 use nit_core::names::RepoName;
 
@@ -89,7 +89,29 @@ impl Procedure for IssueNew {
             assignee: assignee.as_ref(),
             me: &me.id,
         };
-        let taken = repo.rule_for(&candidate);
+        // Pickup takes only what is unstarted.
+        let unstarted = match &self.state {
+            None => true,
+            Some(name) => {
+                let states = linear.states(&team).await?;
+                let state = states
+                    .iter()
+                    .find(|state| state.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| {
+                        ProcedureError::InvalidParams(format!(
+                            "state: the team {team} has no open state `{name}`"
+                        ))
+                    })?;
+                state.kind == StateKind::Unstarted
+            }
+        };
+        if let (Some(n), false) = (self.rule, unstarted) {
+            return Err(ProcedureError::InvalidParams(format!(
+                "rule {n}: pickup only takes an unstarted issue, and `{}` isn't one",
+                self.state.as_deref().unwrap_or_default()
+            )));
+        }
+        let taken = repo.rule_for(&candidate).filter(|_| unstarted);
         if let (Some(wanted), Some((first, _))) = (self.rule, &taken) {
             if *first != wanted {
                 return Err(ProcedureError::failed(format!(
@@ -104,6 +126,7 @@ impl Procedure for IssueNew {
                 project: repo.project.clone(),
                 title: self.title.trim().to_string(),
                 description: self.description,
+                state: self.state,
                 labels: meets.labels,
                 assignee: meets.assignee,
                 priority: meets.priority,

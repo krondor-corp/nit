@@ -21,6 +21,11 @@ pub struct IssueNew {
     /// looks at once. Left out: an issue no rule is asked to take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<usize>,
+    /// Its status, by the name its team gives it (`Backlog`, `Todo`); the
+    /// team's first unstarted one if left out. Pickup only takes an
+    /// unstarted issue, so a rule needs one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
     /// Which of the rule's `any` alternatives, counting from 1; the first
     /// if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]

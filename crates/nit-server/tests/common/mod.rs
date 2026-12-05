@@ -475,6 +475,9 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 );
                 issue["labels"] = json!({ "nodes": names });
                 issue["priority"] = input["priority"].clone();
+                if input["stateId"] == "state-backlog" {
+                    issue["state"] = json!({ "name": "Backlog", "type": "backlog" });
+                }
                 issue["assignee"] = assignee;
                 issue["inverseRelations"] = json!({ "nodes": [] });
                 issue["filed"] = input.clone();
@@ -483,11 +486,12 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                     "identifier": identifier,
                     "url": format!("https://linear.app/k/issue/{identifier}"),
                 } } })
-            } else if query.contains("query ListWorkflowStates")
-                && filter["type"]["eq"] == "unstarted"
+            } else if query.contains("query ListWorkflowStates") && filter["type"]["in"].is_array()
             {
                 json!({ "workflowStates": { "nodes": [
+                    { "id": "state-progress", "name": "In Progress", "type": "started", "position": 1.0 },
                     { "id": "state-todo", "name": "Todo", "type": "unstarted", "position": 1.0 },
+                    { "id": "state-backlog", "name": "Backlog", "type": "backlog", "position": 1.0 },
                 ] } })
             } else if query.contains("query ListWorkflowStates") {
                 json!({ "workflowStates": { "nodes": [

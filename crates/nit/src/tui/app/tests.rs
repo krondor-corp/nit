@@ -200,6 +200,7 @@ fn a_task_asks_for_its_branch_then_opens_your_editor_for_what_to_do() {
         error: None,
         issues: Vec::new(),
         rules: Vec::new(),
+        states: Vec::new(),
     };
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
     app.handle(Action::Agent);
@@ -347,30 +348,26 @@ fn a_review_is_thrown_away_only_by_x_twice_and_any_other_key_keeps_it() {
 }
 
 #[test]
-fn a_new_issue_is_written_in_your_editor_for_the_rule_chosen() {
+fn a_new_issue_asks_its_status_and_rule_then_opens_your_editor_on_its_header() {
     let mut app = app();
     let board: PickupRepo = serde_json::from_value(json!({
         "repo": "app", "issues": [],
         "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "bot", "alternatives": 0 }],
+        "states": [{ "name": "Backlog", "kind": "backlog" }, { "name": "Todo", "kind": "unstarted" }],
     }))
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
     app.handle(Action::Down);
-    app.handle(Action::Agent); // rule 1, not an agent
-    assert_eq!(app.new_work.as_ref().unwrap().agent, None);
+    assert!(app.handle(Action::Open).is_none(), "status first");
+    assert!(app.handle(Action::Open).is_none(), "Todo: then its rule");
     let outside = app.handle(Action::Open);
     let Some(Outside::Write { compose, template }) = outside else {
         panic!("{outside:?}");
     };
-    assert_eq!(
-        compose,
-        Compose::FileIssue {
-            repo: "app".into(),
-            rule: Some(1)
-        }
-    );
+    assert_eq!(compose, Compose::FileIssue { repo: "app".into() });
     assert!(
-        template.contains("New issue · app · rule 1 → opus: bot"),
+        template.starts_with("---\ntitle: \nstatus: Todo\nrule: 1\n---"),
         "{template}"
     );
+    assert!(template.contains("1 → opus: bot"), "{template}");
 }

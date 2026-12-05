@@ -206,10 +206,12 @@ every key.
 
 `S` starts new work in the repo. The first line is a task: name a
 branch, then say what to do in your editor. The second files a new
-Linear issue: `a` chooses which of the repo's pickup rules it is for
-(or none), and in your editor its first line is its title, the rest
-its description. It is filed with what that rule takes, so the rule's
-agent starts on it. Below them is every open Linear issue of the repo,
+Linear issue: choose its status among the team's states, then (in an
+unstarted one, the only kind pickup takes) which of the repo's pickup
+rules it is for, or none. Your editor opens on `issue.md`: a header
+(`title`, `status`, `rule`, filled in with what you chose and still
+yours to change), then its description. It is filed with what the rule
+takes, so the rule's agent starts on it. Below them is every open Linear issue of the repo,
 in board order; ◆ marks those pickup would start by itself, and why
 the others wouldn't is said (blocked, already worked, not in Todo).
 `enter` starts one, `a` changes the agent.

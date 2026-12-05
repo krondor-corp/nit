@@ -1,5 +1,6 @@
 //! `workflowStates` — a team's states. Ported from jig, with their order.
 
+use nit_api::linear::StateKind;
 use serde::Deserialize;
 
 use super::super::error::Result;
@@ -33,6 +34,8 @@ pub struct WorkflowStatesResponse {
 pub struct RawWorkflowState {
     pub id: String,
     pub name: String,
+    #[serde(rename = "type")]
+    pub kind: StateKind,
     /// Where the state sits among the team's states of its kind.
     #[serde(default)]
     pub position: f64,

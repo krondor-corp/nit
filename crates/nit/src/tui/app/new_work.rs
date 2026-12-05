@@ -2,6 +2,7 @@
 //! new Linear issue (for one of the repo's pickup rules, or none), or one
 //! of its issues.
 
+use nit_api::linear::StateKind;
 use nit_api::pickup::{PickupDecision, PickupIssue, PickupRepo};
 
 /// A line of the new-work screen.
@@ -29,8 +30,23 @@ pub struct NewWork {
     /// Whether what it starts opens its PR as a draft, heard only while
     /// a draft (else ready for review).
     pub draft: bool,
-    /// The rule a new issue is filed for, counting from 1; none for one
-    /// no rule is asked to take.
+    /// Filing a new issue: its status, then its rule, before your editor.
+    pub wizard: Option<Wizard>,
+}
+
+/// Where filing a new issue is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wizard {
+    /// Choosing its status, among the team's states.
+    Status { at: usize },
+    /// Choosing its rule (the repo's, then none), in `status`.
+    Rule { status: Option<String>, at: usize },
+}
+
+/// What a filing comes to, before your editor: its status and its rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    pub status: Option<String>,
     pub rule: Option<usize>,
 }
 
@@ -44,7 +60,7 @@ impl NewWork {
             agent: None,
             branch: None,
             draft: false,
-            rule: None,
+            wizard: None,
         }
     }
 
@@ -68,10 +84,88 @@ impl NewWork {
             .min(self.board.issues.len() + 1);
     }
 
-    /// The next rule for a new issue: none, then each in turn.
-    pub fn next_rule(&mut self) {
-        let next = self.rule.map_or(1, |rule| rule + 1);
-        self.rule = (next <= self.board.rules.len()).then_some(next);
+    /// Start filing a new issue: on its status, at the team's first
+    /// unstarted one; straight to its rule if the team's states aren't
+    /// known.
+    pub fn start_issue(&mut self) -> Option<Chosen> {
+        let states = &self.board.states;
+        if states.is_empty() {
+            return self.ask_rule(None);
+        }
+        let at = states
+            .iter()
+            .position(|s| s.kind == StateKind::Unstarted)
+            .unwrap_or(0);
+        self.wizard = Some(Wizard::Status { at });
+        None
+    }
+
+    /// Its rule next, in `status`: unless pickup never takes an issue
+    /// there, or the repo has no rules, when it is done.
+    fn ask_rule(&mut self, status: Option<String>) -> Option<Chosen> {
+        let picked_up = match &status {
+            None => true,
+            Some(name) => self
+                .board
+                .states
+                .iter()
+                .any(|s| &s.name == name && s.kind == StateKind::Unstarted),
+        };
+        if !picked_up || self.board.rules.is_empty() {
+            self.wizard = None;
+            return Some(Chosen { status, rule: None });
+        }
+        self.wizard = Some(Wizard::Rule { status, at: 0 });
+        None
+    }
+
+    /// How many choices the wizard's step has: the states, or the rules
+    /// and none.
+    pub fn choices(&self) -> usize {
+        match &self.wizard {
+            Some(Wizard::Status { .. }) => self.board.states.len(),
+            Some(Wizard::Rule { .. }) => self.board.rules.len() + 1,
+            None => 0,
+        }
+    }
+
+    pub fn wizard_move(&mut self, by: isize) {
+        let last = self.choices().saturating_sub(1);
+        if let Some(Wizard::Status { at } | Wizard::Rule { at, .. }) = &mut self.wizard {
+            *at = at.saturating_add_signed(by).min(last);
+        }
+    }
+
+    /// `enter` in the wizard: on to its next step, or what was chosen
+    /// once there is none.
+    pub fn wizard_next(&mut self) -> Option<Chosen> {
+        match self.wizard.clone()? {
+            Wizard::Status { at } => {
+                let status = self.board.states.get(at).map(|s| s.name.clone());
+                self.ask_rule(status)
+            }
+            Wizard::Rule { status, at } => {
+                self.wizard = None;
+                let rule = (at < self.board.rules.len()).then_some(at + 1);
+                Some(Chosen { status, rule })
+            }
+        }
+    }
+
+    /// `esc` in the wizard: a step back, or out of it.
+    pub fn wizard_back(&mut self) {
+        self.wizard = match self.wizard.take() {
+            Some(Wizard::Rule { status, .. }) if !self.board.states.is_empty() => {
+                let at = self
+                    .board
+                    .states
+                    .iter()
+                    .position(|s| Some(&s.name) == status.as_ref())
+                    .unwrap_or(0);
+                Some(Wizard::Status { at })
+            }
+            _ => None,
+        };
     }
 
     /// The next agent: none chosen, then each in turn.
@@ -103,7 +197,7 @@ impl NewWork {
 
 #[cfg(test)]
 mod tests {
-    use nit_api::pickup::RuleInfo;
+    use nit_api::pickup::{RuleInfo, StateInfo};
 
     use super::*;
 
@@ -134,6 +228,16 @@ mod tests {
                 says: "bot".into(),
                 alternatives: 0,
             }],
+            states: vec![
+                StateInfo {
+                    name: "Backlog".into(),
+                    kind: StateKind::Backlog,
+                },
+                StateInfo {
+                    name: "Todo".into(),
+                    kind: StateKind::Unstarted,
+                },
+            ],
         };
         NewWork::new(
             "app".to_string(),
@@ -155,13 +259,38 @@ mod tests {
     }
 
     #[test]
-    fn a_new_issue_is_for_no_rule_or_each_of_the_repo_s_in_turn() {
+    fn a_new_issue_asks_its_status_then_its_rule_unless_pickup_never_takes_it_there() {
         let mut work = new_work();
-        assert_eq!(work.rule, None);
-        work.next_rule();
-        assert_eq!(work.rule, Some(1));
-        work.next_rule();
-        assert_eq!(work.rule, None);
+        assert_eq!(work.start_issue(), None);
+        assert_eq!(work.wizard, Some(Wizard::Status { at: 1 }), "on Todo");
+        assert_eq!(work.wizard_next(), None);
+        assert_eq!(work.choices(), 2, "rule 1, and none");
+        assert_eq!(
+            work.wizard_next(),
+            Some(Chosen {
+                status: Some("Todo".into()),
+                rule: Some(1)
+            })
+        );
+
+        // In Backlog, pickup never takes it: no rule is asked.
+        work.start_issue();
+        work.wizard_move(-1);
+        assert_eq!(
+            work.wizard_next(),
+            Some(Chosen {
+                status: Some("Backlog".into()),
+                rule: None
+            })
+        );
+
+        // esc steps back, then out.
+        work.start_issue();
+        work.wizard_next();
+        work.wizard_back();
+        assert_eq!(work.wizard, Some(Wizard::Status { at: 1 }));
+        work.wizard_back();
+        assert_eq!(work.wizard, None);
     }
 
     #[test]

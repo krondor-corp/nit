@@ -10,12 +10,15 @@ use ratatui::widgets::{Block, List, ListItem, ListState};
 use ratatui::Frame;
 
 use super::palette;
-use crate::tui::app::{NewWork, Pick};
+use crate::tui::app::{NewWork, Pick, Wizard};
 
 /// What marks an issue pickup would start by itself.
 pub const AUTO: &str = "◆";
 
 pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
+    if let Some(wizard) = &work.wizard {
+        return draw_wizard(frame, area, work, wizard);
+    }
     let agent = work.agent.as_deref().unwrap_or("default");
     let pr = if work.draft { "draft" } else { "ready" };
     let picks = work.picks();
@@ -29,7 +32,7 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
                 palette::DIM,
             )));
         }
-        items.push(ListItem::new(line(pick, work)));
+        items.push(ListItem::new(line(pick)));
     }
     if let Some(error) = &work.board.error {
         items.push(ListItem::new(Span::styled(
@@ -60,32 +63,71 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
     frame.render_stateful_widget(list, area, &mut state);
 }
 
+/// Filing a new issue: its status, then its rule.
+fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
+    let (step, items, at): (&str, Vec<ListItem>, usize) = match wizard {
+        Wizard::Status { at } => {
+            let items = work
+                .board
+                .states
+                .iter()
+                .map(|state| {
+                    ListItem::new(Line::from(vec![
+                        Span::raw(format!("  {:<16}", state.name)),
+                        Span::styled(state.kind.as_str(), palette::DIM),
+                    ]))
+                })
+                .collect();
+            ("status", items, *at)
+        }
+        Wizard::Rule { at, .. } => {
+            let mut items: Vec<ListItem> = work
+                .board
+                .rules
+                .iter()
+                .map(|rule| {
+                    ListItem::new(Line::from(vec![
+                        Span::styled(
+                            format!("{AUTO} rule {} → {:<10}", rule.rule, rule.agent),
+                            palette::WAITING,
+                        ),
+                        Span::styled(rule.says.clone(), palette::DIM),
+                    ]))
+                })
+                .collect();
+            items.push(ListItem::new("  no rule"));
+            ("rule", items, *at)
+        }
+    };
+    let list = List::new(items)
+        .block(
+            Block::bordered()
+                .title(format!(" new issue · {} · {step} ", work.repo))
+                .border_style(Style::new().fg(palette::FOCUSED)),
+        )
+        .highlight_style(
+            Style::new()
+                .bg(palette::SELECTED_BG)
+                .add_modifier(Modifier::BOLD),
+        );
+    let mut state = ListState::default().with_selected(Some(at));
+    frame.render_stateful_widget(list, area, &mut state);
+}
+
 /// How many lines start something new (a task, an issue) before the
 /// repo's issues.
 const NEW: usize = 2;
 
-fn line<'a>(pick: &Pick<'a>, work: &'a NewWork) -> Line<'a> {
+fn line<'a>(pick: &Pick<'a>) -> Line<'a> {
     match pick {
         Pick::Task => Line::from(vec![
             Span::styled("  + ", palette::FOCUSED),
             Span::styled("task", Style::new().add_modifier(Modifier::BOLD)),
         ]),
-        Pick::NewIssue => {
-            let rule = work.rule.and_then(|n| work.board.rules.get(n - 1));
-            let (for_whom, colour) = match rule {
-                Some(rule) => (
-                    format!("{AUTO} rule {} → {}", rule.rule, rule.agent),
-                    palette::WAITING,
-                ),
-                None => ("no rule".to_string(), palette::DIM),
-            };
-            Line::from(vec![
-                Span::styled("  + ", palette::FOCUSED),
-                Span::styled("issue", Style::new().add_modifier(Modifier::BOLD)),
-                Span::raw("  "),
-                Span::styled(for_whom, colour),
-            ])
-        }
+        Pick::NewIssue => Line::from(vec![
+            Span::styled("  + ", palette::FOCUSED),
+            Span::styled("issue", Style::new().add_modifier(Modifier::BOLD)),
+        ]),
         Pick::Issue(issue) => issue_line(issue),
     }
 }

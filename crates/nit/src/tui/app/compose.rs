@@ -3,6 +3,7 @@
 //! prompt.
 
 use super::anchor::Anchor;
+use super::new_work::Chosen;
 
 /// Below this line, what is in the editor is there for you to read, not
 /// sent: git's own scissors.
@@ -24,9 +25,9 @@ pub enum Compose {
         thread: String,
         quote: Option<(Anchor, String)>,
     },
-    /// A new Linear issue for `repo`, for pickup rule `rule` (or none):
-    /// its first line is its title, the rest its description.
-    FileIssue { repo: String, rule: Option<usize> },
+    /// A new Linear issue for `repo`: a header (its title, status and
+    /// rule), then its description ([`IssueText`]).
+    FileIssue { repo: String },
     /// The prompt for a new worker on `branch`.
     Spawn {
         repo: String,
@@ -61,6 +62,20 @@ impl Compose {
         text
     }
 
+    /// What a new issue opens with: its header, filled in with what was
+    /// `chosen`, then room for its description; below the scissors, what
+    /// its status and rule can be.
+    pub fn issue_template(chosen: &Chosen, heading: &str, can_be: &str) -> String {
+        let rule = chosen
+            .rule
+            .map_or("none".to_string(), |rule| rule.to_string());
+        let status = chosen.status.as_deref().unwrap_or_default();
+        format!(
+            "---\ntitle: \nstatus: {status}\nrule: {rule}\n---\n{}",
+            Self::template(heading, can_be)
+        )
+    }
+
     /// What was written, above the scissors. None if that is nothing.
     pub fn body(written: &str) -> Option<String> {
         let above = written
@@ -68,6 +83,69 @@ impl Compose {
             .map_or(written, |(above, _)| above);
         let body = above.trim();
         (!body.is_empty()).then(|| body.to_string())
+    }
+}
+
+/// A new issue as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssueText {
+    pub title: String,
+    /// By name; the team's first unstarted one if left empty.
+    pub status: Option<String>,
+    /// The pickup rule, counting from 1; none if `none` or empty.
+    pub rule: Option<usize>,
+    pub description: String,
+}
+
+impl IssueText {
+    /// Read `body` (what was written above the scissors): a header
+    /// between `---` lines, then its description. Without a header its
+    /// first line is its title.
+    pub fn read(body: &str) -> Result<Self, String> {
+        let mut lines = body.lines();
+        let mut text = IssueText {
+            title: String::new(),
+            status: None,
+            rule: None,
+            description: String::new(),
+        };
+        if body.trim_start().starts_with("---") {
+            lines.next();
+            for line in lines.by_ref() {
+                if line.trim() == "---" {
+                    break;
+                }
+                let Some((key, value)) = line.split_once(':') else {
+                    continue;
+                };
+                let value = value.trim();
+                match key.trim() {
+                    "title" => text.title = value.to_string(),
+                    "status" if !value.is_empty() => text.status = Some(value.to_string()),
+                    "rule" => {
+                        let number: String =
+                            value.chars().take_while(char::is_ascii_digit).collect();
+                        text.rule = match (value, number.parse()) {
+                            ("" | "none", _) => None,
+                            (_, Ok(n)) => Some(n),
+                            (other, Err(_)) => {
+                                return Err(format!(
+                                    "rule: `{other}` is neither a rule's number nor none"
+                                ))
+                            }
+                        };
+                    }
+                    _ => {}
+                }
+            }
+        } else if let Some(first) = lines.next() {
+            text.title = first.trim_start_matches('#').trim().to_string();
+        }
+        text.description = lines.collect::<Vec<_>>().join("\n").trim().to_string();
+        if text.title.is_empty() {
+            return Err("it has no title: nothing was filed".to_string());
+        }
+        Ok(text)
     }
 }
 
@@ -85,6 +163,36 @@ mod tests {
             Compose::body(&written).as_deref(),
             Some("rename x\n\nit's the count")
         );
+    }
+
+    #[test]
+    fn a_new_issue_is_its_header_then_its_description() {
+        let chosen = Chosen {
+            status: Some("Todo".into()),
+            rule: Some(1),
+        };
+        let template = Compose::issue_template(&chosen, "New issue · app", "rule: none, 1");
+        assert!(template.starts_with("---\ntitle: \nstatus: Todo\nrule: 1\n---\n"));
+        let written = template
+            .replacen("title: ", "title: Add a thing", 1)
+            .replacen("---\n\n", "---\n\nSo that.\n\n", 1);
+        let body = Compose::body(&written).unwrap();
+        assert_eq!(
+            IssueText::read(&body),
+            Ok(IssueText {
+                title: "Add a thing".into(),
+                status: Some("Todo".into()),
+                rule: Some(1),
+                description: "So that.".into(),
+            })
+        );
+        assert!(
+            IssueText::read(&Compose::body(&template).unwrap()).is_err(),
+            "no title"
+        );
+        let plain = IssueText::read("# A thing\n\nwhy").unwrap();
+        assert_eq!((plain.title.as_str(), plain.rule), ("A thing", None));
+        assert!(IssueText::read("---\ntitle: x\nrule: two\n---").is_err());
     }
 
     #[test]

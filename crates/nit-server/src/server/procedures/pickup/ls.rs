@@ -61,6 +61,7 @@ impl Procedure for PickupLs {
                 .repos
                 .into_iter()
                 .map(|repo| PickupRepo {
+                    states: Vec::new(),
                     rules: rule_infos(
                         config
                             .as_ref()

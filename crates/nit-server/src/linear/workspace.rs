@@ -19,7 +19,7 @@ use super::client::queries::list_issues::ListIssues;
 use super::client::queries::project_by_name::ProjectByName;
 use super::client::queries::team_by_key::TeamByKey;
 use super::client::queries::viewer::Viewer;
-use super::client::queries::workflow_states::ListWorkflowStates;
+use super::client::queries::workflow_states::{ListWorkflowStates, RawWorkflowState};
 use super::client::{Client, LinearError};
 use super::document::{Document, DocumentSlug};
 use super::issue::{Issue, IssueFilter};
@@ -51,6 +51,8 @@ pub struct NewIssue {
     pub project: Option<String>,
     pub title: String,
     pub description: String,
+    /// Its state, by name; the team's first unstarted one if none.
+    pub state: Option<String>,
     /// By name: found whatever their case, or made in the team.
     pub labels: Vec<String>,
     pub assignee: Assign,
@@ -167,6 +169,23 @@ impl Linear {
         Ok(state.name)
     }
 
+    /// `team`'s open states (triage to started), in board order: by kind,
+    /// then where each sits among its kind.
+    pub async fn states(&self, team: &TeamKey) -> Result<Vec<RawWorkflowState>, LinearError> {
+        let filter = json!({
+            "team": { "key": { "eq": team.as_str() } },
+            "type": { "in": StateKind::OPEN },
+        });
+        let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
+        let rank = |kind: StateKind| StateKind::OPEN.iter().position(|k| *k == kind);
+        states.sort_by(|a, b| {
+            rank(a.kind)
+                .cmp(&rank(b.kind))
+                .then(a.position.total_cmp(&b.position))
+        });
+        Ok(states)
+    }
+
     /// File `new` in its team (and project), in the team's first state
     /// of the `unstarted` kind (Todo, usually): what pickup looks at.
     /// A label Linear hasn't got is made in the team; one that can't be
@@ -231,13 +250,21 @@ impl Linear {
                     .ok_or_else(|| missing(format!("Linear has no one called `{who}`")))?,
             ),
         };
-        let filter = json!({
-            "team": { "key": { "eq": new.team.as_str() } },
-            "type": { "eq": StateKind::Unstarted },
-        });
-        let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
-        states.sort_by(|a, b| a.position.total_cmp(&b.position));
-        let state_id = states.into_iter().next().map(|state| state.id);
+        let states = self.states(&new.team).await?;
+        let state_id = match &new.state {
+            Some(name) => Some(
+                states
+                    .iter()
+                    .find(|state| state.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| missing(format!("the team {} has no state `{name}`", new.team)))?
+                    .id
+                    .clone(),
+            ),
+            None => states
+                .iter()
+                .find(|state| state.kind == StateKind::Unstarted)
+                .map(|state| state.id.clone()),
+        };
         let made = self
             .0
             .execute(CreateIssue {

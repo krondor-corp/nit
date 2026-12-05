@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::linear::StateKind;
 use crate::Method;
 
 pub const NAME: &str = "pickup_ls";
@@ -55,6 +56,18 @@ pub struct PickupRepo {
     /// Its pickup rules, in the order they are tried.
     #[serde(default)]
     pub rules: Vec<RuleInfo>,
+    /// Its team's open states, in board order: what a new issue can be
+    /// filed in. Only `repo_issues` fills them in.
+    #[serde(default)]
+    pub states: Vec<StateInfo>,
+}
+
+/// A state an issue can be in, as its team names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StateInfo {
+    /// `Todo`.
+    pub name: String,
+    pub kind: StateKind,
 }
 
 /// A pickup rule, in brief.

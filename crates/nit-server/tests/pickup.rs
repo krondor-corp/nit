@@ -330,6 +330,31 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
         refused.to_string().contains("rule 2 comes first"),
         "{refused}"
     );
+    // Filed in Backlog: never picked up, so no rule may be named.
+    let mut held = new(None, None);
+    held["state"] = json!("backlog");
+    let held = server.ok("issue_new", held).await;
+    assert!(held["rule"].is_null(), "{held}");
+    let issue = server
+        .ok("issue_get", json!({ "issue": held["identifier"] }))
+        .await;
+    assert_eq!(issue["state"], "Backlog", "{issue}");
+    let mut refused = new(Some(2), None);
+    refused["state"] = json!("Backlog");
+    let refused = server.call("issue_new", refused).await;
+    assert!(
+        refused.to_string().contains("only takes an unstarted"),
+        "{refused}"
+    );
+
     let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
-    assert_eq!(board["issues"].as_array().unwrap().len(), 4, "{board}");
+    assert_eq!(board["issues"].as_array().unwrap().len(), 5, "{board}");
+    // The team's open states, in board order: what a new issue can be in.
+    let states: Vec<&str> = board["states"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, ["Backlog", "Todo", "In Progress"]);
 }

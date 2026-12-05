@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::pickup::{PickupIssue, PickupRepo};
+use nit_api::pickup::{PickupIssue, PickupRepo, StateInfo};
 use nit_core::names::RepoName;
 
 use crate::pickup::Surveyed;
@@ -33,12 +33,29 @@ impl Procedure for RepoIssues {
         Repo::named(&name, &ctx.state.db).await?;
         let board = Surveyed::board(&name, ctx.state).await;
         let config = ctx.state.config().await.ok();
-        let rules = rule_infos(config.as_ref().and_then(|c| c.pickup().repos.get(&name)));
+        let repo = config.as_ref().and_then(|c| c.pickup().repos.get(&name));
+        let rules = rule_infos(repo);
+        // What a new issue can be filed in; none when Linear can't say.
+        let mut states = Vec::new();
+        if let (Some(team), Ok(linear)) =
+            (repo.and_then(|r| r.team.clone()), ctx.state.linear().await)
+        {
+            if let Ok(found) = linear.states(&team).await {
+                states = found
+                    .into_iter()
+                    .map(|state| StateInfo {
+                        name: state.name,
+                        kind: state.kind,
+                    })
+                    .collect();
+            }
+        }
         Ok(PickupRepo {
             repo: board.repo.to_string(),
             error: board.error,
             issues: board.issues.into_iter().map(PickupIssue::from).collect(),
             rules,
+            states,
         })
     }
 }

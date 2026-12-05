@@ -43,11 +43,11 @@ use nit_api::worktrees::{WorktreeDiff, WorktreeInfo};
 
 pub use anchor::{Anchor, AnchorError};
 pub use changes::{Changes, Entry};
-pub use compose::Compose;
+pub use compose::{Compose, IssueText};
 pub use conversation::{Conversation, Step};
 pub use doing::{Doing, Tally};
 pub use group::{Group, Row as ThreadRow};
-pub use new_work::{NewWork, Pick};
+pub use new_work::{Chosen, NewWork, Pick, Wizard};
 pub use outside::Outside;
 pub use picker::Picker;
 pub use reviews::ReviewsPage;
@@ -1090,16 +1090,20 @@ impl App {
                     self.page = Page::Thread(self.conversation_or_reload());
                 }
             }
-            Compose::FileIssue { repo, rule } => {
-                let (title, description) = match body.split_once('\n') {
-                    Some((title, rest)) => (title.trim(), rest.trim()),
-                    None => (body.trim(), ""),
+            Compose::FileIssue { repo } => {
+                let text = match IssueText::read(&body) {
+                    Ok(text) => text,
+                    Err(why) => {
+                        self.fail(why);
+                        return Ok(());
+                    }
                 };
                 let filed = self.client.call(&IssueNew {
                     repo,
-                    title: title.trim_start_matches('#').trim().to_string(),
-                    description: description.to_string(),
-                    rule,
+                    title: text.title,
+                    description: text.description,
+                    state: text.status,
+                    rule: text.rule,
                     alternative: None,
                 })?;
                 self.say(match (filed.rule, filed.agent) {
@@ -1107,7 +1111,7 @@ impl App {
                         "filed {}: rule {rule} takes it, {agent} starts on it",
                         filed.identifier
                     ),
-                    _ => format!("filed {}: no rule takes it", filed.identifier),
+                    _ => format!("filed {}: nothing picks it up", filed.identifier),
                 });
                 self.open_new_work();
             }
@@ -1383,6 +1387,20 @@ impl App {
     /// A key on the new-work screen.
     fn new_work_key(&mut self, action: Action) -> Option<Outside> {
         let work = self.new_work.as_mut()?;
+        if work.wizard.is_some() {
+            match action {
+                Action::Down => work.wizard_move(1),
+                Action::Up => work.wizard_move(-1),
+                Action::Back => work.wizard_back(),
+                Action::Open => {
+                    let chosen = work.wizard_next()?;
+                    return Some(Self::issue_editor(work, &chosen));
+                }
+                Action::Quit => self.quit = true,
+                _ => {}
+            }
+            return None;
+        }
         match action {
             Action::Quit => self.quit = true,
             Action::Help => self.help = true,
@@ -1393,28 +1411,14 @@ impl App {
             Action::HalfPageUp => work.move_by(-10),
             Action::Top => work.move_by(isize::MIN / 2),
             Action::Bottom => work.move_by(isize::MAX / 2),
-            Action::Agent if work.pick() == Pick::NewIssue => work.next_rule(),
             Action::Agent => work.next_agent(),
             Action::Draft => work.draft = !work.draft,
             Action::Update | Action::NewWork => self.open_new_work(),
             Action::Open => match work.pick() {
                 Pick::Task => work.branch = Some(String::new()),
                 Pick::NewIssue => {
-                    let rule = work.rule;
-                    let whose = match rule.and_then(|n| work.board.rules.get(n - 1)) {
-                        Some(rule) => {
-                            format!("rule {} → {}: {}", rule.rule, rule.agent, rule.says)
-                        }
-                        None => "no rule".to_string(),
-                    };
-                    let heading = format!("New issue · {} · {whose}", work.repo);
-                    return Some(Outside::Write {
-                        template: Compose::template(&heading, ""),
-                        compose: Compose::FileIssue {
-                            repo: work.repo.clone(),
-                            rule,
-                        },
-                    });
+                    let chosen = work.start_issue()?;
+                    return Some(Self::issue_editor(work, &chosen));
                 }
                 Pick::Issue(issue) => {
                     let spawn = WorkerSpawn {
@@ -1434,6 +1438,30 @@ impl App {
             _ => {}
         }
         None
+    }
+
+    /// Your editor on a new issue, its header filled in with what was
+    /// `chosen`; below, what its status and rule can be.
+    fn issue_editor(work: &NewWork, chosen: &Chosen) -> Outside {
+        let states: Vec<&str> = work.board.states.iter().map(|s| s.name.as_str()).collect();
+        let mut can_be = format!("status: {}", states.join(", "));
+        can_be.push_str("\nrule: none");
+        for rule in &work.board.rules {
+            can_be.push_str(&format!(
+                "\n      {} → {}: {}",
+                rule.rule, rule.agent, rule.says
+            ));
+        }
+        Outside::Write {
+            template: Compose::issue_template(
+                chosen,
+                &format!("New issue · {}", work.repo),
+                &can_be,
+            ),
+            compose: Compose::FileIssue {
+                repo: work.repo.clone(),
+            },
+        }
     }
 
     /// On the worker just started, out of new work.

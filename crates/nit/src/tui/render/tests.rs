@@ -360,7 +360,7 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
     let shown = screen(&mut app);
     assert!(shown.contains("new work · app ") && shown.contains("agent default · PR ready"));
     let task = shown.find("+ task").expect(&shown);
-    let issue = shown.find("+ issue  no rule").expect(&shown);
+    let issue = shown.find("+ issue").expect(&shown);
     let rule = shown.find("│ ───").expect(&shown);
     let first = shown.find("KRO-1").expect(&shown);
     assert!(task < issue && issue < rule && rule < first, "{shown}");
@@ -408,4 +408,32 @@ fn a_worker_s_reviews_say_how_many_comments_and_where_they_are_and_open_to_their
     assert!(keys(&mut app).contains("esc reviews"));
     app.handle(Action::Back);
     assert!(screen(&mut app).contains("● sent"));
+}
+
+#[test]
+fn a_new_issue_s_wizard_shows_the_team_s_states_then_the_rules_and_none() {
+    let mut app = app();
+    let board = serde_json::from_value(json!({
+        "repo": "app", "issues": [],
+        "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "any issue", "alternatives": 0 }],
+        "states": [{ "name": "Backlog", "kind": "backlog" }, { "name": "Todo", "kind": "unstarted" }],
+    }))
+    .unwrap();
+    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+    app.handle(Action::Down);
+    app.handle(Action::Open);
+    let shown = screen(&mut app);
+    assert!(shown.contains("new issue · app · status"), "{shown}");
+    assert!(
+        shown.contains("Backlog") && shown.contains("unstarted"),
+        "{shown}"
+    );
+    app.handle(Action::Open);
+    let shown = screen(&mut app);
+    assert!(shown.contains("new issue · app · rule"), "{shown}");
+    assert!(
+        shown.contains("◆ rule 1 → opus") && shown.contains("any issue"),
+        "{shown}"
+    );
+    assert!(shown.contains("no rule"), "{shown}");
 }

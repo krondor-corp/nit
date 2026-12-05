@@ -41,6 +41,10 @@ pub struct New {
     /// Which of the rule's alternatives (`any`), counting from 1
     #[arg(long, requires = "rule")]
     pub alternative: Option<usize>,
+    /// Its status, as its team names it (`Backlog`); else the team's
+    /// first unstarted one. Pickup takes only an unstarted issue
+    #[arg(long)]
+    pub status: Option<String>,
 }
 
 impl Op for New {
@@ -63,6 +67,7 @@ impl Op for New {
             description: self.description.clone(),
             rule: self.rule,
             alternative: self.alternative,
+            state: self.status.clone(),
         })?))
     }
 }
