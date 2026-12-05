@@ -85,6 +85,12 @@ fn app() -> App {
     app
 }
 
+/// The keys line, with nothing just said over it.
+fn keys(app: &mut App) -> String {
+    app.status = Default::default();
+    screen(app).lines().last().unwrap_or_default().to_string()
+}
+
 fn screen(app: &mut App) -> String {
     let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
     terminal.draw(|frame| draw(frame, app)).unwrap();
@@ -243,7 +249,7 @@ fn a_message_s_changes_are_its_files_and_one_changed_opens_straight_into_it() {
     assert!(shown.contains("src/lib.rs · 1 of 1"), "{shown}");
     assert!(shown.contains("what changed by agent's message"), "{shown}");
     assert!(shown.contains("fn deux() {}"), "{shown}");
-    assert!(shown.contains("c comment · r reply quoting it"), "{shown}");
+    assert!(keys(&mut app).contains("c comment · r reply quoting it"));
 }
 
 /// The worker's changes tab, on [`DIFF`] at its snapshot.
@@ -269,7 +275,7 @@ fn the_worker_s_changes_are_its_files_with_the_threads_on_each_as_a_list_or_a_tr
         shown.contains("1 file +1 -1 · main → now · snapshot 0123456"),
         "{shown}"
     );
-    assert!(shown.contains("t tree"), "{shown}");
+    assert!(keys(&mut app).contains("t tree"));
 
     app.handle(Action::Tree);
     let shown = screen(&mut app);
@@ -286,7 +292,7 @@ fn a_file_of_the_worker_s_changes_opens_on_its_own_marking_the_lines_a_thread_is
     assert!(shown.contains("src/lib.rs · 1 of 1"), "{shown}");
     let marked = shown.lines().find(|line| line.contains("+ fn deux"));
     assert!(marked.is_some_and(|line| line.contains('●')), "{shown}");
-    assert!(shown.contains("esc files"), "{shown}");
+    assert!(keys(&mut app).contains("esc files"));
     // The thread on line 2, whole, under it.
     let deux = shown.find("+ fn deux").expect(&shown);
     let head = shown
@@ -361,4 +367,16 @@ fn new_work_offers_a_task_first_then_the_issues_marking_those_pickup_would_start
     assert!(line("KRO-3").contains("Backlog") && !line("KRO-3").contains("◆"));
     app.new_work.as_mut().unwrap().branch = Some("try/one".into());
     assert!(screen(&mut app).contains("branch: try/one"));
+}
+
+#[test]
+fn what_was_just_said_has_the_line_to_itself_and_the_keys_come_back_after() {
+    let mut app = app();
+    app.page = Page::Threads;
+    let said = "the review has nothing in it yet: comment first, or leave it open";
+    app.fail(said);
+    let shown = screen(&mut app);
+    let last = shown.lines().last().unwrap();
+    assert!(last.contains(said) && !last.contains("? help"), "{shown}");
+    assert!(keys(&mut app).contains("? help"));
 }

@@ -101,17 +101,19 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             }
         },
     };
-    let [said, keys] =
+    // What just happened has the line to itself while it is shown; the
+    // keys come back after.
+    let shown = app.status.shown(Instant::now());
+    if !shown.is_empty() {
+        let style = match app.status.failed {
+            true => Style::new().fg(palette::FAILED),
+            false => Style::new(),
+        };
+        return frame.render_widget(Paragraph::new(Span::styled(shown, style)), area);
+    }
+    let [_, keys] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(hint.len() as u16)])
             .areas(area);
-    let style = match app.status.failed {
-        true => Style::new().fg(palette::FAILED),
-        false => Style::new(),
-    };
-    frame.render_widget(
-        Paragraph::new(Span::styled(app.status.shown(Instant::now()), style)),
-        said,
-    );
     frame.render_widget(Paragraph::new(Span::styled(hint, palette::DIM)), keys);
 }
 

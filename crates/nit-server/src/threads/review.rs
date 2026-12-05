@@ -30,11 +30,11 @@ pub struct Review {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReviewError {
-    #[error("no review `{0}`")]
+    #[error("no such review")]
     NotFound(Uuid),
-    #[error("review `{0}` was sent already")]
+    #[error("the review was sent already")]
     Sent(Uuid),
-    #[error("review `{0}` has no threads: start one in it, or leave it open")]
+    #[error("the review has nothing in it yet: comment first, or leave it open")]
     Empty(Uuid),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
