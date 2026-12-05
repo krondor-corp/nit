@@ -369,5 +369,8 @@ fn a_new_issue_is_written_in_your_editor_for_the_rule_chosen() {
             rule: Some(1)
         }
     );
-    assert!(template.contains("for rule 1 (opus: bot)"), "{template}");
+    assert!(
+        template.contains("New issue · app · rule 1 → opus: bot"),
+        "{template}"
+    );
 }

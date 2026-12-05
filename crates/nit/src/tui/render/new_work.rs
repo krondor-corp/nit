@@ -16,37 +16,37 @@ use crate::tui::app::{NewWork, Pick};
 pub const AUTO: &str = "◆";
 
 pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
-    let agent = match &work.agent {
-        Some(agent) => agent.clone(),
-        None => "the repo's, or the rule's".to_string(),
-    };
+    let agent = work.agent.as_deref().unwrap_or("default");
     let pr = if work.draft { "draft" } else { "ready" };
-    let title = format!(
-        " new work · {} · agent: {agent} (a) · PR: {pr} (d) ",
-        work.repo
-    );
-    let mut items: Vec<ListItem> = work
-        .picks()
-        .iter()
-        .map(|pick| ListItem::new(line(pick, work)))
-        .collect();
+    let picks = work.picks();
+    let mut items: Vec<ListItem> = Vec::new();
+    for (at, pick) in picks.iter().enumerate() {
+        // What you start new, then what is there already.
+        if at == NEW {
+            let rule = "─".repeat(area.width.saturating_sub(4) as usize);
+            items.push(ListItem::new(Span::styled(
+                format!(" {rule}"),
+                palette::DIM,
+            )));
+        }
+        items.push(ListItem::new(line(pick, work)));
+    }
     if let Some(error) = &work.board.error {
-        items.push(ListItem::new(""));
         items.push(ListItem::new(Span::styled(
-            format!("  no issues: {error}"),
+            format!("  {error}"),
             palette::FAILED,
         )));
     } else if work.board.issues.is_empty() {
         items.push(ListItem::new(Span::styled(
-            "  no open issues in Linear",
+            "  no open issues",
             palette::DIM,
         )));
     }
     let list = List::new(items)
         .block(
             Block::bordered()
-                .title(title)
-                .title_bottom(format!(" {AUTO} pickup would start it by itself "))
+                .title(format!(" new work · {} ", work.repo))
+                .title_bottom(format!(" agent {agent} · PR {pr} "))
                 .border_style(Style::new().fg(palette::FOCUSED)),
         )
         .highlight_style(
@@ -54,32 +54,38 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
                 .bg(palette::SELECTED_BG)
                 .add_modifier(Modifier::BOLD),
         );
-    let mut state = ListState::default().with_selected(Some(work.at));
+    // The rule between the new and the issues is not a line to be on.
+    let row = if work.at >= NEW { work.at + 1 } else { work.at };
+    let mut state = ListState::default().with_selected(Some(row));
     frame.render_stateful_widget(list, area, &mut state);
 }
 
+/// How many lines start something new (a task, an issue) before the
+/// repo's issues.
+const NEW: usize = 2;
+
 fn line<'a>(pick: &Pick<'a>, work: &'a NewWork) -> Line<'a> {
     match pick {
+        Pick::Task => Line::from(vec![
+            Span::styled("  + ", palette::FOCUSED),
+            Span::styled("task", Style::new().add_modifier(Modifier::BOLD)),
+        ]),
         Pick::NewIssue => {
             let rule = work.rule.and_then(|n| work.board.rules.get(n - 1));
             let (for_whom, colour) = match rule {
                 Some(rule) => (
-                    format!("{AUTO} rule {} → {}: {}", rule.rule, rule.agent, rule.says),
+                    format!("{AUTO} rule {} → {}", rule.rule, rule.agent),
                     palette::WAITING,
                 ),
-                None => ("no rule: nothing picks it up".to_string(), palette::DIM),
+                None => ("no rule".to_string(), palette::DIM),
             };
             Line::from(vec![
                 Span::styled("  + ", palette::FOCUSED),
-                Span::raw("a new issue…  "),
+                Span::styled("issue", Style::new().add_modifier(Modifier::BOLD)),
+                Span::raw("  "),
                 Span::styled(for_whom, colour),
             ])
         }
-        Pick::Task => Line::from(vec![
-            Span::styled("  + ", palette::FOCUSED),
-            Span::raw("a task…"),
-            Span::styled("  a branch, then what to do, in your editor", palette::DIM),
-        ]),
         Pick::Issue(issue) => issue_line(issue),
     }
 }

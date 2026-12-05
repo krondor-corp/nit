@@ -342,7 +342,7 @@ fn the_picker_lists_the_repos_that_match_what_was_typed_and_what_each_has_waitin
 }
 
 #[test]
-fn new_work_offers_a_task_first_then_the_issues_marking_those_pickup_would_start() {
+fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_would_start() {
     let mut app = app();
     let board = serde_json::from_value(json!({
         "repo": "app",
@@ -358,9 +358,12 @@ fn new_work_offers_a_task_first_then_the_issues_marking_those_pickup_would_start
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
     let shown = screen(&mut app);
-    let task = shown.find("+ a task…").expect(&shown);
+    assert!(shown.contains("new work · app ") && shown.contains("agent default · PR ready"));
+    let task = shown.find("+ task").expect(&shown);
+    let issue = shown.find("+ issue  no rule").expect(&shown);
+    let rule = shown.find("│ ───").expect(&shown);
     let first = shown.find("KRO-1").expect(&shown);
-    assert!(task < first, "{shown}");
+    assert!(task < issue && issue < rule && rule < first, "{shown}");
     let line = |id: &str| shown.lines().find(|l| l.contains(id)).unwrap().to_string();
     assert!(
         line("KRO-1").contains("◆") && line("KRO-1").contains("rule 1 → opus"),

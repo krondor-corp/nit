@@ -1403,14 +1403,11 @@ impl App {
                     let rule = work.rule;
                     let whose = match rule.and_then(|n| work.board.rules.get(n - 1)) {
                         Some(rule) => {
-                            format!("for rule {} ({}: {})", rule.rule, rule.agent, rule.says)
+                            format!("rule {} → {}: {}", rule.rule, rule.agent, rule.says)
                         }
-                        None => "for no rule: nothing picks it up".to_string(),
+                        None => "no rule".to_string(),
                     };
-                    let heading = format!(
-                        "A new issue for {}, {whose}. Its first line is its title.",
-                        work.repo
-                    );
+                    let heading = format!("New issue · {} · {whose}", work.repo);
                     return Some(Outside::Write {
                         template: Compose::template(&heading, ""),
                         compose: Compose::FileIssue {
@@ -1434,7 +1431,7 @@ impl App {
                     }
                 }
             },
-            _ => self.say("on new work: enter starts it · a agent · d draft · esc back"),
+            _ => {}
         }
         None
     }
