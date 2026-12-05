@@ -227,6 +227,15 @@ an integration branch; whether a coordinator is a worker like any other
 
 ## Known limits
 
+- **Threads should be containers** (tech debt, 2026-12-04). Internally
+  everything said is a message; "reply" is the TUI's word only. The
+  direction: a thread holds messages and little else, its anchor (path,
+  lines, snapshot, quote) is its first message's rather than a copy on
+  the thread, and its state comes from its messages (state changes as
+  tombstone-like messages in `messages`) rather than a `state` column
+  kept beside a separate `thread_events` table. Also: a message quoting
+  lines doesn't record which snapshot they are of (its `snapshot` is
+  when it was said), so a quote's lines can't be placed later.
 - **Who said it, on GitHub** (reviewed 2026-12-04, fine for now). Every
   GitHub commenter is `github` with their login: nit tells no human from
   a bot, and your own login is not `you`. nit's replies go up under your
