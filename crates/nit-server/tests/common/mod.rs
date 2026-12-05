@@ -131,7 +131,8 @@ impl Server {
         // each hold connections to it.
         let db = Database::open(&paths.database()).await.unwrap();
         let environment = Environment {
-            mux: "memory".to_string(),
+            detached: false,
+            mux: None,
             mux_server: None,
             linear_url: linear_url.to_string(),
             github_url: github_url.to_string(),

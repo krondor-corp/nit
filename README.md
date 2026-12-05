@@ -4,10 +4,56 @@ Picks up issues, spawns coding agents on them in git worktrees, and
 tracks them. `nit` is an interim name.
 
 **Where this is going is in [ROADMAP.md](ROADMAP.md).** What exists
-today: one binary with a daemon behind it, repos, the worktrees nit
-makes in them, and starting an agent in one (a worker, in a Rex or tmux
-session) whose state you can see and whose session you can type into.
-Picking up issues is not built yet.
+today: one binary with a daemon behind it; repos, the worktrees nit
+makes in them, and agents in those (workers, each in a Rex or tmux
+session); threads on their work, from you and from their PRs' reviews;
+Linear issues picked up by rule, and filed; a terminal UI over all of
+it.
+
+## Install
+
+```bash
+make install      # nit into ~/.cargo/bin; restarts a daemon running in the background
+nit --version     # 0.1.0 (the commit it was built from)
+```
+
+It needs, on the `PATH` of whatever starts the daemon:
+
+- `git`;
+- `gh`, signed in (`gh auth login`), or `GH_TOKEN` set for the daemon:
+  how PRs are read and answered;
+- Claude Code (`claude`), 2.0.0 or later;
+- `rex` or `tmux`: where workers' sessions run. rex unless `mux =
+  "tmux"` is in the config (or `NIT_MUX=tmux` is set for the daemon).
+
+Then, once:
+
+```bash
+nit config edit                 # agents, `mux`, each repo's Linear team and pickup rules
+nit config agent setup          # nit's hooks and MCP server, into Claude Code's config
+nit repo add app ~/code/app     # a repo to work in
+nit                             # the terminal UI
+```
+
+Linear is optional: with no key, everything but issues works. The key
+is `LINEAR_API_KEY` in the daemon's environment, or `linear_key_file`
+in the config.
+
+### Where things live
+
+| What | Where |
+|---|---|
+| Config: `config.toml`, `prompt.md` | `$NIT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/nit`, else `~/.config/nit` |
+| Data: the database, `daemon.log`, `daemon.lock`, workers' files | `$NIT_DATA_DIR`, else `$XDG_DATA_HOME/nit`, else `~/.local/share/nit` |
+| The daemon's socket | `$NIT_SOCKET`, else `nit.sock` in the data directory |
+| Worktrees | `.nit/<branch>` in each repo |
+
+A shell and the daemon must agree on these: a command run where they
+differ finds no daemon on its socket, and starts another on its own
+data. `nit daemon status` says which socket it asked.
+
+There are no upgrades between versions yet: a daemon that finds a
+database made by another version says so, and how to move it aside.
 
 ## How it runs
 
@@ -15,15 +61,23 @@ One nit serves one OS user. It is installed and run inside that
 user and is not shared: a bot is another user with its own nit.
 
 There is one binary, `nit`, and a daemon behind it that does the work.
-You don't start the daemon: the first command that needs it does, in
-the background, and it keeps running.
+You don't have to start the daemon: the first command that needs it
+does, in the background, and it keeps running. Or run it yourself, in
+a terminal you keep (a tmux or Rex session), where you see what it
+says:
 
 ```bash
-nit daemon status      # running or not, its version, socket, data and log
+nit serve              # the daemon, in the foreground: ctrl-c stops it
+nit daemon status      # running or not: its version, foreground or background, socket, data
 nit daemon restart     # after upgrading nit: a running daemon is the old binary
 nit daemon stop        # workers' sessions carry on
-nit serve              # or run it yourself, in the foreground
 ```
+
+Only one daemon runs on a data directory: it holds `daemon.lock` there
+for as long as it runs, and a second one says who has it. A daemon in
+the foreground is restarted where it runs, not by `nit daemon restart`:
+one started from another shell would have that shell's environment.
+With `NIT_NO_AUTOSTART=1` set, commands never start one themselves.
 
 Commands reach the daemon over a unix socket only this user can
 open. That is the only way in: there is no port, no key, no token and
@@ -368,7 +422,7 @@ progresses is not built yet.
 make check      # fmt, clippy, tests
 make test
 make build      # release
-make install    # nit into ~/.cargo/bin, and restarts a running daemon
+make install    # nit into ~/.cargo/bin, and restarts a daemon running in the background
 make dev        # the daemon in the foreground, restarted on change
 ```
 

@@ -41,7 +41,10 @@ impl Op for Serve {
     }
 
     fn run(&self, paths: AppPaths) -> Result<NoOutput, ServeError> {
-        let environment = Environment::from_env();
+        let environment = Environment {
+            detached: self.detached,
+            ..Environment::from_env()
+        };
         let runtime = Runtime::new().map_err(ServeError::Runtime)?;
         let detached = self.detached;
         runtime.block_on(async move {

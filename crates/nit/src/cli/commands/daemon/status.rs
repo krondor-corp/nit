@@ -5,6 +5,8 @@ use std::fmt;
 use clap::Args;
 use nit_api::server::ServerInfoOutput;
 use nit_core::paths::AppPaths;
+use nit_core::VERSION;
+use nit_server::daemon::Lock;
 use serde::Serialize;
 
 use super::{info, DaemonError};
@@ -22,19 +24,40 @@ pub struct Report {
     pub cli_version: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daemon: Option<ServerInfoOutput>,
+    /// The socket it was asked on.
+    pub socket: String,
+    /// The pid holding the daemon's lock while none answers: one that is
+    /// starting, or finishing its jobs as it stops.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
     /// Where a daemon started in the background writes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log: Option<String>,
+    /// Something to do about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl Render for Report {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Some(daemon) = &self.daemon else {
-            return write!(f, "not running (a command that needs it starts it)");
+            return match &self.holder {
+                Some(pid) => write!(
+                    f,
+                    "not answering on {}: a daemon (pid {pid}) is starting, or finishing as it stops",
+                    self.socket
+                ),
+                None => write!(f, "not running on {}", self.socket),
+            };
+        };
+        let how = if daemon.detached {
+            "background"
+        } else {
+            "foreground"
         };
         writeln!(
             f,
-            "running  nit {} · pid {} · since {}",
+            "running  nit {} · pid {} · {how} · since {}",
             daemon.version, daemon.pid, daemon.started_at
         )?;
         writeln!(f, "  socket  {}", daemon.socket)?;
@@ -46,9 +69,12 @@ impl Render for Report {
         if daemon.version != self.cli_version {
             write!(
                 f,
-                "\nthis nit is {}: `nit daemon restart` to run it",
+                "\nthis nit is {}: restart the daemon to run it",
                 self.cli_version
             )?;
+        }
+        if let Some(note) = &self.note {
+            write!(f, "\n{note}")?;
         }
         Ok(())
     }
@@ -56,11 +82,23 @@ impl Render for Report {
 
 pub(super) fn report(paths: &AppPaths) -> Result<Output<Report>, DaemonError> {
     let daemon = info(paths)?;
+    // Only a daemon in the background writes there: one in a terminal
+    // says what it says in that terminal.
+    let log = daemon
+        .as_ref()
+        .is_some_and(|daemon| daemon.detached)
+        .then(|| paths.daemon_log().display().to_string());
     Ok(Output(Report {
         running: daemon.is_some(),
-        cli_version: env!("CARGO_PKG_VERSION"),
+        cli_version: VERSION,
+        holder: match daemon {
+            Some(_) => None,
+            None => Lock::holder(paths),
+        },
         daemon,
-        log: Some(paths.daemon_log().display().to_string()),
+        socket: paths.socket().display().to_string(),
+        log,
+        note: None,
     }))
 }
 

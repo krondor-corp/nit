@@ -152,6 +152,12 @@ impl AppPaths {
         self.data.join("nit.db")
     }
 
+    /// `daemon.lock`: held by the daemon for as long as it runs, with its
+    /// pid in it. What makes it the only one on this data.
+    pub fn daemon_lock(&self) -> PathBuf {
+        self.data.join("daemon.lock")
+    }
+
     /// `daemon.log`: what a daemon started in the background writes.
     pub fn daemon_log(&self) -> PathBuf {
         self.data.join("daemon.log")

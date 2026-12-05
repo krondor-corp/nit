@@ -19,6 +19,7 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # default = "claude"                # the agent a spawn gets if it names none
 # max_workers = 3                   # the most picked-up workers at once (see below)
 # linear_key_file = "~/.config/nit/linear-key"   # the Linear API key; keep it 0600
+# mux = "tmux"                      # where workers' sessions go: rex (if left out) or tmux
 
 [harnesses.claude]
 provider = "claude-code"

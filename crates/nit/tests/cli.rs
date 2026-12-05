@@ -5,13 +5,18 @@ mod common;
 
 use common::Sandbox;
 use nit_cli::context::{AppCtx, Ctx, Flags};
+use nit_core::VERSION;
 
 #[test]
 fn the_version_needs_nothing_at_all() {
     let sandbox = Sandbox::new();
-    let out = sandbox.nit().arg("version").assert().success();
-    let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
-    assert_eq!(text.trim(), format!("nit {}", env!("CARGO_PKG_VERSION")));
+    // As a command and as a flag: the version, and the build it is.
+    for asked in ["version", "--version"] {
+        let out = sandbox.nit().arg(asked).assert().success();
+        let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        assert_eq!(text.trim(), format!("nit {VERSION}"), "{asked}");
+    }
+    assert!(VERSION.starts_with(env!("CARGO_PKG_VERSION")) && VERSION.ends_with(')'));
 }
 
 #[test]

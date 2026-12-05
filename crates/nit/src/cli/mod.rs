@@ -13,10 +13,12 @@ pub mod editor;
 pub mod ui;
 
 use clap::Parser;
+use nit_core::VERSION;
 
 #[derive(Parser, Debug)]
 #[command(
     name = "nit",
+    version = VERSION,
     about = "Worktrees and the agents working in them",
     disable_help_subcommand = true,
     after_help = "With no command, in a terminal, nit opens its terminal UI.\nUse `nit <command> --help` for more about a command."

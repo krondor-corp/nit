@@ -18,3 +18,11 @@ pub mod git;
 pub mod names;
 pub mod paths;
 pub mod sh;
+
+/// Which nit this is: its version, and the commit it was built from
+/// (`+` after it when the tree had changes then): `0.1.0 (1a2b3c4d5)`.
+///
+/// NOTE(canonical): every place that says what version nit is (`nit
+/// --version`, `nit version`, `nit daemon status`, `server_info`) says
+/// this, so a daemon still running an older build is seen to be.
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("NIT_BUILD"), ")");

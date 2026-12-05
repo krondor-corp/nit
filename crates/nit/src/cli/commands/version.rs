@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::fmt;
 
 use clap::Args;
+use nit_core::VERSION;
 
 use crate::cli::op::Op;
 use crate::context::AppCtx;
@@ -17,7 +18,7 @@ pub struct VersionOutput;
 
 impl fmt::Display for VersionOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "nit {}", env!("CARGO_PKG_VERSION"))
+        write!(f, "nit {VERSION}")
     }
 }
 

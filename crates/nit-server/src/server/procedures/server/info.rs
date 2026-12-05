@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use nit_api::server::info::ServerInfoOutput;
 use nit_api::API_VERSION;
+use nit_core::VERSION;
 
 use crate::server::procedures::{no_input, timestamp, Ctx, Procedure, ProcedureError};
 use crate::state::MCP_CATALOGUE;
@@ -29,13 +30,14 @@ impl Procedure for ServerInfo {
         mcp_tools.sort_unstable();
         Ok(ServerInfoOutput {
             name: "nit".to_string(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: VERSION.to_string(),
             api_version: API_VERSION,
             pid: process::id(),
             started_at: timestamp(&ctx.state.started_at),
             socket: ctx.state.paths.socket().display().to_string(),
             data_dir: ctx.state.paths.data_dir().display().to_string(),
             mux: ctx.state.mux.name().to_string(),
+            detached: ctx.state.environment.detached,
             procedures: ctx
                 .state
                 .procedures

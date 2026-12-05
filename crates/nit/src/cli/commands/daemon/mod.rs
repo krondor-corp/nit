@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use clap::Args;
 use nit_api::server::{ServerInfo, ServerInfoOutput, ServerStop};
 use nit_core::paths::AppPaths;
+use nit_server::daemon::Lock;
 
 use crate::cli::client::{Client, ClientError};
 use crate::cli::op::{LogSink, Op};
@@ -58,7 +59,8 @@ impl Op for Daemon {
     }
 }
 
-/// How long a stopping daemon gets to let go of its socket.
+/// How long a stopping daemon gets to finish: to let go of its socket,
+/// then of its lock, once its jobs are done.
 const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 
 #[derive(Debug, thiserror::Error)]
@@ -67,8 +69,13 @@ pub enum DaemonError {
     Client(#[from] ClientError),
     #[error(transparent)]
     Start(#[from] StartError),
-    #[error("the daemon was asked to stop and is still answering after {}s", STOP_TIMEOUT.as_secs())]
+    #[error("the daemon was asked to stop and has not finished after {}s", STOP_TIMEOUT.as_secs())]
     StillRunning,
+    #[error(
+        "the daemon runs in the foreground (pid {pid}), in the terminal `nit serve` was run in: \
+         stop it there and run it again"
+    )]
+    Foreground { pid: u32 },
 }
 
 /// What the running daemon says it is; `None` when none is running.
@@ -86,8 +93,11 @@ fn stop(paths: &AppPaths) -> Result<bool, DaemonError> {
         return Ok(false);
     }
     Client::new(socket).call(&ServerStop {})?;
+    // Gone when its lock is, not when its socket is: it lets go of the
+    // socket first and may still be finishing a job, and a daemon started
+    // beside it would find the lock held.
     let deadline = Instant::now() + STOP_TIMEOUT;
-    while daemon::running(socket) {
+    while daemon::running(socket) || Lock::holder(paths).is_some() {
         if Instant::now() > deadline {
             return Err(DaemonError::StillRunning);
         }

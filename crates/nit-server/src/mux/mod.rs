@@ -14,6 +14,7 @@ mod opening;
 pub mod rex;
 pub mod tmux;
 
+use std::env;
 use std::io;
 use std::path::Path;
 use std::process::Output;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use nit_core::config::{MuxKind, MuxKindParseError};
 use tokio::process::Command;
 use tokio::time::timeout;
 
@@ -55,8 +57,8 @@ pub enum MuxError {
     Failed { command: String, output: String },
     #[error("{program} answered with something unexpected: {what}")]
     Unexpected { program: &'static str, what: String },
-    #[error("NIT_MUX is `{0}`: use `rex` or `tmux`")]
-    Unknown(String),
+    #[error("NIT_MUX: {0}")]
+    Unknown(#[from] MuxKindParseError),
     #[error("{command} did not answer within {}s", ANSWERS_WITHIN.as_secs())]
     TimedOut { command: String },
 }
@@ -91,12 +93,17 @@ pub trait Multiplexer: Send + Sync {
 
 /// The multiplexer the server was configured with: `kind` is `NIT_MUX`,
 /// `server` is `NIT_MUX_SERVER` (Rex's `--server`, tmux's `-L` socket).
-pub fn from_config(kind: &str, server: Option<String>) -> Result<Arc<dyn Multiplexer>, MuxError> {
+pub fn from_config(kind: MuxKind, server: Option<String>) -> Arc<dyn Multiplexer> {
     match kind {
-        "rex" => Ok(Arc::new(Rex::new(server))),
-        "tmux" => Ok(Arc::new(Tmux::new(server))),
-        other => Err(MuxError::Unknown(other.to_string())),
+        MuxKind::Rex => Arc::new(Rex::new(server)),
+        MuxKind::Tmux => Arc::new(Tmux::new(server)),
     }
+}
+
+/// Whether `program` is on this process's `PATH`, to be run.
+pub fn installed(program: &str) -> bool {
+    env::var_os("PATH")
+        .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 /// Run `program args`; its output, or what it said when it failed.

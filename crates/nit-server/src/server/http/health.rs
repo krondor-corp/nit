@@ -4,6 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
+use nit_core::VERSION;
 use serde_json::{json, Value};
 
 use crate::state::AppState;
@@ -26,5 +27,5 @@ async fn healthz(State(state): State<AppState>) -> (StatusCode, &'static str) {
 }
 
 async fn version() -> Json<Value> {
-    Json(json!({ "name": "nit", "version": env!("CARGO_PKG_VERSION") }))
+    Json(json!({ "name": "nit", "version": VERSION }))
 }

@@ -34,6 +34,11 @@ pub struct ServerInfoOutput {
     pub data_dir: String,
     /// The multiplexer workers' sessions go in.
     pub mux: String,
+    /// Whether it runs in the background, started by a command; else in
+    /// the foreground of the terminal `nit serve` was run in, where only
+    /// whoever started it can start it again.
+    #[serde(default)]
+    pub detached: bool,
     /// The procedures it serves over `/rpc`, by name.
     pub procedures: Vec<String>,
     /// The subset of those exposed to agents as MCP tools over `/mcp`.

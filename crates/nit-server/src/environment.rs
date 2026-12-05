@@ -24,8 +24,13 @@ const PICKUP_INTERVAL_SECS: u64 = 60;
 
 #[derive(Debug, Clone)]
 pub struct Environment {
-    /// The multiplexer workers' sessions go in.
-    pub mux: String,
+    /// Whether it was started in the background (by a command that
+    /// needed it, or `nit daemon start`), not in a terminal by `nit
+    /// serve`: whether another command may restart it.
+    pub detached: bool,
+    /// The multiplexer workers' sessions go in, when `NIT_MUX` says:
+    /// over the config's `mux`. Neither: rex.
+    pub mux: Option<String>,
     /// Which of the multiplexer's servers.
     pub mux_server: Option<String>,
     /// Where Linear's API is.
@@ -45,7 +50,8 @@ impl Environment {
     pub fn from_env() -> Self {
         let set = |name: &str| env::var(name).ok().filter(|v| !v.is_empty());
         Self {
-            mux: set("NIT_MUX").unwrap_or_else(|| "rex".to_string()),
+            detached: false,
+            mux: set("NIT_MUX"),
             mux_server: set("NIT_MUX_SERVER"),
             linear_url: set("NIT_LINEAR_URL").unwrap_or_else(|| LINEAR_API_URL.to_string()),
             github_url: set("NIT_GITHUB_URL").unwrap_or_else(|| GITHUB_API_URL.to_string()),

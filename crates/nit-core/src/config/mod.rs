@@ -12,6 +12,7 @@
 //! default = "opus"                    # the agent a spawn gets if it names none
 //! max_workers = 3                     # the most picked-up workers at once
 //! linear_key_file = "~/.config/nit/linear-key"   # the Linear API key, read at each use
+//! mux = "tmux"                        # where workers' sessions go: rex (if left out) or tmux
 //!
 //! [harnesses.work]
 //! provider = "claude-code"
@@ -41,9 +42,11 @@ mod template;
 
 use std::collections::BTreeMap;
 use std::env;
+use std::fmt;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use serde::Deserialize;
 
@@ -104,7 +107,48 @@ struct File {
     agents: BTreeMap<AgentName, Agent>,
     max_workers: Option<u32>,
     linear_key_file: Option<PathBuf>,
+    mux: Option<MuxKind>,
     repos: BTreeMap<RepoName, RepoConfig>,
+}
+
+/// A multiplexer nit can put workers' sessions in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MuxKind {
+    Rex,
+    Tmux,
+}
+
+impl MuxKind {
+    /// Its name, which is also the program it is run as.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            MuxKind::Rex => "rex",
+            MuxKind::Tmux => "tmux",
+        }
+    }
+}
+
+impl fmt::Display for MuxKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` is not a multiplexer nit knows: use `rex` or `tmux`")]
+pub struct MuxKindParseError(String);
+
+impl FromStr for MuxKind {
+    type Err = MuxKindParseError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        match raw {
+            "rex" => Ok(MuxKind::Rex),
+            "tmux" => Ok(MuxKind::Tmux),
+            other => Err(MuxKindParseError(other.to_string())),
+        }
+    }
 }
 
 /// The harnesses and agents on this machine, and which agent a spawn
@@ -117,6 +161,7 @@ pub struct Config {
     agents: BTreeMap<AgentName, Agent>,
     pickup: Pickup,
     linear_key_file: Option<PathBuf>,
+    mux: Option<MuxKind>,
 }
 
 impl Config {
@@ -283,6 +328,7 @@ impl Config {
             agents,
             pickup,
             linear_key_file,
+            mux: file.mux,
         })
     }
 
@@ -306,6 +352,12 @@ impl Config {
     /// The file holding the Linear API key, when the config names one.
     pub fn linear_key_file(&self) -> Option<&Path> {
         self.linear_key_file.as_deref()
+    }
+
+    /// The multiplexer workers' sessions go in, if the file says. Read
+    /// when the daemon starts: a change takes a restart.
+    pub fn mux(&self) -> Option<MuxKind> {
+        self.mux
     }
 
     /// `repo`'s settings: its section, or the defaults without one.
