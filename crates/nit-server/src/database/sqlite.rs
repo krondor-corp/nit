@@ -20,7 +20,15 @@ pub enum DatabaseSetupError {
     #[error("database unavailable: {0}")]
     Unavailable(#[from] sqlx::Error),
     #[error("migration failed: {0}")]
-    MigrationFailed(#[from] MigrateError),
+    MigrationFailed(MigrateError),
+    /// Its schema is not one this binary's migrations lead on from.
+    #[error(
+        "the database {path} was made by another version of nit, and there is no upgrade \
+         between versions yet. To start afresh, move it aside, and remove what SQLite keeps \
+         beside it: `mv {path} {path}.old; rm -f {path}-wal {path}-shm`. Its threads and its \
+         record of workers go with it; worktrees and branches stay as they are"
+    )]
+    OtherVersion { path: String },
     #[error("could not make the database's directory: {0}")]
     Directory(#[from] io::Error),
 }
@@ -41,10 +49,15 @@ pub(super) async fn open(path: &Path) -> Result<SqlitePool, DatabaseSetupError> 
         .max_connections(MAX_CONNECTIONS)
         .connect_with(options)
         .await?;
-    migrated(pool).await
-}
-
-async fn migrated(pool: SqlitePool) -> Result<SqlitePool, DatabaseSetupError> {
-    MIGRATOR.run(&pool).await?;
-    Ok(pool)
+    match MIGRATOR.run(&pool).await {
+        Ok(()) => Ok(pool),
+        // A migration it has applied is not among these, or is not as
+        // these have it: another version's schema.
+        Err(MigrateError::VersionMissing(_) | MigrateError::VersionMismatch(_)) => {
+            Err(DatabaseSetupError::OtherVersion {
+                path: path.display().to_string(),
+            })
+        }
+        Err(error) => Err(DatabaseSetupError::MigrationFailed(error)),
+    }
 }

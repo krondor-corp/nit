@@ -79,7 +79,8 @@ CREATE TABLE sessions (
     mux_session     TEXT,
     -- working | idle | waiting: what its hooks last reported.
     activity        TEXT,
-    -- Stops held in a row with threads unanswered: escalated after a few.
+    -- Stops held in a row with threads unanswered: handed back to you
+    -- after a few.
     stops_held      INTEGER NOT NULL DEFAULT 0,
     -- ready | draft: how it opens its PR. In `draft`, what the PR hears
     -- reaches the agent only while it is a draft.
@@ -131,7 +132,8 @@ CREATE TABLE threads (
     line_end      INTEGER,
     snapshot      TEXT,
     quote         TEXT,
-    -- pending | delivered | answered | resolved | ignored | escalated
+    -- pending | delivered | answered | resolved | ignored: the last
+    -- event's (`thread_events`), kept here for queries.
     state         TEXT NOT NULL,
     -- The commit the agent said dealt with it.
     addressed_by  TEXT,
@@ -174,3 +176,45 @@ CREATE TABLE messages (
 );
 
 CREATE INDEX messages_thread ON messages (thread_id, created_at);
+
+-- Every change of a thread's state, in order: who made it, from what, to
+-- what, when, and the message it came with. A thread's history; its
+-- state is the last event's `to_state` (the `threads.state` column is
+-- that, kept for queries, written in the same transaction).
+CREATE TABLE thread_events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+    -- NULL when the thread was started.
+    from_state  TEXT,
+    to_state    TEXT NOT NULL,
+    -- you | agent | nit | github, and who, when that isn't the kind.
+    actor       TEXT NOT NULL,
+    actor_name  TEXT,
+    message_id  TEXT REFERENCES messages (id) ON DELETE SET NULL,
+    at          TEXT NOT NULL
+);
+
+CREATE INDEX thread_events_thread ON thread_events (thread_id, id);
+
+-- What nit is to post to GitHub for the agent, one row per action,
+-- written in the same transaction as what the agent said. A sender
+-- claims a row (pending -> sending, one winner), posts it, and marks it
+-- sent; so each is posted once, in order (`id`) within its thread. A
+-- post that fails goes back to pending, and after a few tries is
+-- failed, with why.
+CREATE TABLE outbox (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id  TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+    -- The message a reply posts.
+    message_id TEXT REFERENCES messages (id) ON DELETE CASCADE,
+    -- reply | resolve
+    kind       TEXT NOT NULL,
+    -- pending | sending | sent | failed
+    state      TEXT NOT NULL DEFAULT 'pending',
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    error      TEXT,
+    created_at TEXT NOT NULL,
+    sent_at    TEXT
+);
+
+CREATE INDEX outbox_pending ON outbox (state, id);
