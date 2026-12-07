@@ -303,7 +303,7 @@ fn a_resolution_names_the_commit_that_did_it() {
     agent.stop();
     let thread = world.comment(&agent, "rename two to deux");
     agent.prompt(2);
-    agent.sh("sed -i '' s/two/deux/ src/lib.rs");
+    agent.sh("sed -i.bak s/two/deux/ src/lib.rs && rm src/lib.rs.bak");
     agent.sh("git -c user.name=a -c user.email=a@a -c commit.gpgsign=false commit -qam deux");
     let commit = agent.sh("git rev-parse HEAD").trim().to_string();
     agent
