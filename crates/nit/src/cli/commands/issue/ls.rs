@@ -3,7 +3,7 @@
 use std::fmt;
 
 use clap::Args;
-use nit_api::linear::{IssueLs, IssueLsOutput, StateKind};
+use nit_api::linear::{IssueLs, IssueLsOutput, StateType};
 
 use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
@@ -23,10 +23,10 @@ pub struct Ls {
     #[arg(short, long = "label")]
     pub labels: Vec<String>,
 
-    /// Only this kind of state (repeatable): triage, backlog, unstarted,
+    /// Only states of this type (repeatable): triage, backlog, unstarted,
     /// started, completed, canceled
     #[arg(short, long = "state")]
-    pub states: Vec<StateKind>,
+    pub states: Vec<StateType>,
 
     /// Only issues assigned to the key's own user
     #[arg(long)]
@@ -39,7 +39,7 @@ impl Render for IssueLsOutput {
             return write!(f, "no issues match");
         }
         let id = self.issues.iter().map(|i| i.identifier.len()).max();
-        let state = self.issues.iter().map(|i| i.state.len()).max();
+        let state = self.issues.iter().map(|i| i.state.name.len()).max();
         let (id, state) = (id.unwrap_or(0), state.unwrap_or(0));
         for (i, issue) in self.issues.iter().enumerate() {
             if i > 0 {
@@ -48,7 +48,7 @@ impl Render for IssueLsOutput {
             write!(
                 f,
                 "{:<id$}  {:<state$}  {}",
-                issue.identifier, issue.state, issue.title
+                issue.identifier, issue.state.name, issue.title
             )?;
             let open: Vec<&str> = issue
                 .blocked_by

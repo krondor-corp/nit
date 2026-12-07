@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::linear::{IssueNewOutput, StateKind};
+use nit_api::linear::{IssueNewOutput, StateType};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
 use nit_core::names::RepoName;
 
@@ -102,7 +102,7 @@ impl Procedure for IssueNew {
                             "state: the team {team} has no open state `{name}`"
                         ))
                     })?;
-                state.kind == StateKind::Unstarted
+                state.r#type == StateType::Unstarted
             }
         };
         if let (Some(n), false) = (self.rule, unstarted) {

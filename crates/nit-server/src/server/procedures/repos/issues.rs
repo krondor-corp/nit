@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::pickup::{PickupIssue, PickupRepo, StateInfo};
+use nit_api::pickup::{PickupIssue, PickupRepo};
 use nit_core::names::RepoName;
 
 use crate::pickup::Surveyed;
@@ -41,13 +41,7 @@ impl Procedure for RepoIssues {
             (repo.and_then(|r| r.team.clone()), ctx.state.linear().await)
         {
             if let Ok(found) = linear.states(&team).await {
-                states = found
-                    .into_iter()
-                    .map(|state| StateInfo {
-                        name: state.name,
-                        kind: state.kind,
-                    })
-                    .collect();
+                states = found;
             }
         }
         Ok(PickupRepo {

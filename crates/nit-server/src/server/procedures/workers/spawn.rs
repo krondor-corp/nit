@@ -279,7 +279,7 @@ fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use nit_api::linear::StateKind;
+    use nit_api::linear::{StateType, WorkflowState};
     use nit_core::names::TeamKey;
 
     use super::*;
@@ -293,8 +293,11 @@ mod tests {
             description: Some("Edits made offline vanish.\n".to_string()),
             url: "https://linear.app/k/issue/KRO-12".to_string(),
             branch_name: None,
-            state: "Todo".to_string(),
-            state_type: StateKind::Unstarted,
+            state: WorkflowState {
+                id: "s1".to_string(),
+                name: "Todo".to_string(),
+                r#type: StateType::Unstarted,
+            },
             priority: 2,
             sort_order: 0.0,
             assignee: None,

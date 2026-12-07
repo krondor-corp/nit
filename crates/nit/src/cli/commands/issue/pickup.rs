@@ -50,7 +50,7 @@ impl Render for PickupLsOutput {
                     }
                     PickupDecision::Tracked { branch } => format!("already on {branch}"),
                     PickupDecision::NoRule => "no rule matches".to_string(),
-                    PickupDecision::NotUnstarted => format!("not unstarted ({})", issue.state),
+                    PickupDecision::NotUnstarted => format!("not unstarted ({})", issue.state.name),
                 };
                 write!(
                     f,

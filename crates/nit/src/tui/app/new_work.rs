@@ -2,7 +2,7 @@
 //! new Linear issue (for one of the repo's pickup rules, or none), or one
 //! of its issues.
 
-use nit_api::linear::StateKind;
+use nit_api::linear::StateType;
 use nit_api::pickup::{PickupDecision, PickupIssue, PickupRepo};
 
 /// A line of the new-work screen.
@@ -114,7 +114,7 @@ impl NewWork {
         }
         let at = states
             .iter()
-            .position(|s| s.kind == StateKind::Unstarted)
+            .position(|s| s.r#type == StateType::Unstarted)
             .unwrap_or(0);
         self.wizard = Some(Wizard::Status { at });
         None
@@ -129,7 +129,7 @@ impl NewWork {
                 .board
                 .states
                 .iter()
-                .any(|s| &s.name == name && s.kind == StateKind::Unstarted),
+                .any(|s| &s.name == name && s.r#type == StateType::Unstarted),
         };
         if !picked_up || self.board.rules.is_empty() {
             self.wizard = None;
@@ -256,16 +256,24 @@ impl NewWork {
 
 #[cfg(test)]
 mod tests {
-    use nit_api::pickup::{RuleInfo, StateInfo};
+    use nit_api::linear::WorkflowState;
+    use nit_api::pickup::RuleInfo;
 
     use super::*;
+
+    fn state(name: &str, r#type: StateType) -> WorkflowState {
+        WorkflowState {
+            id: name.to_lowercase(),
+            name: name.to_string(),
+            r#type,
+        }
+    }
 
     fn issue(identifier: &str, agent: Option<&str>) -> PickupIssue {
         PickupIssue {
             identifier: identifier.to_string(),
             title: String::new(),
-            state: "Todo".to_string(),
-            kind: StateKind::Unstarted,
+            state: state("Todo", StateType::Unstarted),
             decision: match agent {
                 Some(agent) => PickupDecision::Take {
                     rule: 1,
@@ -289,14 +297,8 @@ mod tests {
                 alternatives: 0,
             }],
             states: vec![
-                StateInfo {
-                    name: "Backlog".into(),
-                    kind: StateKind::Backlog,
-                },
-                StateInfo {
-                    name: "Todo".into(),
-                    kind: StateKind::Unstarted,
-                },
+                state("Backlog", StateType::Backlog),
+                state("Todo", StateType::Unstarted),
             ],
         };
         NewWork::new(

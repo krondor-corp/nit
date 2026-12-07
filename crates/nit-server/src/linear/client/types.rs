@@ -1,6 +1,6 @@
 //! The shapes Linear answers in. Ported from jig, with documents added.
 
-use nit_api::linear::StateKind;
+use nit_api::linear::WorkflowState;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -21,7 +21,7 @@ pub struct RawIssue {
     #[serde(default)]
     pub sort_order: f64,
     pub branch_name: Option<String>,
-    pub state: RawState,
+    pub state: WorkflowState,
     pub project: Option<RawProject>,
     pub team: RawTeam,
     #[serde(default)]
@@ -36,13 +36,6 @@ pub struct RawIssue {
 pub struct RawParentRef {
     pub identifier: String,
     pub title: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RawState {
-    pub name: String,
-    #[serde(rename = "type")]
-    pub state_type: StateKind,
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,7 +63,7 @@ pub struct RawLabel {
 #[derive(Debug, Deserialize)]
 pub struct RawIssueRef {
     pub identifier: String,
-    pub state: Option<RawState>,
+    pub state: Option<WorkflowState>,
 }
 
 /// A relation, seen from the issue it points at: `issue` blocks (or

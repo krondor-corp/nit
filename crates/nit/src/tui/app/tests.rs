@@ -356,7 +356,7 @@ fn a_new_issue_asks_its_status_and_rule_then_opens_your_editor_on_its_header() {
     let board: PickupRepo = serde_json::from_value(json!({
         "repo": "app", "issues": [],
         "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "bot", "alternatives": 0 }],
-        "states": [{ "name": "Backlog", "kind": "backlog" }, { "name": "Todo", "kind": "unstarted" }],
+        "states": [{ "id": "backlog", "name": "Backlog", "type": "backlog" }, { "id": "todo", "name": "Todo", "type": "unstarted" }],
     }))
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
@@ -381,8 +381,8 @@ fn enter_on_an_issue_a_worker_is_on_opens_that_worker_in_its_repo() {
     app.feed.workers[2].issue = Some("KRO-7".into());
     let board: PickupRepo = serde_json::from_value(json!({
         "repo": "app",
-        "issues": [{ "identifier": "KRO-7", "title": "", "state": "In Progress",
-                     "kind": "started", "decision": "tracked", "branch": "z" }],
+        "issues": [{ "identifier": "KRO-7", "title": "", "state": { "id": "in-progress", "name": "In Progress", "type": "started" },
+                     "decision": "tracked", "branch": "z" }],
     }))
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));

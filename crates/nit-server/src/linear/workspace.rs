@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
-use nit_api::linear::StateKind;
+use nit_api::linear::{StateType, WorkflowState};
 use nit_core::config::{Assign, ConfigError, Priority};
 use nit_core::names::{IssueId, TeamKey};
 
@@ -145,49 +145,50 @@ impl Linear {
         found.into_iter().next().map(Issue::try_from).transpose()
     }
 
-    /// Move `issue` to its team's first state of the `started` kind (In
+    /// Move `issue` to its team's first state of the `started` type (In
     /// Progress, usually). What that state is called.
     pub async fn start(&self, issue: &Issue) -> Result<String, LinearError> {
         let filter = json!({
             "team": { "key": { "eq": issue.team.as_str() } },
-            "type": { "eq": StateKind::Started },
+            "type": { "eq": StateType::Started },
         });
         let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
         states.sort_by(|a, b| a.position.total_cmp(&b.position));
         let Some(state) = states.into_iter().next() else {
             return Err(LinearError::Other(format!(
-                "the team {} has no state of the `started` kind",
+                "the team {} has no state of the `started` type",
                 issue.team
             )));
         };
         self.0
             .execute(UpdateIssueStatus {
                 issue_id: issue.uuid.clone(),
-                state_id: state.id,
+                state_id: state.state.id,
             })
             .await?;
-        Ok(state.name)
+        Ok(state.state.name)
     }
 
-    /// `team`'s open states (triage to started), in board order: by kind,
-    /// then where each sits among its kind.
-    pub async fn states(&self, team: &TeamKey) -> Result<Vec<RawWorkflowState>, LinearError> {
+    /// `team`'s open states (triage to started), in board order: by type,
+    /// then where each sits among its type.
+    pub async fn states(&self, team: &TeamKey) -> Result<Vec<WorkflowState>, LinearError> {
         let filter = json!({
             "team": { "key": { "eq": team.as_str() } },
-            "type": { "in": StateKind::OPEN },
+            "type": { "in": StateType::OPEN },
         });
         let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
-        let rank = |kind: StateKind| StateKind::OPEN.iter().position(|k| *k == kind);
+        let rank =
+            |of: &RawWorkflowState| StateType::OPEN.iter().position(|t| *t == of.state.r#type);
         states.sort_by(|a, b| {
-            rank(a.kind)
-                .cmp(&rank(b.kind))
+            rank(a)
+                .cmp(&rank(b))
                 .then(a.position.total_cmp(&b.position))
         });
-        Ok(states)
+        Ok(states.into_iter().map(|raw| raw.state).collect())
     }
 
     /// File `new` in its team (and project), in the team's first state
-    /// of the `unstarted` kind (Todo, usually): what pickup looks at.
+    /// of the `unstarted` type (Todo, usually): what pickup looks at.
     /// A label Linear hasn't got is made in the team; one that can't be
     /// fails it, saying so.
     pub async fn file(&self, new: &NewIssue) -> Result<Filed, LinearError> {
@@ -262,7 +263,7 @@ impl Linear {
             ),
             None => states
                 .iter()
-                .find(|state| state.kind == StateKind::Unstarted)
+                .find(|state| state.r#type == StateType::Unstarted)
                 .map(|state| state.id.clone()),
         };
         let made = self

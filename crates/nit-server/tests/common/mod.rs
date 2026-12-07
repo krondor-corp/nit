@@ -477,7 +477,8 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 issue["labels"] = json!({ "nodes": names });
                 issue["priority"] = input["priority"].clone();
                 if input["stateId"] == "state-backlog" {
-                    issue["state"] = json!({ "name": "Backlog", "type": "backlog" });
+                    issue["state"] =
+                        json!({ "id": "state-backlog", "name": "Backlog", "type": "backlog" });
                 }
                 issue["assignee"] = assignee;
                 issue["inverseRelations"] = json!({ "nodes": [] });
@@ -501,8 +502,10 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 ] } })
             } else if query.contains("mutation UpdateIssueStatus") {
                 let state = match variables["stateId"].as_str() {
-                    Some("state-progress") => json!({ "name": "In Progress", "type": "started" }),
-                    other => json!({ "name": other, "type": "started" }),
+                    Some("state-progress") => {
+                        json!({ "id": "state-progress", "name": "In Progress", "type": "started" })
+                    }
+                    other => json!({ "id": other, "name": other, "type": "started" }),
                 };
                 for issue in issues.lock().unwrap().iter_mut() {
                     if issue["id"] == variables["issueId"] {
@@ -546,13 +549,13 @@ pub fn linear_issue(identifier: &str, title: &str, description: &str) -> Value {
         "sortOrder": 0.0,
         "assignee": null,
         "branchName": format!("feature/{}-work", identifier.to_lowercase()),
-        "state": { "name": "Todo", "type": "unstarted" },
+        "state": { "id": "state-todo", "name": "Todo", "type": "unstarted" },
         "project": { "name": "app" },
         "team": { "key": "KRO" },
         "parent": null,
         "labels": { "nodes": [{ "name": "bot" }] },
         "inverseRelations": { "nodes": [
-            { "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "name": "Done", "type": "completed" } } }
+            { "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "id": "state-done", "name": "Done", "type": "completed" } } }
         ] },
         "documents": { "nodes": [] },
     })

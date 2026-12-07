@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::linear::StateKind;
+use crate::linear::WorkflowState;
 use crate::Method;
 
 pub const NAME: &str = "pickup_ls";
@@ -21,10 +21,7 @@ impl Method for PickupLs {
 pub struct PickupIssue {
     pub identifier: String,
     pub title: String,
-    /// What the team calls its state: `Todo`.
-    pub state: String,
-    /// The kind of that state: `started` is in progress.
-    pub kind: StateKind,
+    pub state: WorkflowState,
     #[serde(flatten)]
     pub decision: PickupDecision,
 }
@@ -61,15 +58,7 @@ pub struct PickupRepo {
     /// Its team's open states, in board order: what a new issue can be
     /// filed in. Only `repo_issues` fills them in.
     #[serde(default)]
-    pub states: Vec<StateInfo>,
-}
-
-/// A state an issue can be in, as its team names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct StateInfo {
-    /// `Todo`.
-    pub name: String,
-    pub kind: StateKind,
+    pub states: Vec<WorkflowState>,
 }
 
 /// A pickup rule, in brief.

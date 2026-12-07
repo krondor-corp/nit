@@ -348,11 +348,11 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
     let board = serde_json::from_value(json!({
         "repo": "app",
         "issues": [
-            { "identifier": "KRO-1", "title": "add multiply", "state": "Todo", "kind": "unstarted",
+            { "identifier": "KRO-1", "title": "add multiply", "state": { "id": "todo", "name": "Todo", "type": "unstarted" },
               "decision": "take", "rule": 1, "agent": "opus" },
-            { "identifier": "KRO-2", "title": "refactor greet", "state": "Todo", "kind": "unstarted",
+            { "identifier": "KRO-2", "title": "refactor greet", "state": { "id": "todo", "name": "Todo", "type": "unstarted" },
               "decision": "blocked", "blocked_by": ["KRO-9"] },
-            { "identifier": "KRO-3", "title": "someday", "state": "Backlog", "kind": "backlog",
+            { "identifier": "KRO-3", "title": "someday", "state": { "id": "backlog", "name": "Backlog", "type": "backlog" },
               "decision": "not_unstarted" },
         ],
     }))
@@ -383,10 +383,10 @@ fn new_work_shows_which_issues_are_in_progress_and_what_their_workers_are_doing(
     let board = serde_json::from_value(json!({
         "repo": "app",
         "issues": [
-            { "identifier": "KRO-4", "title": "being worked on", "state": "In Progress",
-              "kind": "started", "decision": "tracked", "branch": "a" },
-            { "identifier": "KRO-5", "title": "started by hand", "state": "In Progress",
-              "kind": "started", "decision": "not_unstarted" },
+            { "identifier": "KRO-4", "title": "being worked on", "state": { "id": "in-progress", "name": "In Progress", "type": "started" },
+              "decision": "tracked", "branch": "a" },
+            { "identifier": "KRO-5", "title": "started by hand", "state": { "id": "in-progress", "name": "In Progress", "type": "started" },
+              "decision": "not_unstarted" },
         ],
     }))
     .unwrap();
@@ -442,7 +442,7 @@ fn a_new_issue_s_wizard_shows_the_team_s_states_then_the_rules_and_none() {
     let board = serde_json::from_value(json!({
         "repo": "app", "issues": [],
         "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "any issue", "alternatives": 0 }],
-        "states": [{ "name": "Backlog", "kind": "backlog" }, { "name": "Todo", "kind": "unstarted" }],
+        "states": [{ "id": "backlog", "name": "Backlog", "type": "backlog" }, { "id": "todo", "name": "Todo", "type": "unstarted" }],
     }))
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));

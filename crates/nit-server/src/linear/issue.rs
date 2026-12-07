@@ -1,6 +1,6 @@
 //! [`Issue`] — a Linear issue, as nit uses it.
 
-use nit_api::linear::StateKind;
+use nit_api::linear::{StateType, WorkflowState};
 use nit_core::config::Person;
 use nit_core::names::{IssueId, TeamKey};
 
@@ -27,10 +27,7 @@ pub struct Issue {
     pub url: String,
     /// The branch name Linear suggests for it.
     pub branch_name: Option<String>,
-    /// What the team calls the state: `In Progress`.
-    pub state: String,
-    /// Linear's own kind for the state, which is what nit goes by.
-    pub state_type: StateKind,
+    pub state: WorkflowState,
     /// 0 is none; 1 is urgent, 4 is low.
     pub priority: u8,
     /// Where it sits on the team's board: lower is higher up.
@@ -82,7 +79,7 @@ impl TryFrom<RawIssue> for Issue {
                 done: blocker
                     .state
                     .as_ref()
-                    .is_some_and(|state| state.state_type.is_done()),
+                    .is_some_and(|state| state.r#type.is_done()),
             });
         }
         let mut documents: Vec<DocumentSlug> = raw
@@ -103,8 +100,7 @@ impl TryFrom<RawIssue> for Issue {
             description: raw.description.filter(|d| !d.trim().is_empty()),
             url: raw.url,
             branch_name: raw.branch_name,
-            state: raw.state.name,
-            state_type: raw.state.state_type,
+            state: raw.state,
             priority: raw.priority,
             sort_order: raw.sort_order,
             assignee: raw.assignee.map(|user| Person {
@@ -129,8 +125,8 @@ pub struct IssueFilter {
     pub projects: Vec<String>,
     /// Every one of these labels.
     pub labels: Vec<String>,
-    /// Only these kinds of state. Empty is all.
-    pub state_types: Vec<StateKind>,
+    /// Only states of these types. Empty is all.
+    pub state_types: Vec<StateType>,
     /// Only those assigned to the key's own user.
     pub mine: bool,
 }

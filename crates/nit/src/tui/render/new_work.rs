@@ -3,7 +3,7 @@
 //! on each that pickup would start by itself. An issue in progress has
 //! its state lit; one a worker is on says what that worker is doing.
 
-use nit_api::linear::StateKind;
+use nit_api::linear::StateType;
 use nit_api::pickup::{PickupDecision, PickupIssue};
 use nit_api::worktrees::WorktreeInfo;
 use ratatui::layout::Rect;
@@ -97,7 +97,7 @@ fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
                 .map(|state| {
                     ListItem::new(Line::from(vec![
                         Span::raw(format!("  {:<16}", state.name)),
-                        Span::styled(state.kind.as_str(), palette::DIM),
+                        Span::styled(state.r#type.as_str(), palette::DIM),
                     ]))
                 })
                 .collect();
@@ -165,15 +165,15 @@ fn issue_line<'a>(issue: &'a PickupIssue, worker: Option<&WorktreeInfo>) -> Line
         (None, PickupDecision::Take { .. }) => Span::styled(format!("{AUTO} "), palette::WAITING),
         (None, _) => Span::raw("  "),
     };
-    let state = match issue.kind {
-        StateKind::Started => Style::new().fg(palette::doing(Doing::OnIt)),
+    let state = match issue.state.r#type {
+        StateType::Started => Style::new().fg(palette::doing(Doing::OnIt)),
         _ => Style::new().fg(palette::DIM),
     };
     let mut spans = vec![
         mark,
         Span::styled(format!("{:<9}", issue.identifier), palette::DIM),
         Span::raw(format!("{:<44} ", clip(&issue.title, 44))),
-        Span::styled(format!("{:<12}", issue.state), state),
+        Span::styled(format!("{:<12}", issue.state.name), state),
     ];
     let said = match (&worked, &issue.decision) {
         (Some((worker, (_, colour, doing))), _) => {

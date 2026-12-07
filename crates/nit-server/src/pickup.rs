@@ -8,13 +8,13 @@
 //! acts on it, and the scheduler enqueues one on a timer.
 //!
 //! What is eligible is fixed: an issue in a state of the `unstarted`
-//! kind, with nothing open blocking it, that nit does not already track
+//! type, with nothing open blocking it, that nit does not already track
 //! a worktree for. Rules only say which agent gets it
 //! (`nit_core::pickup`).
 
 use uuid::Uuid;
 
-use nit_api::linear::StateKind;
+use nit_api::linear::StateType;
 use nit_api::workers::{PrMode, WorkerSpawn};
 use nit_core::config::{Candidate, Priority, RepoConfig};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
@@ -77,7 +77,7 @@ impl Surveyed {
                 format!("repos.{repo} in the config names no Linear team: `nit config edit`"),
             );
         };
-        match Self::of(repo, rules, &StateKind::OPEN, state).await {
+        match Self::of(repo, rules, &StateType::OPEN, state).await {
             Ok(issues) => Self {
                 repo: repo.clone(),
                 error: None,
@@ -95,12 +95,12 @@ impl Surveyed {
         }
     }
 
-    /// Look at `repo`: its issues in states of these `kinds`, in board
+    /// Look at `repo`: its issues in states of these `types`, in board
     /// order, and what its `rules` make of each.
     async fn of(
         repo: &RepoName,
         rules: &RepoConfig,
-        kinds: &[StateKind],
+        types: &[StateType],
         state: &AppState,
     ) -> Result<Vec<Considered>, String> {
         let db = &state.db;
@@ -113,7 +113,7 @@ impl Surveyed {
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
             projects: rules.project.iter().cloned().collect(),
-            state_types: kinds.to_vec(),
+            state_types: types.to_vec(),
             ..IssueFilter::team(team)
         };
         let mut issues = linear.issues(&wanted).await.map_err(|e| said(&e))?;
@@ -126,7 +126,7 @@ impl Surveyed {
                 .map_err(|e| said(&e))?;
             let decision = if let Some(worktree) = tracked {
                 Decision::Tracked(worktree.branch().clone())
-            } else if issue.state_type != StateKind::Unstarted {
+            } else if issue.state.r#type != StateType::Unstarted {
                 Decision::NotUnstarted
             } else if issue.is_blocked() {
                 Decision::Blocked(issue.open_blockers().cloned().collect())
@@ -195,7 +195,7 @@ impl Survey {
                 continue;
             }
             let (issues, error) =
-                match Surveyed::of(repo, rules, &[StateKind::Unstarted], state).await {
+                match Surveyed::of(repo, rules, &[StateType::Unstarted], state).await {
                     Ok(issues) => (issues, None),
                     Err(error) => (Vec::new(), Some(error)),
                 };

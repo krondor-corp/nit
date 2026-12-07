@@ -31,7 +31,6 @@ impl From<Considered> for PickupIssue {
             identifier: considered.issue.id.to_string(),
             title: considered.issue.title,
             state: considered.issue.state,
-            kind: considered.issue.state_type,
             decision,
         }
     }

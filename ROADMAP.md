@@ -28,7 +28,9 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   started with.
 - **Linear, specifically.** No issue-provider layer. Issues and the
   Linear documents they link to are given to agents; nit is not a place
-  to write documents.
+  to write documents. What nit carries of Linear is Linear's own shape,
+  under Linear's names: an issue's `state` is a `WorkflowState` (`id`,
+  `name`, `type`), not a name with a kind of nit's beside it.
 - **GitHub through the person's own login.** nit holds no token.
 - **Feedback is threads**, kept for good: your comments, GitHub review
   threads, the task itself. The agent must answer every thread it is

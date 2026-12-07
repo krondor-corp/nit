@@ -43,8 +43,8 @@ pub async fn handler(task: StartIssue, state: Data<AppState>) -> Result<(), BoxD
         return Ok(());
     };
     // In Review is not set back to In Progress; Done is not reopened.
-    if !issue.state_type.is_before_started() {
-        tracing::info!("{} is {}: not moved", task.issue, issue.state);
+    if !issue.state.r#type.is_before_started() {
+        tracing::info!("{} is {}: not moved", task.issue, issue.state.name);
         return Ok(());
     }
     let state_name = linear.start(&issue).await?;
