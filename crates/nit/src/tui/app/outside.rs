@@ -1,5 +1,5 @@
 //! [`Outside`] — what has to happen off the TUI's screen: your editor,
-//! or a worker's session.
+//! a worker's session, or your clipboard.
 
 use super::compose::Compose;
 
@@ -13,4 +13,7 @@ pub enum Outside {
         command: Vec<String>,
         takes_terminal: bool,
     },
+    /// Put `text` on your clipboard, through the terminal: it reaches the
+    /// machine you sit at, wherever nit runs. `what` names it.
+    Copy { what: String, text: String },
 }

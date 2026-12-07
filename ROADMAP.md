@@ -118,7 +118,9 @@ and its changes as tabs (`tab`), changes a list or tree of files (`t`),
 each file's diff opened on its own; `c` writes a new thread or the next
 message by where you are, quoting the lines selected; `S` starts new
 work, a task or any open issue (◆ marks what pickup would take); `o`
-opens a session. It remembers its repo and the worker in each.
+opens a session; `P` copies the worker's PR link to your clipboard
+through the terminal (OSC 52), not a browser opener, since the TUI may
+run on a host with no browser. It remembers its repo and the worker in each.
 
 **Tests.** `make check`: unit tests, the server through its real router
 and jobs against stand-in Linear and GitHub, and the semantics suite (a

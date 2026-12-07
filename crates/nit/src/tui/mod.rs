@@ -129,6 +129,10 @@ fn go_outside(outside: Outside, screen: &mut Screen, app: &mut App) -> io::Resul
                 Err(error) => app.fail(format!("could not run {program}: {error}")),
             }
         }
+        Outside::Copy { what, text } => match screen.copy(&text) {
+            Ok(()) => app.say(format!("copied {what}: {text}")),
+            Err(error) => app.fail(format!("could not copy {what} ({text}): {error}")),
+        },
     }
     Ok(())
 }

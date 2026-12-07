@@ -494,7 +494,7 @@ impl App {
             },
             Action::NewWork => self.open_new_work(),
             Action::Session => return self.session(),
-            Action::OpenPr => return self.open_pr(),
+            Action::CopyPr => return self.copy_pr(),
             Action::LookAtPr => self.look_at_pr(),
             Action::Leader => self.leader = true,
             Action::Tab => self.tab(),
@@ -1313,21 +1313,17 @@ impl App {
         self.reread();
     }
 
-    /// `P`: the worker's PR, in the browser.
-    fn open_pr(&mut self) -> Option<Outside> {
+    /// `P`: the worker's PR's link, copied. Through the terminal, not a
+    /// browser opener: the TUI may run on a host with no browser.
+    fn copy_pr(&mut self) -> Option<Outside> {
         let worker = self.worker()?.clone();
         let Some(pr) = worker.pr else {
             self.say("no PR yet");
             return None;
         };
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        Some(Outside::Run {
-            command: vec![opener.to_string(), pr.url],
-            takes_terminal: false,
+        Some(Outside::Copy {
+            what: format!("PR #{}", pr.number),
+            text: pr.url,
         })
     }
 
