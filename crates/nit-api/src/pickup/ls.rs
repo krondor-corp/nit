@@ -23,6 +23,8 @@ pub struct PickupIssue {
     pub title: String,
     /// What the team calls its state: `Todo`.
     pub state: String,
+    /// The kind of that state: `started` is in progress.
+    pub kind: StateKind,
     #[serde(flatten)]
     pub decision: PickupDecision,
 }

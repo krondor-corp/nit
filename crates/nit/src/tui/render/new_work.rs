@@ -1,8 +1,11 @@
 //! The new-work screen: a task to write, a new issue to file (for one of
 //! the repo's pickup rules, or none), then the repo's open issues, with ◆
-//! on each that pickup would start by itself.
+//! on each that pickup would start by itself. An issue in progress has
+//! its state lit; one a worker is on says what that worker is doing.
 
+use nit_api::linear::StateKind;
 use nit_api::pickup::{PickupDecision, PickupIssue};
+use nit_api::worktrees::WorktreeInfo;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -10,12 +13,13 @@ use ratatui::widgets::{Block, List, ListItem, ListState};
 use ratatui::Frame;
 
 use super::palette;
-use crate::tui::app::{NewWork, Pick, Wizard};
+use super::workers;
+use crate::tui::app::{App, Doing, NewWork, Pick, Wizard};
 
 /// What marks an issue pickup would start by itself.
 pub const AUTO: &str = "◆";
 
-pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
+pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork, app: &App) {
     if let Some(wizard) = &work.wizard {
         return draw_wizard(frame, area, work, wizard);
     }
@@ -32,7 +36,7 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork) {
                 palette::DIM,
             )));
         }
-        items.push(ListItem::new(line(pick)));
+        items.push(ListItem::new(line(pick, app)));
     }
     if let Some(error) = &work.board.error {
         items.push(ListItem::new(Span::styled(
@@ -137,7 +141,7 @@ fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
 /// repo's issues.
 const NEW: usize = 2;
 
-fn line<'a>(pick: &Pick<'a>) -> Line<'a> {
+fn line<'a>(pick: &Pick<'a>, app: &App) -> Line<'a> {
     match pick {
         Pick::Task => Line::from(vec![
             Span::styled("  + ", palette::FOCUSED),
@@ -147,35 +151,45 @@ fn line<'a>(pick: &Pick<'a>) -> Line<'a> {
             Span::styled("  + ", palette::FOCUSED),
             Span::styled("issue", Style::new().add_modifier(Modifier::BOLD)),
         ]),
-        Pick::Issue(issue) => issue_line(issue),
+        Pick::Issue(issue) => issue_line(issue, app.worker_on(&issue.identifier)),
     }
 }
 
-fn issue_line(issue: &PickupIssue) -> Line<'_> {
-    let auto = matches!(issue.decision, PickupDecision::Take { .. });
+/// An issue: ◆ if pickup would start it, or its worker's state if one
+/// is on it; its state, lit while in progress; then what pickup says, or
+/// what its worker is doing.
+fn issue_line<'a>(issue: &'a PickupIssue, worker: Option<&WorktreeInfo>) -> Line<'a> {
+    let worked = worker.map(|worker| (worker, workers::state(worker)));
+    let mark = match (&worked, &issue.decision) {
+        (Some((_, (glyph, colour, _))), _) => Span::styled(format!("{glyph} "), *colour),
+        (None, PickupDecision::Take { .. }) => Span::styled(format!("{AUTO} "), palette::WAITING),
+        (None, _) => Span::raw("  "),
+    };
+    let state = match issue.kind {
+        StateKind::Started => Style::new().fg(palette::doing(Doing::OnIt)),
+        _ => Style::new().fg(palette::DIM),
+    };
     let mut spans = vec![
-        Span::styled(
-            if auto {
-                format!("{AUTO} ")
-            } else {
-                "  ".to_string()
-            },
-            palette::WAITING,
-        ),
+        mark,
         Span::styled(format!("{:<9}", issue.identifier), palette::DIM),
         Span::raw(format!("{:<44} ", clip(&issue.title, 44))),
-        Span::styled(format!("{:<12}", issue.state), palette::DIM),
+        Span::styled(format!("{:<12}", issue.state), state),
     ];
-    let said = match &issue.decision {
-        PickupDecision::Take { rule, agent } => {
+    let said = match (&worked, &issue.decision) {
+        (Some((worker, (_, colour, doing))), _) => {
+            Some((format!("{doing} in {}", worker.branch), *colour))
+        }
+        (None, PickupDecision::Take { rule, agent }) => {
             Some((format!("rule {rule} → {agent}"), palette::WAITING))
         }
-        PickupDecision::Blocked { blocked_by } => Some((
+        (None, PickupDecision::Blocked { blocked_by }) => Some((
             format!("blocked by {}", blocked_by.join(", ")),
             palette::FAILED,
         )),
-        PickupDecision::Tracked { branch } => Some((format!("worked in {branch}"), palette::DIM)),
-        PickupDecision::NoRule | PickupDecision::NotUnstarted => None,
+        (None, PickupDecision::Tracked { branch }) => {
+            Some((format!("worked in {branch}"), palette::DIM))
+        }
+        (None, PickupDecision::NoRule | PickupDecision::NotUnstarted) => None,
     };
     if let Some((said, colour)) = said {
         spans.push(Span::styled(said, colour));

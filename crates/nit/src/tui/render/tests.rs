@@ -348,11 +348,11 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
     let board = serde_json::from_value(json!({
         "repo": "app",
         "issues": [
-            { "identifier": "KRO-1", "title": "add multiply", "state": "Todo",
+            { "identifier": "KRO-1", "title": "add multiply", "state": "Todo", "kind": "unstarted",
               "decision": "take", "rule": 1, "agent": "opus" },
-            { "identifier": "KRO-2", "title": "refactor greet", "state": "Todo",
+            { "identifier": "KRO-2", "title": "refactor greet", "state": "Todo", "kind": "unstarted",
               "decision": "blocked", "blocked_by": ["KRO-9"] },
-            { "identifier": "KRO-3", "title": "someday", "state": "Backlog",
+            { "identifier": "KRO-3", "title": "someday", "state": "Backlog", "kind": "backlog",
               "decision": "not_unstarted" },
         ],
     }))
@@ -374,6 +374,31 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
     assert!(line("KRO-3").contains("Backlog") && !line("KRO-3").contains("◆"));
     app.new_work.as_mut().unwrap().branch = Some("try/one".into());
     assert!(screen(&mut app).contains("branch: try/one"));
+}
+
+#[test]
+fn new_work_shows_which_issues_are_in_progress_and_what_their_workers_are_doing() {
+    let mut app = app();
+    app.feed.workers[0].issue = Some("KRO-4".into());
+    let board = serde_json::from_value(json!({
+        "repo": "app",
+        "issues": [
+            { "identifier": "KRO-4", "title": "being worked on", "state": "In Progress",
+              "kind": "started", "decision": "tracked", "branch": "a" },
+            { "identifier": "KRO-5", "title": "started by hand", "state": "In Progress",
+              "kind": "started", "decision": "not_unstarted" },
+        ],
+    }))
+    .unwrap();
+    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+    let shown = screen(&mut app);
+    let line = |id: &str| shown.lines().find(|l| l.contains(id)).unwrap().to_string();
+    assert!(
+        line("KRO-4").contains("● KRO-4") && line("KRO-4").contains("working in a"),
+        "{shown}"
+    );
+    assert!(line("KRO-5").contains("In Progress") && !line("KRO-5").contains("●"));
+    assert!(keys(&mut app).contains("enter start or open"));
 }
 
 #[test]

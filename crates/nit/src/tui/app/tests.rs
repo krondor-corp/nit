@@ -374,3 +374,23 @@ fn a_new_issue_asks_its_status_and_rule_then_opens_your_editor_on_its_header() {
     );
     assert!(template.contains("1 → opus: bot"), "{template}");
 }
+
+#[test]
+fn enter_on_an_issue_a_worker_is_on_opens_that_worker_in_its_repo() {
+    let mut app = app();
+    app.feed.workers[2].issue = Some("KRO-7".into());
+    let board: PickupRepo = serde_json::from_value(json!({
+        "repo": "app",
+        "issues": [{ "identifier": "KRO-7", "title": "", "state": "In Progress",
+                     "kind": "started", "decision": "tracked", "branch": "z" }],
+    }))
+    .unwrap();
+    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+    app.handle(Action::Down);
+    app.handle(Action::Down);
+    assert!(app.handle(Action::Open).is_none());
+    assert!(app.new_work.is_none());
+    assert!(matches!(app.page, Page::Threads));
+    assert_eq!(app.repo.as_deref(), Some("zim"));
+    assert_eq!(app.worker().unwrap().branch, "z");
+}

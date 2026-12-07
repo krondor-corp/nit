@@ -84,6 +84,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("P", "open the worker's PR in your browser"),
     ("f", "look at the worker's PR on GitHub now"),
     ("S", "new work: a task, or one of the repo's issues"),
+    ("enter", "in new work: start it, or open the worker on it"),
     ("a", "in new work: which agent starts it"),
     ("d", "in new work: a draft PR, or ready"),
     ("p", "choose the repo"),

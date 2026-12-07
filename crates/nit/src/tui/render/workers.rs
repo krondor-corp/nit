@@ -103,7 +103,7 @@ fn card(worker: &WorktreeInfo, tally: &Tally, width: usize) -> Vec<Line<'static>
 }
 
 /// The state's glyph, colour and words: `● working`, `◌ exited`.
-fn state(worker: &WorktreeInfo) -> (&'static str, Color, String) {
+pub(super) fn state(worker: &WorktreeInfo) -> (&'static str, Color, String) {
     let colour = palette::worker(worker.state);
     match (worker.state, worker.activity) {
         (WorktreeState::Running, Some(Activity::Working)) => ("●", colour, "working".into()),

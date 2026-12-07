@@ -39,7 +39,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     header::draw(frame, top, app);
     draw_status(frame, status, app);
     if let Some(work) = &app.new_work {
-        new_work::draw(frame, body, work);
+        new_work::draw(frame, body, work, app);
     } else {
         match &app.page {
             Page::Workers => workers::draw(frame, body, app),
@@ -76,7 +76,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
         .worker()
         .is_some_and(|worker| app.reviews.contains_key(&worker.id));
     let hint = match (&app.new_work, &app.page) {
-        (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
+        (Some(_), _) => "enter start or open · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Workers) => {
             "enter open · S new · o session · P PR · f refresh PR · p repo · ? help"
         }

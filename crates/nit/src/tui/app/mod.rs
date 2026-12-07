@@ -1376,6 +1376,17 @@ impl App {
 
     /// A key on the new-work screen.
     fn new_work_key(&mut self, action: Action) -> Option<Outside> {
+        // An issue with a worker on it is not started again: it opens.
+        if action == Action::Open {
+            if let Some(worker) = self.worker_on_pick() {
+                self.new_work = None;
+                if self.repo.as_ref() != Some(&worker.repo) {
+                    self.go_to(Some(worker.repo.clone()));
+                }
+                self.on_worker(worker.id);
+                return None;
+            }
+        }
         let work = self.new_work.as_mut()?;
         if work.wizard.is_some() {
             match action {
@@ -1472,6 +1483,24 @@ impl App {
                 repo: work.repo.clone(),
             },
         }
+    }
+
+    /// The worker nit has on `issue` (`KRO-12`), in any repo, if one.
+    pub fn worker_on(&self, issue: &str) -> Option<&WorktreeInfo> {
+        self.feed
+            .workers
+            .iter()
+            .find(|worker| worker.issue.as_deref() == Some(issue))
+    }
+
+    /// The worker on the issue under the cursor in new work, if it has
+    /// one.
+    fn worker_on_pick(&self) -> Option<WorktreeInfo> {
+        let work = self.new_work.as_ref().filter(|w| w.wizard.is_none())?;
+        let Pick::Issue(issue) = work.pick() else {
+            return None;
+        };
+        self.worker_on(&issue.identifier).cloned()
     }
 
     /// On the worker just started, out of new work.

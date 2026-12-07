@@ -265,6 +265,7 @@ mod tests {
             identifier: identifier.to_string(),
             title: String::new(),
             state: "Todo".to_string(),
+            kind: StateKind::Unstarted,
             decision: match agent {
                 Some(agent) => PickupDecision::Take {
                     rule: 1,
