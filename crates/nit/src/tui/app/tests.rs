@@ -257,15 +257,11 @@ fn p_opens_the_worker_s_pr_once_nit_has_found_one() {
         draft: false,
         state: "open".to_string(),
     });
-    let Some(Outside::Run {
-        command,
-        takes_terminal,
-    }) = app.handle(Action::OpenPr)
-    else {
+    let Some(Outside::Browse { what, url: opened }) = app.handle(Action::OpenPr) else {
         panic!("not opened");
     };
-    assert_eq!(command.last().map(String::as_str), Some(url));
-    assert!(!takes_terminal);
+    assert_eq!(opened, url);
+    assert_eq!(what, "PR #3");
 }
 
 #[test]

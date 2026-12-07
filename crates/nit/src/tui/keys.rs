@@ -40,7 +40,7 @@ pub enum Action {
     Update,
     /// Open the worker's session in its multiplexer.
     Session,
-    /// Open the worker's PR in the browser.
+    /// Open the worker's PR in the browser, else copy its link.
     OpenPr,
     /// Look at the worker's PR on GitHub now.
     LookAtPr,
@@ -81,7 +81,10 @@ pub const HELP: &[(&str, &str)] = &[
     ("X", "throw the open review away (X again to be sure)"),
     ("u", "look again (a new snapshot)"),
     ("o", "open the worker's session"),
-    ("P", "open the worker's PR in your browser"),
+    (
+        "P",
+        "open the worker's PR in your browser (else copy its link)",
+    ),
     ("f", "look at the worker's PR on GitHub now"),
     ("S", "new work: a task, or one of the repo's issues"),
     ("a", "in new work: which agent starts it"),

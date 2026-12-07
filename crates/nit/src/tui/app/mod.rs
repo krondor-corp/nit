@@ -1313,21 +1313,16 @@ impl App {
         self.reread();
     }
 
-    /// `P`: the worker's PR, in the browser.
+    /// `P`: the worker's PR, in your browser.
     fn open_pr(&mut self) -> Option<Outside> {
         let worker = self.worker()?.clone();
         let Some(pr) = worker.pr else {
             self.say("no PR yet");
             return None;
         };
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        Some(Outside::Run {
-            command: vec![opener.to_string(), pr.url],
-            takes_terminal: false,
+        Some(Outside::Browse {
+            what: format!("PR #{}", pr.number),
+            url: pr.url,
         })
     }
 

@@ -2,7 +2,7 @@
 //! screen, and given back as it was however the TUI ends, a panic
 //! included.
 
-use std::io::{self, Stdout};
+use std::io::{self, Stdout, Write};
 use std::panic;
 
 use ratatui::backend::CrosstermBackend;
@@ -11,6 +11,9 @@ use ratatui::crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
 use ratatui::Terminal;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 
 pub struct Screen {
     pub terminal: Terminal<CrosstermBackend<Stdout>>,
@@ -38,6 +41,16 @@ impl Screen {
         take()?;
         self.terminal.clear()?;
         Ok(result)
+    }
+
+    /// Put `text` on the clipboard of whoever is at this terminal (OSC
+    /// 52): it travels with the screen, over ssh or a multiplexer, so it
+    /// needs nothing installed where nit runs. A terminal that won't take
+    /// it ignores it.
+    pub fn copy(&mut self, text: &str) -> io::Result<()> {
+        let backend = self.terminal.backend_mut();
+        write!(backend, "\x1b]52;c;{}\x07", STANDARD.encode(text))?;
+        Write::flush(backend)
     }
 }
 
