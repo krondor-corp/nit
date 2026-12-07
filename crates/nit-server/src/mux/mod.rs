@@ -88,7 +88,7 @@ pub trait Multiplexer: Send + Sync {
 
     /// How a person on this machine gets into the session: `in_tmux`
     /// when they are inside tmux already.
-    fn open(&self, session: &str, in_tmux: bool) -> Opening;
+    async fn open(&self, session: &str, in_tmux: bool) -> Result<Opening, MuxError>;
 }
 
 /// The multiplexer the server was configured with: `kind` is `NIT_MUX`,

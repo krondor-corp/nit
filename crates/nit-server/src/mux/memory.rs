@@ -103,7 +103,7 @@ impl Multiplexer for Memory {
         Ok(())
     }
 
-    fn open(&self, session: &str, _in_tmux: bool) -> Opening {
-        Opening::new(&["memory", "open", session], false)
+    async fn open(&self, session: &str, _in_tmux: bool) -> Result<Opening, MuxError> {
+        Ok(Opening::new(&["memory", "open", session], false))
     }
 }
