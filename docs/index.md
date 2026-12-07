@@ -5,7 +5,7 @@
 | [../ROADMAP.md](../ROADMAP.md) | What nit is for, what is decided, what is built, what is next |
 | [PATTERNS.md](PATTERNS.md) | How the code is put together |
 | [../README.md](../README.md) | Using it |
-| [incus.md](incus.md) | Investigation: workers in Incus containers (KRO-318, not decided) |
+| [incus.md](incus.md) | Investigation: workers in containers, Incus and the alternatives (KRO-318, not decided) |
 
 By source file:
 

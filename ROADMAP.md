@@ -238,11 +238,14 @@ an integration branch; whether a coordinator is a worker like any other
   agent asking for review of its own changes; a review step nit runs
   when a worker stops.
 - **Workers in containers** (investigated 2026-12-08, KRO-318; not
-  decided): each worktree mounted into its own Incus container, the
-  session `incus exec` in the host's multiplexer, opt-in per repo; Docker
-  inside with nesting. Only on the `incus-user` socket, never as
-  `incus-admin`, to stay off root. See `docs/incus.md`, §7 for what to
-  try first.
+  decided). The wants: images people define and nit forks per worker;
+  containers inside (required); a worker's own ports, reachable over a
+  tailnet. The lead is Incus: each worktree mounted into a container
+  copied from a per-repo golden instance (from a Nix flake, an OCI image
+  or a script), the session `incus exec` in the host's multiplexer,
+  opt-in per repo. The host is Linux, and Incus is installed by an admin,
+  never vendored; nit uses only `incus-user`. See `docs/incus.md`, §11
+  for what to try first.
 - **Learning from conversations**: threads are kept for good so that
   what was corrected, and how, can be read back: the same correction
   across workers, a proposed edit to a repo's agent docs that a person
