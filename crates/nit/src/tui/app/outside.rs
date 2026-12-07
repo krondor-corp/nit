@@ -1,5 +1,5 @@
 //! [`Outside`] — what has to happen off the TUI's screen: your editor,
-//! a worker's session, or your clipboard.
+//! a worker's session, or your browser.
 
 use super::compose::Compose;
 
@@ -13,7 +13,7 @@ pub enum Outside {
         command: Vec<String>,
         takes_terminal: bool,
     },
-    /// Put `text` on your clipboard, through the terminal: it reaches the
-    /// machine you sit at, wherever nit runs. `what` names it.
-    Copy { what: String, text: String },
+    /// Open `url` in the browser of whoever is at the terminal, else put
+    /// it on their clipboard. `what` names it.
+    Browse { what: String, url: String },
 }

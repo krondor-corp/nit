@@ -40,8 +40,8 @@ pub enum Action {
     Update,
     /// Open the worker's session in its multiplexer.
     Session,
-    /// Copy the link to the worker's PR.
-    CopyPr,
+    /// Open the worker's PR in the browser, else copy its link.
+    OpenPr,
     /// Look at the worker's PR on GitHub now.
     LookAtPr,
     /// Choose the repo the TUI is on.
@@ -81,7 +81,10 @@ pub const HELP: &[(&str, &str)] = &[
     ("X", "throw the open review away (X again to be sure)"),
     ("u", "look again (a new snapshot)"),
     ("o", "open the worker's session"),
-    ("P", "copy the worker's PR link"),
+    (
+        "P",
+        "open the worker's PR in your browser (else copy its link)",
+    ),
     ("f", "look at the worker's PR on GitHub now"),
     ("S", "new work: a task, or one of the repo's issues"),
     ("a", "in new work: which agent starts it"),
@@ -125,7 +128,7 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('X') => Action::DiscardReview,
         KeyCode::Char('u') => Action::Update,
         KeyCode::Char('o') => Action::Session,
-        KeyCode::Char('P') => Action::CopyPr,
+        KeyCode::Char('P') => Action::OpenPr,
         KeyCode::Char('f') => Action::LookAtPr,
         KeyCode::Char('p') => Action::Repos,
         KeyCode::Char('S') => Action::NewWork,

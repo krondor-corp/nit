@@ -494,7 +494,7 @@ impl App {
             },
             Action::NewWork => self.open_new_work(),
             Action::Session => return self.session(),
-            Action::CopyPr => return self.copy_pr(),
+            Action::OpenPr => return self.open_pr(),
             Action::LookAtPr => self.look_at_pr(),
             Action::Leader => self.leader = true,
             Action::Tab => self.tab(),
@@ -1313,17 +1313,16 @@ impl App {
         self.reread();
     }
 
-    /// `P`: the worker's PR's link, copied. Through the terminal, not a
-    /// browser opener: the TUI may run on a host with no browser.
-    fn copy_pr(&mut self) -> Option<Outside> {
+    /// `P`: the worker's PR, in your browser.
+    fn open_pr(&mut self) -> Option<Outside> {
         let worker = self.worker()?.clone();
         let Some(pr) = worker.pr else {
             self.say("no PR yet");
             return None;
         };
-        Some(Outside::Copy {
+        Some(Outside::Browse {
             what: format!("PR #{}", pr.number),
-            text: pr.url,
+            url: pr.url,
         })
     }
 

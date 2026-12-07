@@ -246,9 +246,9 @@ fn back_on_a_repo_it_is_on_the_worker_it_was_last_on_there() {
 }
 
 #[test]
-fn p_copies_the_worker_s_pr_link_once_nit_has_found_one() {
+fn p_opens_the_worker_s_pr_once_nit_has_found_one() {
     let mut app = app();
-    assert!(app.handle(Action::CopyPr).is_none());
+    assert!(app.handle(Action::OpenPr).is_none());
     assert!(!app.status.text.is_empty(), "it says there is none");
     let url = "https://github.com/k/app/pull/3";
     app.feed.workers[1].pr = Some(PrInfo {
@@ -257,10 +257,10 @@ fn p_copies_the_worker_s_pr_link_once_nit_has_found_one() {
         draft: false,
         state: "open".to_string(),
     });
-    let Some(Outside::Copy { what, text }) = app.handle(Action::CopyPr) else {
-        panic!("not copied");
+    let Some(Outside::Browse { what, url: opened }) = app.handle(Action::OpenPr) else {
+        panic!("not opened");
     };
-    assert_eq!(text, url);
+    assert_eq!(opened, url);
     assert_eq!(what, "PR #3");
 }
 
