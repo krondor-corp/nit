@@ -237,6 +237,12 @@ an integration branch; whether a coordinator is a worker like any other
   Possible shapes: a reviewer agent pointed at a worker; a worker's
   agent asking for review of its own changes; a review step nit runs
   when a worker stops.
+- **Workers in containers** (investigated 2026-12-08, KRO-318; not
+  decided): each worktree mounted into its own Incus container, the
+  session `incus exec` in the host's multiplexer, opt-in per repo; Docker
+  inside with nesting. Only on the `incus-user` socket, never as
+  `incus-admin`, to stay off root. See `docs/incus.md`, §7 for what to
+  try first.
 - **Learning from conversations**: threads are kept for good so that
   what was corrected, and how, can be read back: the same correction
   across workers, a proposed edit to a repo's agent docs that a person
