@@ -78,7 +78,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
     let hint = match (&app.new_work, &app.page) {
         (Some(_), _) => "enter start · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Workers) => {
-            "enter open · S new · o session · P PR · f refresh PR · p repo · ? help"
+            "enter open · S new · o session · P PR · f refresh PR · D end · p repo · ? help"
         }
         (None, Page::Threads) if reviewing => {
             "enter open · c comment · s send review · X discard · tab changes · ? help"

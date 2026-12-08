@@ -370,3 +370,24 @@ fn a_new_issue_asks_its_status_and_rule_then_opens_your_editor_on_its_header() {
     );
     assert!(template.contains("1 → opus: bot"), "{template}");
 }
+
+#[test]
+fn a_worker_is_ended_only_by_d_twice_on_the_workers_and_any_other_key_keeps_it() {
+    let mut app = app();
+    app.handle(Action::Prune);
+    assert_eq!(app.pruning.as_deref(), Some("w1"));
+    assert!(
+        app.status.text.starts_with("D again ends one"),
+        "{}",
+        app.status.text
+    );
+    app.handle(Action::Down);
+    assert_eq!(app.pruning, None);
+    assert_eq!(app.status.text, "kept the worker");
+    assert_eq!(app.workers().len(), 2);
+
+    // Anywhere but the workers, D does nothing.
+    app.handle(Action::Open);
+    app.handle(Action::Prune);
+    assert_eq!(app.pruning, None);
+}
