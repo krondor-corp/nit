@@ -14,7 +14,7 @@
 
 use uuid::Uuid;
 
-use nit_api::linear::StateType;
+use nit_api::linear::IssueState;
 use nit_api::workers::{PrMode, WorkerSpawn};
 use nit_core::config::{Candidate, Priority, RepoConfig};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
@@ -77,7 +77,7 @@ impl Surveyed {
                 format!("repos.{repo} in the config names no Linear team: `nit config edit`"),
             );
         };
-        match Self::of(repo, rules, &StateType::OPEN, state).await {
+        match Self::of(repo, rules, &IssueState::OPEN, state).await {
             Ok(issues) => Self {
                 repo: repo.clone(),
                 error: None,
@@ -95,12 +95,12 @@ impl Surveyed {
         }
     }
 
-    /// Look at `repo`: its issues in states of these `types`, in board
+    /// Look at `repo`: its issues in these `states`, in board
     /// order, and what its `rules` make of each.
     async fn of(
         repo: &RepoName,
         rules: &RepoConfig,
-        types: &[StateType],
+        states: &[IssueState],
         state: &AppState,
     ) -> Result<Vec<Considered>, String> {
         let db = &state.db;
@@ -113,7 +113,7 @@ impl Surveyed {
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
             projects: rules.project.iter().cloned().collect(),
-            state_types: types.to_vec(),
+            states: states.to_vec(),
             ..IssueFilter::team(team)
         };
         let mut issues = linear.issues(&wanted).await.map_err(|e| said(&e))?;
@@ -126,7 +126,7 @@ impl Surveyed {
                 .map_err(|e| said(&e))?;
             let decision = if let Some(worktree) = tracked {
                 Decision::Tracked(worktree.branch().clone())
-            } else if issue.state.r#type != StateType::Unstarted {
+            } else if issue.state != IssueState::Unstarted {
                 Decision::NotUnstarted
             } else if issue.is_blocked() {
                 Decision::Blocked(issue.open_blockers().cloned().collect())
@@ -195,7 +195,7 @@ impl Survey {
                 continue;
             }
             let (issues, error) =
-                match Surveyed::of(repo, rules, &[StateType::Unstarted], state).await {
+                match Surveyed::of(repo, rules, &[IssueState::Unstarted], state).await {
                     Ok(issues) => (issues, None),
                     Err(error) => (Vec::new(), Some(error)),
                 };

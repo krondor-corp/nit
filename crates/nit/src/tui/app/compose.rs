@@ -2,6 +2,8 @@
 //! that starts a thread, the next message in one, or a new worker's
 //! prompt.
 
+use nit_api::linear::IssueState;
+
 use super::anchor::Anchor;
 use super::new_work::Chosen;
 
@@ -25,7 +27,7 @@ pub enum Compose {
         thread: String,
         quote: Option<(Anchor, String)>,
     },
-    /// A new Linear issue for `repo`: a header (its title, status and
+    /// A new Linear issue for `repo`: a header (its title, state and
     /// rule), then its description ([`IssueText`]).
     FileIssue { repo: String },
     /// The prompt for a new worker on `branch`.
@@ -64,14 +66,14 @@ impl Compose {
 
     /// What a new issue opens with: its header, filled in with what was
     /// `chosen`, then room for its description; below the scissors, what
-    /// its status and rule can be.
+    /// its state and rule can be.
     pub fn issue_template(chosen: &Chosen, heading: &str, can_be: &str) -> String {
         let rule = chosen
             .rule
             .map_or("none".to_string(), |rule| rule.to_string());
-        let status = chosen.status.as_deref().unwrap_or_default();
+        let state = chosen.state.map(IssueState::as_str).unwrap_or_default();
         format!(
-            "---\ntitle: \nstatus: {status}\nrule: {rule}\n---\n{}",
+            "---\ntitle: \nstate: {state}\nrule: {rule}\n---\n{}",
             Self::template(heading, can_be)
         )
     }
@@ -90,8 +92,8 @@ impl Compose {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueText {
     pub title: String,
-    /// By name; the team's first unstarted one if left empty.
-    pub status: Option<String>,
+    /// Unstarted if left empty.
+    pub state: Option<IssueState>,
     /// The pickup rule, counting from 1; none if `none` or empty.
     pub rule: Option<usize>,
     pub description: String,
@@ -105,7 +107,7 @@ impl IssueText {
         let mut lines = body.lines();
         let mut text = IssueText {
             title: String::new(),
-            status: None,
+            state: None,
             rule: None,
             description: String::new(),
         };
@@ -121,7 +123,9 @@ impl IssueText {
                 let value = value.trim();
                 match key.trim() {
                     "title" => text.title = value.to_string(),
-                    "status" if !value.is_empty() => text.status = Some(value.to_string()),
+                    "state" if !value.is_empty() => {
+                        text.state = Some(value.parse().map_err(|e| format!("state: {e}"))?);
+                    }
                     "rule" => {
                         let number: String =
                             value.chars().take_while(char::is_ascii_digit).collect();
@@ -168,11 +172,11 @@ mod tests {
     #[test]
     fn a_new_issue_is_its_header_then_its_description() {
         let chosen = Chosen {
-            status: Some("Todo".into()),
+            state: Some(IssueState::Unstarted),
             rule: Some(1),
         };
         let template = Compose::issue_template(&chosen, "New issue · app", "rule: none, 1");
-        assert!(template.starts_with("---\ntitle: \nstatus: Todo\nrule: 1\n---\n"));
+        assert!(template.starts_with("---\ntitle: \nstate: unstarted\nrule: 1\n---\n"));
         let written = template
             .replacen("title: ", "title: Add a thing", 1)
             .replacen("---\n\n", "---\n\nSo that.\n\n", 1);
@@ -181,7 +185,7 @@ mod tests {
             IssueText::read(&body),
             Ok(IssueText {
                 title: "Add a thing".into(),
-                status: Some("Todo".into()),
+                state: Some(IssueState::Unstarted),
                 rule: Some(1),
                 description: "So that.".into(),
             })
@@ -193,6 +197,7 @@ mod tests {
         let plain = IssueText::read("# A thing\n\nwhy").unwrap();
         assert_eq!((plain.title.as_str(), plain.rule), ("A thing", None));
         assert!(IssueText::read("---\ntitle: x\nrule: two\n---").is_err());
+        assert!(IssueText::read("---\ntitle: x\nstate: Todo\n---").is_err());
     }
 
     #[test]

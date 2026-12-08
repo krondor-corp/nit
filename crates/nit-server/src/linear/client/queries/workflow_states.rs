@@ -1,6 +1,6 @@
 //! `workflowStates` — a team's states. Ported from jig, with their order.
 
-use nit_api::linear::WorkflowState;
+use nit_api::linear::IssueState;
 use serde::Deserialize;
 
 use super::super::error::Result;
@@ -12,7 +12,6 @@ query ListWorkflowStates($filter: WorkflowStateFilter) {
   workflowStates(filter: $filter) {
     nodes {
       id
-      name
       type
       position
     }
@@ -32,8 +31,8 @@ pub struct WorkflowStatesResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct RawWorkflowState {
-    #[serde(flatten)]
-    pub state: WorkflowState,
+    pub id: String,
+    pub r#type: IssueState,
     /// Where the state sits among the team's states of its type.
     #[serde(default)]
     pub position: f64,

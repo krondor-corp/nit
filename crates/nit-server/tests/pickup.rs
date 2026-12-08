@@ -61,7 +61,7 @@ const TWO_RULES: &str = "\
 async fn started_in_linear(server: &Server, id: &str) -> Value {
     for _ in 0..200 {
         let issue = server.ok("issue_get", json!({ "issue": id })).await;
-        if issue["state"]["type"] == "started" {
+        if issue["state"] == "started" {
             return issue;
         }
         sleep(Duration::from_millis(25)).await;
@@ -172,9 +172,9 @@ async fn a_run_starts_what_the_rules_take_and_moves_each_issue_to_started() {
     // Each is moved to started in Linear, in the team's first such
     // state, by a job of its own.
     let moved = started_in_linear(&server, "KRO-2").await;
-    assert_eq!(moved["state"]["name"], "In Progress");
+    assert_eq!(moved["state"], "started");
     let untouched = server.ok("issue_get", json!({ "issue": "KRO-3" })).await;
-    assert_eq!(untouched["state"]["type"], "unstarted");
+    assert_eq!(untouched["state"], "unstarted");
 
     // So a second run finds nothing more to do.
     let again = pick_up(&server).await;
@@ -254,7 +254,7 @@ async fn a_repo_s_issues_are_every_open_one_and_say_which_pickup_would_take() {
             ("KRO-1", "rule 2 sonnet"),
         ]
     );
-    assert_eq!(board["issues"][0]["state"]["name"], "Backlog");
+    assert_eq!(board["issues"][0]["state"], "backlog");
 
     // Pickup itself still sees only what's unstarted.
     let listed = server.ok("pickup_ls", json!({})).await;
@@ -338,9 +338,9 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
     let issue = server
         .ok("issue_get", json!({ "issue": held["identifier"] }))
         .await;
-    assert_eq!(issue["state"]["name"], "Backlog", "{issue}");
+    assert_eq!(issue["state"], "backlog", "{issue}");
     let mut refused = new(Some(2), None);
-    refused["state"] = json!("Backlog");
+    refused["state"] = json!("backlog");
     let refused = server.call("issue_new", refused).await;
     assert!(
         refused.to_string().contains("only takes an unstarted"),
@@ -349,12 +349,6 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
 
     let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
     assert_eq!(board["issues"].as_array().unwrap().len(), 5, "{board}");
-    // The team's open states, in board order: what a new issue can be in.
-    let states: Vec<&str> = board["states"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(states, ["Backlog", "Todo", "In Progress"]);
+    // The open states the team has, in order: what a new issue can be in.
+    assert_eq!(board["states"], json!(["backlog", "unstarted", "started"]));
 }

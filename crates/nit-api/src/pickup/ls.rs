@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::linear::WorkflowState;
+use crate::linear::IssueState;
 use crate::Method;
 
 pub const NAME: &str = "pickup_ls";
@@ -21,7 +21,7 @@ impl Method for PickupLs {
 pub struct PickupIssue {
     pub identifier: String,
     pub title: String,
-    pub state: WorkflowState,
+    pub state: IssueState,
     #[serde(flatten)]
     pub decision: PickupDecision,
 }
@@ -55,10 +55,10 @@ pub struct PickupRepo {
     /// Its pickup rules, in the order they are tried.
     #[serde(default)]
     pub rules: Vec<RuleInfo>,
-    /// Its team's open states, in board order: what a new issue can be
+    /// The open states its team has, in order: what a new issue can be
     /// filed in. Only `repo_issues` fills them in.
     #[serde(default)]
-    pub states: Vec<WorkflowState>,
+    pub states: Vec<IssueState>,
 }
 
 /// A pickup rule, in brief.

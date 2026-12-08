@@ -348,11 +348,11 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
     let board = serde_json::from_value(json!({
         "repo": "app",
         "issues": [
-            { "identifier": "KRO-1", "title": "add multiply", "state": { "id": "todo", "name": "Todo", "type": "unstarted" },
+            { "identifier": "KRO-1", "title": "add multiply", "state": "unstarted",
               "decision": "take", "rule": 1, "agent": "opus" },
-            { "identifier": "KRO-2", "title": "refactor greet", "state": { "id": "todo", "name": "Todo", "type": "unstarted" },
+            { "identifier": "KRO-2", "title": "refactor greet", "state": "unstarted",
               "decision": "blocked", "blocked_by": ["KRO-9"] },
-            { "identifier": "KRO-3", "title": "someday", "state": { "id": "backlog", "name": "Backlog", "type": "backlog" },
+            { "identifier": "KRO-3", "title": "someday", "state": "backlog",
               "decision": "not_unstarted" },
         ],
     }))
@@ -371,7 +371,7 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
         "{shown}"
     );
     assert!(line("KRO-2").contains("blocked by KRO-9") && !line("KRO-2").contains("◆"));
-    assert!(line("KRO-3").contains("Backlog") && !line("KRO-3").contains("◆"));
+    assert!(line("KRO-3").contains("backlog") && !line("KRO-3").contains("◆"));
     app.new_work.as_mut().unwrap().branch = Some("try/one".into());
     assert!(screen(&mut app).contains("branch: try/one"));
 }
@@ -383,9 +383,9 @@ fn new_work_shows_which_issues_are_in_progress_and_what_their_workers_are_doing(
     let board = serde_json::from_value(json!({
         "repo": "app",
         "issues": [
-            { "identifier": "KRO-4", "title": "being worked on", "state": { "id": "in-progress", "name": "In Progress", "type": "started" },
+            { "identifier": "KRO-4", "title": "being worked on", "state": "started",
               "decision": "tracked", "branch": "a" },
-            { "identifier": "KRO-5", "title": "started by hand", "state": { "id": "in-progress", "name": "In Progress", "type": "started" },
+            { "identifier": "KRO-5", "title": "started by hand", "state": "started",
               "decision": "not_unstarted" },
         ],
     }))
@@ -397,7 +397,7 @@ fn new_work_shows_which_issues_are_in_progress_and_what_their_workers_are_doing(
         line("KRO-4").contains("● KRO-4") && line("KRO-4").contains("working in a"),
         "{shown}"
     );
-    assert!(line("KRO-5").contains("In Progress") && !line("KRO-5").contains("●"));
+    assert!(line("KRO-5").contains("started") && !line("KRO-5").contains("●"));
     assert!(keys(&mut app).contains("enter start or open"));
 }
 
@@ -442,16 +442,16 @@ fn a_new_issue_s_wizard_shows_the_team_s_states_then_the_rules_and_none() {
     let board = serde_json::from_value(json!({
         "repo": "app", "issues": [],
         "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "any issue", "alternatives": 0 }],
-        "states": [{ "id": "backlog", "name": "Backlog", "type": "backlog" }, { "id": "todo", "name": "Todo", "type": "unstarted" }],
+        "states": ["backlog", "unstarted"],
     }))
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
     app.handle(Action::Down);
     app.handle(Action::Open);
     let shown = screen(&mut app);
-    assert!(shown.contains("new issue · app · status"), "{shown}");
+    assert!(shown.contains("new issue · app · state"), "{shown}");
     assert!(
-        shown.contains("Backlog") && shown.contains("unstarted"),
+        shown.contains("backlog") && shown.contains("unstarted"),
         "{shown}"
     );
     app.handle(Action::Open);

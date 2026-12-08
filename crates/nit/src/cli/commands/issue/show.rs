@@ -32,7 +32,7 @@ pub enum ShowError {
 impl Render for IssueInfo {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "{}  {}", self.identifier, self.title)?;
-        write!(f, "{} · {}", self.state.name, self.team)?;
+        write!(f, "{} · {}", self.state, self.team)?;
         if let Some(project) = &self.project {
             write!(f, " · {project}")?;
         }

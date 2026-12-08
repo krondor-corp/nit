@@ -28,7 +28,7 @@ impl Procedure for IssueLs {
         let wanted = IssueFilter {
             projects: self.projects,
             labels: self.labels,
-            state_types: self.states,
+            states: self.states,
             mine: self.mine,
             ..IssueFilter::team(TeamKey::parse(&self.team)?)
         };

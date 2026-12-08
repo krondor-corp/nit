@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
-use nit_api::linear::{StateType, WorkflowState};
+use nit_api::linear::IssueState;
 use nit_core::config::{Assign, ConfigError, Priority};
 use nit_core::names::{IssueId, TeamKey};
 
@@ -19,7 +19,7 @@ use super::client::queries::list_issues::ListIssues;
 use super::client::queries::project_by_name::ProjectByName;
 use super::client::queries::team_by_key::TeamByKey;
 use super::client::queries::viewer::Viewer;
-use super::client::queries::workflow_states::{ListWorkflowStates, RawWorkflowState};
+use super::client::queries::workflow_states::ListWorkflowStates;
 use super::client::{Client, LinearError};
 use super::document::{Document, DocumentSlug};
 use super::issue::{Issue, IssueFilter};
@@ -51,8 +51,8 @@ pub struct NewIssue {
     pub project: Option<String>,
     pub title: String,
     pub description: String,
-    /// Its state, by name; the team's first unstarted one if none.
-    pub state: Option<String>,
+    /// Its state; unstarted if none.
+    pub state: Option<IssueState>,
     /// By name: found whatever their case, or made in the team.
     pub labels: Vec<String>,
     pub assignee: Assign,
@@ -104,11 +104,8 @@ impl Linear {
                 json!({ "name": { "in": wanted.projects } }),
             );
         }
-        if !wanted.state_types.is_empty() {
-            filter.insert(
-                "state".into(),
-                json!({ "type": { "in": wanted.state_types } }),
-            );
+        if !wanted.states.is_empty() {
+            filter.insert("state".into(), json!({ "type": { "in": wanted.states } }));
         }
         if !wanted.labels.is_empty() {
             let each: Vec<Value> = wanted
@@ -145,50 +142,51 @@ impl Linear {
         found.into_iter().next().map(Issue::try_from).transpose()
     }
 
-    /// Move `issue` to its team's first state of the `started` type (In
-    /// Progress, usually). What that state is called.
-    pub async fn start(&self, issue: &Issue) -> Result<String, LinearError> {
-        let filter = json!({
-            "team": { "key": { "eq": issue.team.as_str() } },
-            "type": { "eq": StateType::Started },
-        });
-        let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
-        states.sort_by(|a, b| a.position.total_cmp(&b.position));
-        let Some(state) = states.into_iter().next() else {
-            return Err(LinearError::Other(format!(
-                "the team {} has no state of the `started` type",
-                issue.team
-            )));
-        };
+    /// Move `issue` to started: its team's first state of that type (In
+    /// Progress, usually).
+    pub async fn start(&self, issue: &Issue) -> Result<(), LinearError> {
+        let state_id = self.state_id(&issue.team, IssueState::Started).await?;
         self.0
             .execute(UpdateIssueStatus {
                 issue_id: issue.uuid.clone(),
-                state_id: state.state.id,
+                state_id,
             })
             .await?;
-        Ok(state.state.name)
+        Ok(())
     }
 
-    /// `team`'s open states (triage to started), in board order: by type,
-    /// then where each sits among its type.
-    pub async fn states(&self, team: &TeamKey) -> Result<Vec<WorkflowState>, LinearError> {
+    /// The open states `team` has a state of, in order: what an issue
+    /// can be filed in.
+    pub async fn states(&self, team: &TeamKey) -> Result<Vec<IssueState>, LinearError> {
         let filter = json!({
             "team": { "key": { "eq": team.as_str() } },
-            "type": { "in": StateType::OPEN },
+            "type": { "in": IssueState::OPEN },
         });
-        let mut states = self.0.execute(ListWorkflowStates { filter }).await?;
-        let rank =
-            |of: &RawWorkflowState| StateType::OPEN.iter().position(|t| *t == of.state.r#type);
-        states.sort_by(|a, b| {
-            rank(a)
-                .cmp(&rank(b))
-                .then(a.position.total_cmp(&b.position))
-        });
-        Ok(states.into_iter().map(|raw| raw.state).collect())
+        let found = self.0.execute(ListWorkflowStates { filter }).await?;
+        Ok(IssueState::OPEN
+            .into_iter()
+            .filter(|state| found.iter().any(|raw| raw.r#type == *state))
+            .collect())
     }
 
-    /// File `new` in its team (and project), in the team's first state
-    /// of the `unstarted` type (Todo, usually): what pickup looks at.
+    /// Linear's id for `state` in `team`: the first of the team's own
+    /// states of that type, where it sits on the board.
+    async fn state_id(&self, team: &TeamKey, state: IssueState) -> Result<String, LinearError> {
+        let filter = json!({
+            "team": { "key": { "eq": team.as_str() } },
+            "type": { "eq": state },
+        });
+        let mut found = self.0.execute(ListWorkflowStates { filter }).await?;
+        found.sort_by(|a, b| a.position.total_cmp(&b.position));
+        found.into_iter().next().map(|raw| raw.id).ok_or_else(|| {
+            LinearError::Other(format!(
+                "the team {team} has no state of the `{state}` type"
+            ))
+        })
+    }
+
+    /// File `new` in its team (and project), in its state: unstarted
+    /// (Todo, usually) unless it says, which is what pickup looks at.
     /// A label Linear hasn't got is made in the team; one that can't be
     /// fails it, saying so.
     pub async fn file(&self, new: &NewIssue) -> Result<Filed, LinearError> {
@@ -251,21 +249,8 @@ impl Linear {
                     .ok_or_else(|| missing(format!("Linear has no one called `{who}`")))?,
             ),
         };
-        let states = self.states(&new.team).await?;
-        let state_id = match &new.state {
-            Some(name) => Some(
-                states
-                    .iter()
-                    .find(|state| state.name.eq_ignore_ascii_case(name))
-                    .ok_or_else(|| missing(format!("the team {} has no state `{name}`", new.team)))?
-                    .id
-                    .clone(),
-            ),
-            None => states
-                .iter()
-                .find(|state| state.r#type == StateType::Unstarted)
-                .map(|state| state.id.clone()),
-        };
+        let state = new.state.unwrap_or(IssueState::Unstarted);
+        let state_id = Some(self.state_id(&new.team, state).await?);
         let made = self
             .0
             .execute(CreateIssue {

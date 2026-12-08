@@ -1,6 +1,6 @@
 //! [`Issue`] — a Linear issue, as nit uses it.
 
-use nit_api::linear::{StateType, WorkflowState};
+use nit_api::linear::IssueState;
 use nit_core::config::Person;
 use nit_core::names::{IssueId, TeamKey};
 
@@ -27,7 +27,7 @@ pub struct Issue {
     pub url: String,
     /// The branch name Linear suggests for it.
     pub branch_name: Option<String>,
-    pub state: WorkflowState,
+    pub state: IssueState,
     /// 0 is none; 1 is urgent, 4 is low.
     pub priority: u8,
     /// Where it sits on the team's board: lower is higher up.
@@ -100,7 +100,7 @@ impl TryFrom<RawIssue> for Issue {
             description: raw.description.filter(|d| !d.trim().is_empty()),
             url: raw.url,
             branch_name: raw.branch_name,
-            state: raw.state,
+            state: raw.state.r#type,
             priority: raw.priority,
             sort_order: raw.sort_order,
             assignee: raw.assignee.map(|user| Person {
@@ -125,8 +125,8 @@ pub struct IssueFilter {
     pub projects: Vec<String>,
     /// Every one of these labels.
     pub labels: Vec<String>,
-    /// Only states of these types. Empty is all.
-    pub state_types: Vec<StateType>,
+    /// Only issues in these states. Empty is all.
+    pub states: Vec<IssueState>,
     /// Only those assigned to the key's own user.
     pub mine: bool,
 }
@@ -138,7 +138,7 @@ impl IssueFilter {
             team,
             projects: Vec::new(),
             labels: Vec::new(),
-            state_types: Vec::new(),
+            states: Vec::new(),
             mine: false,
         }
     }

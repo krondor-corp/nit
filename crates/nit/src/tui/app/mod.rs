@@ -1105,7 +1105,7 @@ impl App {
                     repo,
                     title: text.title,
                     description: text.description,
-                    state: text.status,
+                    state: text.state,
                     rule: text.rule,
                     alternative: None,
                 })?;
@@ -1464,8 +1464,8 @@ impl App {
                 };
             }
         };
-        let states: Vec<&str> = work.board.states.iter().map(|s| s.name.as_str()).collect();
-        let mut can_be = format!("status: {}", states.join(", "));
+        let states: Vec<&str> = work.board.states.iter().map(|s| s.as_str()).collect();
+        let mut can_be = format!("state: {}", states.join(", "));
         can_be.push_str("\nrule: none");
         for rule in &work.board.rules {
             can_be.push_str(&format!(
