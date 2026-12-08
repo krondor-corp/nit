@@ -39,7 +39,7 @@ use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
 use nit_api::workers::{PrMode, WorkerLook, WorkerOpen, WorkerSpawn};
-use nit_api::worktrees::{WorktreeDiff, WorktreeInfo};
+use nit_api::worktrees::{WorktreeDiff, WorktreeInfo, WorktreeRm};
 
 pub use anchor::{Anchor, AnchorError};
 pub use changes::{Changes, Entry};
@@ -172,6 +172,8 @@ pub struct App {
     back_to: Option<Page>,
     /// `X` was pressed once: the next `X` throws the review away.
     pub discarding: bool,
+    /// `D` was pressed once on this worker, by id: the next `D` ends it.
+    pub pruning: Option<String>,
     /// The cursor in the worker's threads.
     /// The cursor in the worker's threads, as listed (`thread_rows`).
     pub threads_at: usize,
@@ -206,6 +208,7 @@ impl App {
             left_changes: None,
             back_to: None,
             discarding: false,
+            pruning: None,
             threads_at: 0,
             show_resolved: false,
             reviews: HashMap::new(),
@@ -478,6 +481,10 @@ impl App {
         if action != Action::DiscardReview && mem::take(&mut self.discarding) {
             self.say("kept the review");
         }
+        // So is ending a worker, by D again.
+        if action != Action::Prune && self.pruning.take().is_some() {
+            self.say("kept the worker");
+        }
         if self.help {
             self.help = false;
             return None;
@@ -556,6 +563,7 @@ impl App {
                 Action::Review => self.review(),
                 Action::SendReview => self.send_review(),
                 Action::DiscardReview => self.discard_review(),
+                Action::Prune => self.prune(),
                 Action::Update => self.update(),
                 _ => {}
             },
@@ -1244,6 +1252,46 @@ impl App {
                 self.say("review thrown away");
                 self.reread();
                 self.place_threads();
+            }
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// `D`, twice, on the workers: end the worker under the cursor — its
+    /// session and its worktree, uncommitted work and all. Its branch and
+    /// its threads stay.
+    fn prune(&mut self) {
+        if !matches!(self.page, Page::Workers) {
+            return;
+        }
+        let Some(worker) = self.worker().cloned() else {
+            return self.say("no workers");
+        };
+        if self.pruning.take().as_ref() != Some(&worker.id) {
+            self.pruning = Some(worker.id);
+            return self.say(format!(
+                "D again ends {}: its session and worktree, uncommitted work and all \
+                 (the branch and its threads stay)",
+                worker.branch
+            ));
+        }
+        let rm = WorktreeRm {
+            repo: Some(worker.repo.clone()),
+            path: None,
+            branch: worker.branch.clone(),
+            force: true,
+        };
+        match self.client.call(&rm) {
+            Ok(_) => {
+                self.say(format!("ended {}", worker.branch));
+                // On the worker after it, else the one before.
+                let workers = self.workers();
+                let at = workers.iter().position(|w| w.id == worker.id);
+                let next =
+                    at.and_then(|at| workers.get(at + 1).or(workers.get(at.checked_sub(1)?)));
+                self.worker = next.map(|w| w.id.clone());
+                self.reread();
+                self.remember();
             }
             Err(error) => self.fail(error.to_string()),
         }
