@@ -38,7 +38,10 @@ impl Procedure for WorkerOpen {
                 )))
             }
         };
-        let opening = mux.open(session, self.in_tmux);
+        let opening = mux
+            .open(session, self.in_tmux)
+            .await
+            .map_err(ProcedureError::failed)?;
         Ok(WorkerOpenOutput {
             command: opening.command,
             takes_terminal: opening.takes_terminal,

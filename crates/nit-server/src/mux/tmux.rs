@@ -84,10 +84,16 @@ impl Multiplexer for Tmux {
         Ok(())
     }
 
+    async fn open(&self, session: &str, in_tmux: bool) -> Result<Opening, MuxError> {
+        Ok(self.opening(session, in_tmux))
+    }
+}
+
+impl Tmux {
     /// Inside tmux, on the server nit uses, the session is switched to.
     /// Anywhere else it is attached to, which holds the terminal: inside
     /// another tmux server, that is a tmux inside a tmux.
-    fn open(&self, session: &str, in_tmux: bool) -> Opening {
+    fn opening(&self, session: &str, in_tmux: bool) -> Opening {
         let target = format!("={session}");
         match &self.socket {
             None if in_tmux => Opening::new(&[PROGRAM, "switch-client", "-t", &target], false),
@@ -108,11 +114,11 @@ mod tests {
     fn inside_tmux_a_session_is_switched_to_and_outside_attached() {
         let tmux = Tmux::new(None);
         assert_eq!(
-            tmux.open("nit-a", true),
+            tmux.opening("nit-a", true),
             Opening::new(&["tmux", "switch-client", "-t", "=nit-a"], false)
         );
         assert_eq!(
-            tmux.open("nit-a", false),
+            tmux.opening("nit-a", false),
             Opening::new(&["tmux", "attach-session", "-t", "=nit-a"], true)
         );
     }
@@ -122,7 +128,7 @@ mod tests {
         // A client of the person's tmux can't switch to another server.
         let tmux = Tmux::new(Some("nit".to_string()));
         assert_eq!(
-            tmux.open("nit-a", true),
+            tmux.opening("nit-a", true),
             Opening::new(
                 &["tmux", "-L", "nit", "attach-session", "-t", "=nit-a"],
                 true

@@ -257,15 +257,11 @@ fn p_opens_the_worker_s_pr_once_nit_has_found_one() {
         draft: false,
         state: "open".to_string(),
     });
-    let Some(Outside::Run {
-        command,
-        takes_terminal,
-    }) = app.handle(Action::OpenPr)
-    else {
+    let Some(Outside::Browse { what, url: opened }) = app.handle(Action::OpenPr) else {
         panic!("not opened");
     };
-    assert_eq!(command.last().map(String::as_str), Some(url));
-    assert!(!takes_terminal);
+    assert_eq!(opened, url);
+    assert_eq!(what, "PR #3");
 }
 
 #[test]
@@ -396,4 +392,25 @@ fn enter_on_an_issue_a_worker_is_on_opens_that_worker_in_its_repo() {
     assert!(matches!(app.page, Page::Threads));
     assert_eq!(app.repo.as_deref(), Some("zim"));
     assert_eq!(app.worker().unwrap().branch, "z");
+}
+
+#[test]
+fn a_worker_is_ended_only_by_d_twice_on_the_workers_and_any_other_key_keeps_it() {
+    let mut app = app();
+    app.handle(Action::Prune);
+    assert_eq!(app.pruning.as_deref(), Some("w1"));
+    assert!(
+        app.status.text.starts_with("D again ends one"),
+        "{}",
+        app.status.text
+    );
+    app.handle(Action::Down);
+    assert_eq!(app.pruning, None);
+    assert_eq!(app.status.text, "kept the worker");
+    assert_eq!(app.workers().len(), 2);
+
+    // Anywhere but the workers, D does nothing.
+    app.handle(Action::Open);
+    app.handle(Action::Prune);
+    assert_eq!(app.pruning, None);
 }

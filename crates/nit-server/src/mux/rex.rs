@@ -78,6 +78,15 @@ impl Rex {
         }
         Ok(None)
     }
+
+    /// The session a window is in, which every command that names the
+    /// window must be given: Rex looks for a window only in the session
+    /// it is told, else its default one.
+    async fn session_with(&self, window: &str) -> Result<String, MuxError> {
+        self.session_of(window)
+            .await?
+            .ok_or_else(|| unexpected(format!("no session has window {window}")))
+    }
 }
 
 fn unexpected(what: String) -> MuxError {
@@ -155,23 +164,41 @@ impl Multiplexer for Rex {
         created_window(&made)
     }
 
-    async fn send(&self, session: &str, text: &str) -> Result<(), MuxError> {
-        self.rex(&["send", "--window", session, "--", text]).await?;
+    async fn send(&self, window: &str, text: &str) -> Result<(), MuxError> {
+        let session = self.session_with(window).await?;
+        self.rex(&[
+            "send",
+            "--session",
+            &session,
+            "--window",
+            window,
+            "--",
+            text,
+        ])
+        .await?;
         sleep(BEFORE_ENTER).await;
-        self.rex(&["send-key", "--window", session, "enter"])
-            .await?;
+        self.rex(&[
+            "send-key",
+            "--session",
+            &session,
+            "--window",
+            window,
+            "enter",
+        ])
+        .await?;
         Ok(())
     }
 
-    async fn alive(&self, session: &str) -> Result<bool, MuxError> {
-        Ok(self.session_of(session).await?.is_some())
+    async fn alive(&self, window: &str) -> Result<bool, MuxError> {
+        Ok(self.session_of(window).await?.is_some())
     }
 
-    async fn kill(&self, session: &str) -> Result<(), MuxError> {
-        let Some(group) = self.session_of(session).await? else {
+    async fn kill(&self, window: &str) -> Result<(), MuxError> {
+        let Some(group) = self.session_of(window).await? else {
             return Ok(());
         };
-        self.rex(&["window", "close", session]).await?;
+        self.rex(&["window", "close", "--session", &group, window])
+            .await?;
         // Rex keeps a session whose last window closed. One nit made is
         // not left behind empty.
         if self.windows(&group).await?.is_empty() {
@@ -180,17 +207,21 @@ impl Multiplexer for Rex {
         Ok(())
     }
 
-    /// Rex shows the window in its own client, wherever that is; the
-    /// terminal asking is left as it was.
-    fn open(&self, session: &str, _in_tmux: bool) -> Opening {
-        match &self.server {
-            Some(server) => Opening::new(
-                &[PROGRAM, "--server", server, "window", "focus", session],
-                false,
-            ),
-            None => Opening::new(&[PROGRAM, "window", "focus", session], false),
-        }
+    async fn open(&self, window: &str, _in_tmux: bool) -> Result<Opening, MuxError> {
+        let session = self.session_with(window).await?;
+        Ok(opening(self.server.as_deref(), &session, window))
     }
+}
+
+/// Rex shows the window in its own client, wherever that is; the
+/// terminal asking is left as it was.
+fn opening(server: Option<&str>, session: &str, window: &str) -> Opening {
+    let mut command = vec![PROGRAM];
+    if let Some(server) = server {
+        command.extend(["--server", server]);
+    }
+    command.extend(["window", "focus", "--session", session, window]);
+    Opening::new(&command, false)
 }
 
 #[cfg(test)]
@@ -198,15 +229,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_is_opened_by_focusing_it_in_rex_s_own_client() {
+    fn a_window_is_opened_by_focusing_it_in_its_session_in_rex_s_own_client() {
         assert_eq!(
-            Rex::new(None).open("window:01a1", true),
-            Opening::new(&["rex", "window", "focus", "window:01a1"], false)
+            opening(None, "session:9", "window:01a1"),
+            Opening::new(
+                &[
+                    "rex",
+                    "window",
+                    "focus",
+                    "--session",
+                    "session:9",
+                    "window:01a1"
+                ],
+                false
+            )
         );
         assert_eq!(
-            Rex::new(Some("box".to_string())).open("window:01a1", false),
+            opening(Some("box"), "session:9", "window:01a1"),
             Opening::new(
-                &["rex", "--server", "box", "window", "focus", "window:01a1"],
+                &[
+                    "rex",
+                    "--server",
+                    "box",
+                    "window",
+                    "focus",
+                    "--session",
+                    "session:9",
+                    "window:01a1"
+                ],
                 false
             )
         );

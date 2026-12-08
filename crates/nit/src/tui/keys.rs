@@ -40,7 +40,7 @@ pub enum Action {
     Update,
     /// Open the worker's session in its multiplexer.
     Session,
-    /// Open the worker's PR in the browser.
+    /// Open the worker's PR in the browser, else copy its link.
     OpenPr,
     /// Look at the worker's PR on GitHub now.
     LookAtPr,
@@ -58,6 +58,9 @@ pub enum Action {
     Tree,
     /// In new work: a draft PR, or one ready for review.
     Draft,
+    /// On the workers: end the worker under the cursor (twice, to be
+    /// sure).
+    Prune,
 }
 
 /// The help screen: keys, and what they do.
@@ -81,8 +84,15 @@ pub const HELP: &[(&str, &str)] = &[
     ("X", "throw the open review away (X again to be sure)"),
     ("u", "look again (a new snapshot)"),
     ("o", "open the worker's session"),
-    ("P", "open the worker's PR in your browser"),
+    (
+        "P",
+        "open the worker's PR in your browser (else copy its link)",
+    ),
     ("f", "look at the worker's PR on GitHub now"),
+    (
+        "D",
+        "on the workers: end the worker, its session and worktree (D again to be sure)",
+    ),
     ("S", "new work: a task, or one of the repo's issues"),
     ("enter", "in new work: start it, or open the worker on it"),
     ("a", "in new work: which agent starts it"),
@@ -130,6 +140,7 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('f') => Action::LookAtPr,
         KeyCode::Char('p') => Action::Repos,
         KeyCode::Char('S') => Action::NewWork,
+        KeyCode::Char('D') => Action::Prune,
         KeyCode::Char('a') => Action::Agent,
         _ => return None,
     })

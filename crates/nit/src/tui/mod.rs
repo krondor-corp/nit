@@ -15,6 +15,7 @@
 //! - [`screen`]: the terminal, taken and given back.
 
 pub mod app;
+pub mod browser;
 pub mod diff;
 pub mod feed;
 pub mod highlight;
@@ -25,7 +26,7 @@ pub mod screen;
 
 use std::env;
 use std::io;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
@@ -34,6 +35,7 @@ use crate::cli::client::{Client, ClientError};
 use crate::cli::editor::Draft;
 use crate::context::Ctx;
 use app::{App, Outside};
+use browser::Browser;
 use feed::Feed;
 use memory::Memory;
 use screen::Screen;
@@ -61,6 +63,7 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
     app.memory = Memory::load(&data);
     app.go_to(app.memory.open_on(&app.feed.repos, &here));
     let updates = Feed::follow(socket, app.watching.clone());
+    let browser = Browser::here();
     let mut screen = Screen::enter()?;
     while !app.quit {
         screen
@@ -78,7 +81,7 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
                         (false, false) => keys::action(key).and_then(|action| app.handle(action)),
                     };
                     if let Some(outside) = outside {
-                        go_outside(outside, &mut screen, &mut app)?;
+                        go_outside(outside, browser.as_ref(), &mut screen, &mut app)?;
                     }
                 }
             }
@@ -91,7 +94,12 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
 }
 
 /// Do what the app can't on its own screen.
-fn go_outside(outside: Outside, screen: &mut Screen, app: &mut App) -> io::Result<()> {
+fn go_outside(
+    outside: Outside,
+    browser: Option<&Browser>,
+    screen: &mut Screen,
+    app: &mut App,
+) -> io::Result<()> {
     match outside {
         Outside::Write { compose, template } => {
             let draft = screen.lend(|| Draft::edit(compose.file(), &template))?;
@@ -129,6 +137,47 @@ fn go_outside(outside: Outside, screen: &mut Screen, app: &mut App) -> io::Resul
                 Err(error) => app.fail(format!("could not run {program}: {error}")),
             }
         }
+        Outside::Browse { what, url } => {
+            // Opened where you are if this process can reach a browser
+            // there; on your clipboard, through the terminal, if not.
+            let not_opened = match browser {
+                Some(browser) => match open(&browser.command(&url)) {
+                    Ok(()) => {
+                        app.say(format!("opened {what}: {url}"));
+                        return Ok(());
+                    }
+                    Err(why) => format!("could not open it ({why}); "),
+                },
+                None => String::new(),
+            };
+            match screen.copy(&url) {
+                Ok(()) => app.say(format!("{not_opened}copied {what}: {url}")),
+                Err(error) => app.fail(format!(
+                    "{not_opened}could not copy {what} ({url}): {error}"
+                )),
+            }
+        }
     }
     Ok(())
+}
+
+/// Run a browser's `command`, which opens a link and exits; what went
+/// wrong, if it did.
+fn open(command: &[String]) -> Result<(), String> {
+    let Some((program, args)) = command.split_first() else {
+        return Err("no command".to_string());
+    };
+    let out = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("{program}: {error}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    Err(match said.lines().last() {
+        Some(last) => format!("{program}: {last}"),
+        None => format!("{program} exited with {}", out.status),
+    })
 }

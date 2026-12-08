@@ -123,7 +123,14 @@ and its changes as tabs (`tab`), changes a list or tree of files (`t`),
 each file's diff opened on its own; `c` writes a new thread or the next
 message by where you are, quoting the lines selected; `S` starts new
 work, a task or any open issue (◆ marks what pickup would take); `o`
-opens a session. It remembers its repo and the worker in each.
+opens a session; `P` opens the worker's PR in the browser of whoever
+is at the terminal, which need not be nit's host: `$BROWSER` first (a
+Rex terminal sets it to `rex-open`), then `rex open` in a Rex block,
+then the desktop's opener; with none of those, or one that fails, its
+link goes on your clipboard through the terminal (OSC 52); `D`, twice, on
+the workers ends the one under the cursor (session and worktree,
+uncommitted work and all; its branch and threads stay), as a merged PR
+would. It remembers its repo and the worker in each.
 
 **Tests.** `make check`: unit tests, the server through its real router
 and jobs against stand-in Linear and GitHub, and the semantics suite (a
