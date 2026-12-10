@@ -1,9 +1,9 @@
-# git-cliff: the changelog, and the next version, from conventional
-# commits. Used by the release workflows; `git cliff --unreleased` shows
+# git-cliff: a release's changelog section, and the next version, from conventional
+# commits. Used by the release workflows; `git cliff --unreleased --strip all` shows
 # what the next release would say.
 
 [changelog]
-header = "# Changelog\n\nnit's releases. Made from the commits by the release workflows.\n"
+# One release's section; bin/changelog puts it into CHANGELOG.md.
 body = """
 {% if version %}\
 ## {{ version | trim_start_matches(pat="v") }} ({{ timestamp | date(format="%Y-%m-%d") }})
@@ -40,6 +40,9 @@ commit_parsers = [
   { message = "^doc", group = "<!-- 4 -->Docs" },
   { message = "^test", group = "<!-- 5 -->Tests" },
   { message = "^(ci|build|chore)", group = "<!-- 6 -->Build and release" },
+  # Any other type, such as "TUI:" in the subjects before conventional
+  # commits, is not a change of ours to list.
+  { message = ".*", skip = true },
 ]
 
 [bump]

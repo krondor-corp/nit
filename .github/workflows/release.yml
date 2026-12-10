@@ -118,11 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           ref: ${{ needs.tag.outputs.tag }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: git-cliff
       - uses: actions/download-artifact@v4
         with:
           name: dist
@@ -132,7 +128,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
         run: |
-          git cliff --latest --strip all > notes.md
+          # CHANGELOG.md's section, as the release PR left it.
+          bin/changelog notes "$TAG" > notes.md
+          [ -s notes.md ] || echo "nit $TAG" > notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else

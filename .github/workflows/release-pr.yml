@@ -45,6 +45,7 @@ jobs:
             exit 0
           fi
           if [ -z "$last" ]; then
+            echo "first=true" >> "$GITHUB_OUTPUT"
             next=$current
           else
             next=$(git cliff --bumped-version 2>/dev/null)
@@ -62,6 +63,7 @@ jobs:
         if: steps.next.outputs.version != ''
         env:
           VERSION: ${{ steps.next.outputs.version }}
+          FIRST: ${{ steps.next.outputs.first }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -71,7 +73,16 @@ jobs:
           # Only the workspace's own entries in Cargo.lock: a plain
           # `cargo update` would move Apalis off the versions it needs.
           cargo update --workspace
-          git cliff --tag "v$VERSION" -o CHANGELOG.md
+          # This release's section first in CHANGELOG.md, which the
+          # release's notes are taken from: edit it in the PR to change them.
+          # The first release has no section of commits: the history
+          # before it is not in conventional commits.
+          if [ "$FIRST" = true ]; then
+            printf '## %s (%s)\n\nThe first release.\n' "$VERSION" "$(date -u +%F)" \
+              | bin/changelog add "$VERSION"
+          else
+            git cliff --unreleased --tag "v$VERSION" --strip all | bin/changelog add "$VERSION"
+          fi
           git add Cargo.toml Cargo.lock CHANGELOG.md
           git commit -m "chore(release): v$VERSION"
           git push --force origin release/next
@@ -82,11 +93,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.next.outputs.version }}
         run: |
-          notes=$(git cliff --unreleased --tag "v$VERSION" --strip all)
+          notes=$(bin/changelog notes "$VERSION")
           body=$(printf '%s\n\n%s\n\n%s\n' \
             "Merging this releases **nit v$VERSION**: release.yml tags it, builds the Linux x86_64 binary and publishes the GitHub release." \
             "$notes" \
-            "Opened by release-pr.yml. CI does not run on a PR the workflow token opens: close and reopen it to run CI.")
+            "The notes are CHANGELOG.md's section: edit it here to change them. Opened by release-pr.yml; its CI run waits for approval (Actions), as for any PR the workflow token opens.")
           pr=$(gh pr list --head release/next --base main --state open --json number --jq '.[0].number')
           if [ -z "$pr" ]; then
             gh pr create --base main --head release/next --title "chore(release): v$VERSION" --body "$body"

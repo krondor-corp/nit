@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+#
+# CHANGELOG.md, for the release workflows. It is the release notes'
+# source: what the release PR writes in it, edited there or not, is what
+# the release says.
+#
+#   bin/changelog add VERSION < SECTION   put SECTION (from `## VERSION`) first
+#   bin/changelog notes VERSION           print VERSION's section, without its heading
+
+set -euo pipefail
+
+FILE="${CHANGELOG:-CHANGELOG.md}"
+HEADER="# Changelog
+
+nit's releases, newest first. Written by the release PR from the
+conventional commits since the last release, and edited there."
+
+usage() {
+    sed -n '/^#   bin/s/^#   //p' "$0" >&2
+    exit 2
+}
+
+add() {
+    local version=$1 section
+    section=$(cat)
+    [ -n "$section" ] || section="## $version ($(date -u +%Y-%m-%d))"
+    # The sections already there, without the header, and without one
+    # for this version (written again when the release PR is).
+    local rest=""
+    if [ -f "$FILE" ]; then
+        rest=$(awk -v drop="## $version" '
+            /^## / { keep = index($0, drop " ") != 1 && $0 != drop; started = 1 }
+            started && keep' "$FILE")
+    fi
+    {
+        printf '%s\n\n%s\n' "$HEADER" "$section"
+        [ -z "$rest" ] || printf '\n%s\n' "$rest"
+    } > "$FILE"
+}
+
+notes() {
+    local version=$1
+    awk -v want="## $version" '
+        /^## / { on = index($0, want " ") == 1 || $0 == want; next }
+        on' "$FILE" | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+}
+
+case "${1:-}" in
+    add) [ $# -eq 2 ] || usage; add "${2#v}" ;;
+    notes) [ $# -eq 2 ] || usage; notes "${2#v}" ;;
+    *) usage ;;
+esac
