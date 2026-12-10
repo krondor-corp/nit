@@ -3,6 +3,12 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.1.4 (2026-12-10)
+
+### Fixed
+
+- Accept Linear's duplicate state type, done like canceled
+
 ## 0.1.3 (2026-12-10)
 
 ### Added

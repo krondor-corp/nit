@@ -1753,7 +1753,7 @@ dependencies = [
 
 [[package]]
 name = "nit"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "assert_cmd",
  "base64 0.22.1",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "nit-api"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "schemars",
  "serde",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "nit-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "nit-server"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "apalis",
  "apalis-sqlite",
