@@ -23,8 +23,8 @@ pub enum DatabaseSetupError {
     MigrationFailed(MigrateError),
     /// Its schema is not one this binary's migrations lead on from.
     #[error(
-        "the database {path} was made by another version of nit, and there is no upgrade \
-         between versions yet. To start afresh, move it aside, and remove what SQLite keeps \
+        "the database {path} was made by another version of nit, and this one has no \
+         upgrade from it. To start afresh, move it aside, and remove what SQLite keeps \
          beside it: `mv {path} {path}.old; rm -f {path}-wal {path}-shm`. Its threads and its \
          record of workers go with it; worktrees and branches stay as they are"
     )]

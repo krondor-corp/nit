@@ -1,0 +1,5 @@
+# The toolchain CI, releases and every checkout build with, so a new
+# stable's lints never fail a build that passed. Moved on deliberately.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

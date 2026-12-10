@@ -37,6 +37,16 @@ fn id(value: &Value) -> &str {
     value["id"].as_str().unwrap()
 }
 
+/// The agent took a prompt: what is sent to it now waits for its stop.
+async fn work(server: &Server, worker: &Value) {
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id(worker), "activity": "working" }),
+        )
+        .await;
+}
+
 /// What the worker's hook is told when its agent stops.
 async fn stop(server: &Server, worker: &Value) -> Value {
     server
@@ -301,6 +311,8 @@ async fn a_review_is_held_until_sent_then_given_whole_and_each_thread_answered_o
     // Held while it is written.
     assert!(stop(&server, &worker).await["hold"].is_null());
 
+    // Sent while the agent works, it is given whole at its next stop.
+    work(&server, &worker).await;
     let sent = server
         .ok("review_send", json!({ "review": review["id"] }))
         .await;
@@ -348,6 +360,9 @@ async fn a_review_is_held_until_sent_then_given_whole_and_each_thread_answered_o
         .await
         .unwrap_err();
     assert!(refused.contains("ignored"), "{refused}");
+    // Reopened while the agent works, it is given at its next stop (to
+    // an idle one it would be typed at once).
+    work(&server, &worker).await;
     let reopened = server
         .ok(
             "thread_say",

@@ -1,7 +1,7 @@
-.PHONY: check fmt clippy test build install dev docs docs-build
+.PHONY: check fmt clippy test migrations build install dev docs docs-build
 
-# Everything CI would run.
-check: fmt clippy test
+# Everything CI runs.
+check: fmt clippy migrations test
 
 fmt:
 	cargo fmt --check
@@ -11,6 +11,10 @@ clippy:
 
 test:
 	cargo test
+
+# A released migration is never changed: see bin/check-migrations.
+migrations:
+	./bin/check-migrations
 
 build:
 	cargo build --release

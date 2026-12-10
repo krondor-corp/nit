@@ -1,90 +1,140 @@
 name: Release
 
+# A merged release PR (release-pr.yml) is released here: tagged, tested,
+# built and published. Run by hand with a tag to build and publish an
+# existing tag again.
+#
+# Tagging and building are one workflow because a tag pushed with the
+# workflow token starts no other workflow.
+
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to build a release for (e.g. v0.2.0)'
+        description: An existing tag to build and publish again, e.g. v0.1.0
         required: true
 
-permissions:
-  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
-            arch: x86_64
-            platform: linux
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            arch: aarch64
-            platform: darwin
-
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
-      # With its history's tip: the build names the commit it is of
-      # (`nit --version`).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Tag a merged release
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            git rev-parse -q --verify "refs/tags/$INPUT_TAG" >/dev/null \
+              || { echo "no tag $INPUT_TAG" >&2; exit 1; }
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag is released already"
+            exit 0
+          fi
+          # Only the release PR's merge releases: its merge commit names
+          # its branch, a squash its title.
+          message=$(git log -1 --format=%B)
+          case "$message" in
+            *release/next*|*"chore(release): $tag"*) ;;
+            *) echo "not a release PR's merge"; exit 0 ;;
+          esac
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "nit $tag"
+          git push origin "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    # The oldest supported Ubuntu, so the binary needs no newer glibc
+    # than the hosts it runs on.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
         with:
-          targets: ${{ matrix.target }}
+          ref: ${{ needs.tag.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} --package nit
+      # What is released passed the same tests as CI, on this commit.
+      - name: tmux and git
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tmux
+          git config --global user.name "nit CI"
+          git config --global user.email "ci@nit.invalid"
+          git config --global init.defaultBranch main
+      - run: cargo test --locked
+
+      - run: cargo build --release --locked -p nit
 
       - name: Package
-        shell: bash
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
         run: |
-          VERSION=${{ inputs.tag || github.ref_name }}
-          NAME="nit-${VERSION}-${{ matrix.arch }}-${{ matrix.platform }}"
-          mkdir -p "dist/${NAME}"
-          cp "target/${{ matrix.target }}/release/nit" "dist/${NAME}/"
-          cp README.md LICENSE "dist/${NAME}/"
-
+          name="nit-$TAG-x86_64-linux"
+          mkdir -p "dist/$name"
+          cp target/release/nit README.md LICENSE "dist/$name/"
           cd dist
-          # Owned by root in the archive, not the runner's uid: an
-          # installer run as root extracts it as it finds it.
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            tar --uid 0 --gid 0 -czvf "${NAME}.tar.gz" "${NAME}"
-          else
-            tar --owner=0 --group=0 --numeric-owner -czvf "${NAME}.tar.gz" "${NAME}"
-          fi
-          echo "ASSET=${NAME}.tar.gz" >> "$GITHUB_ENV"
+          # Owned by root in the archive, not the runner's uid.
+          tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          "./$name/nit" --version
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ASSET }}
-          path: dist/${{ env.ASSET }}
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
 
-  release:
-    name: Create Release
-    needs: build
+  publish:
+    needs: [tag, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          path: artifacts
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+          fetch-depth: 0
+          ref: ${{ needs.tag.outputs.tag }}
+      - uses: taiki-e/install-action@v2
         with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          files: artifacts/**/*
-          generate_release_notes: true
-          draft: false
-          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
+          tool: git-cliff
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          git cliff --latest --strip all > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "nit $TAG" --notes-file notes.md --verify-tag
+          fi

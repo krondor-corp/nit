@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+#
+# Refuses a change to a migration that has been released.
+#
+# A host's database has applied every migration in the release it runs,
+# and sqlx refuses one whose file has since changed or gone
+# (`DatabaseSetupError::OtherVersion`). So once a migration is in a
+# `v*` tag it is never edited, renamed or removed: a schema change is a
+# new migration after it. Before the first release there is nothing to
+# hold, and this passes.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+DIR=crates/nit-server/migrations
+
+# The release the next one must lead on from: the newest `v*` tag.
+# A shallow clone has no tags; CI fetches them (fetch-depth: 0).
+release=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+if [ -z "$release" ]; then
+    echo "check-migrations: nothing released yet"
+    exit 0
+fi
+
+changed=$(git diff --name-status "$release" -- "$DIR" | awk '$1 != "A"')
+if [ -n "$changed" ]; then
+    echo "check-migrations: migrations released in $release were changed:" >&2
+    echo "$changed" | sed 's/^/  /' >&2
+    echo "Released migrations are append-only: put the change in a new migration." >&2
+    exit 1
+fi
+echo "check-migrations: migrations released in $release are as released"

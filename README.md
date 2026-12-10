@@ -12,10 +12,18 @@ it.
 
 ## Install
 
+The latest release (Linux x86_64), as the account that will run it:
+
 ```bash
-make install      # nit into ~/.cargo/bin; restarts a daemon running in the background
+curl -fsSL https://raw.githubusercontent.com/krondor-corp/nit/main/install.sh | bash
 nit --version     # 0.1.0 (the commit it was built from)
 ```
+
+It replaces the `nit` on your `PATH` where it is (else installs to
+`~/.local/bin`), and restarts a daemon running in the background onto
+it. `NIT_VERSION=v0.1.0` installs that release, which is also how to go
+back to one. From a checkout, `make install` builds and installs it into
+`~/.cargo/bin`.
 
 It needs, on the `PATH` of whatever starts the daemon:
 
@@ -419,7 +427,7 @@ progresses is not built yet.
 ## Development
 
 ```bash
-make check      # fmt, clippy, tests
+make check      # fmt, clippy, released migrations unchanged, tests
 make test
 make build      # release
 make install    # nit into ~/.cargo/bin, and restarts a daemon running in the background
