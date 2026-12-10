@@ -60,7 +60,7 @@ labels = ["bot"]
 
 With no file there is one harness and one agent, both `claude`.
 
-`effort` and `permissions` are nit's words, the same for every harness. Left out, they are the harness's own, but for Antigravity's permissions, which are `auto`: `agy` cannot say it is waiting on you, so `ask` and `edits` are refused for it.
+`effort` and `permissions` are nit's words, the same for every harness. Left out, they are the harness's own, but for Antigravity's permissions, which are `all`: `agy` cannot say it is waiting on you, so `ask` and `edits` are refused for it, and its `auto` can still stop on a command it judges unsafe without nit hearing of it.
 
 Antigravity runs on the Gemini API by key, whatever its own settings say: the harness's `key_file`, else `GEMINI_API_KEY` in the daemon's environment, read at each start. It needs nit's MCP server installed (`nit config agent setup`), and `--settings` in its agent's `args` is not used: nit passes its own, and `agy` takes the last.
 

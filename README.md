@@ -167,9 +167,10 @@ With no file there is one harness and one agent, both `claude`.
 
 `effort` and `permissions` are nit's words, the same for every harness;
 each is told in its own arguments. Left out, they are the harness's own,
-but for Antigravity's permissions, which are `auto`: `agy` has no way to
+but for Antigravity's permissions, which are `all`: `agy` has no way to
 say it is waiting on you, so its agents may not be ones that ask (`ask`
-and `edits` are refused).
+and `edits` are refused), and its `auto` can still stop on a command it
+judges unsafe, with nit none the wiser.
 
 Antigravity runs on the Gemini API, by key, whatever its own settings
 say: the key is in the harness's `key_file`, else `GEMINI_API_KEY` in the

@@ -37,7 +37,7 @@ harness = "claude"
 # Google's Antigravity CLI (`agy`) is the other provider. It runs on the
 # Gemini API by key: a file here (keep it 0600), else GEMINI_API_KEY for the
 # daemon. It has one config, the account's (no config_dir), and it cannot say
-# it is waiting on you, so its agents are `auto` (if left out) or `all`.
+# it is waiting on you, so its agents are `all` (if left out) or `auto`.
 # [harnesses.agy]
 # provider = "antigravity"
 # key_file = "~/.config/nit/gemini-key"

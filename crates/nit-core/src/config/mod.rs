@@ -559,7 +559,7 @@ mod tests {
              permissions = \"edits\"\nargs = [\"--verbose\"]\n\
              [agents.neon]\nharness = \"agy\"\nmodel = \"gemini-4-neon-high\"\n\
              effort = \"xhigh\"\n\
-             [agents.loose]\nharness = \"agy\"\npermissions = \"all\"\n",
+             [agents.careful]\nharness = \"agy\"\npermissions = \"auto\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -567,15 +567,13 @@ mod tests {
             "'claude' '--model' 'opus' '--effort' 'high' '--permission-mode' 'acceptEdits' \
              '--verbose'"
         );
-        // An Antigravity agent that says nothing runs in auto mode.
+        // An Antigravity agent that says nothing is stopped by nothing.
         assert_eq!(
             line(&agents, "neon"),
-            "'agy' '--model' 'gemini-4-neon-high' '--effort' 'xhigh' '--mode' 'auto'"
+            "'agy' '--model' 'gemini-4-neon-high' '--effort' 'xhigh' \
+             '--dangerously-skip-permissions'"
         );
-        assert_eq!(
-            line(&agents, "loose"),
-            "'agy' '--dangerously-skip-permissions'"
-        );
+        assert_eq!(line(&agents, "careful"), "'agy' '--mode' 'auto'");
         let neon = agents.get(&AgentName::parse("neon").unwrap()).unwrap();
         assert_eq!(
             agents.harness_of(neon).key_file(),

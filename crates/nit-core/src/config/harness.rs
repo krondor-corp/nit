@@ -124,10 +124,12 @@ impl Provider {
     }
 
     /// The arguments for what the agent may do without asking; with
-    /// nothing said, the harness's own way for Claude Code, and `auto`
+    /// nothing said, the harness's own way for Claude Code, and `all`
     /// for Antigravity. `None` when the harness can't be run so:
     /// Antigravity has no hook that says it is waiting on a person, so
-    /// its workers may not be ones that ask.
+    /// its workers may not be ones that ask; and since even its auto
+    /// mode stops on what it judges unsafe, unheard, a worker that says
+    /// nothing is one nothing stops.
     pub fn permission_args(self, permissions: Option<Permissions>) -> Option<Vec<String>> {
         let args: &[&str] = match (self, permissions) {
             (Provider::ClaudeCode, None) => &[],
@@ -139,8 +141,10 @@ impl Provider {
             (Provider::ClaudeCode, Some(Permissions::All)) => {
                 &["--permission-mode", "bypassPermissions"]
             }
-            (Provider::Antigravity, None | Some(Permissions::Auto)) => &["--mode", "auto"],
-            (Provider::Antigravity, Some(Permissions::All)) => &["--dangerously-skip-permissions"],
+            (Provider::Antigravity, Some(Permissions::Auto)) => &["--mode", "auto"],
+            (Provider::Antigravity, None | Some(Permissions::All)) => {
+                &["--dangerously-skip-permissions"]
+            }
             (Provider::Antigravity, Some(Permissions::Ask | Permissions::Edits)) => return None,
         };
         Some(args.iter().map(|arg| arg.to_string()).collect())
@@ -620,7 +624,7 @@ mod tests {
 
         // Antigravity can't say it is waiting, so it never is.
         let agy = |p| Provider::Antigravity.permission_args(p);
-        assert_eq!(agy(None).unwrap(), ["--mode", "auto"]);
+        assert_eq!(agy(None).unwrap(), ["--dangerously-skip-permissions"]);
         assert_eq!(agy(Some(Permissions::Auto)).unwrap(), ["--mode", "auto"]);
         assert_eq!(
             agy(Some(Permissions::All)).unwrap(),
