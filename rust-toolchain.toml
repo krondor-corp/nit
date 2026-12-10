@@ -3,3 +3,5 @@
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
+# The web app (crates/nit-web).
+targets = ["wasm32-unknown-unknown"]

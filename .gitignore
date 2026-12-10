@@ -9,3 +9,7 @@
 # The doc site, built
 wiki/_site/
 wiki/.jekyll-cache/
+
+# The web app, built (make web)
+crates/nit-web/dist/
+crates/nit-web/target/

@@ -206,6 +206,20 @@ on_create = "npm install"  # run in a new worktree, after the copy
 agent = "opus"             # which agent works on this repo
 ```
 
+## The web app
+
+```bash
+nit web               # prints a link, and opens it where you are
+nit web --no-open     # only prints it
+```
+
+Your workers by repo, each worker's threads, and each thread as a
+conversation to answer in, in a browser. `nit web` listens on a loopback
+port until stopped, and passes to the daemon only what carries the
+token in the link it prints. The link opens with `$BROWSER`, else `rex
+open` in a Rex block, else the desktop's opener: in a Rex terminal on
+another machine, Rex forwards the port to the machine you are at.
+
 ## Reviewing work
 
 `nit` alone opens the terminal UI, on one repo: the one you run it in,
@@ -422,7 +436,8 @@ progresses is not built yet.
 | `crates/nit` | The `nit` binary: the commands, and `nit serve` |
 | `crates/nit-core` | Worktrees, harnesses and agents, paths. Synchronous. |
 | `crates/nit-api` | The typed contract for every procedure |
-| `crates/nit-server` | The daemon, as a library: keys, repos, workers, the multiplexer contract, `/rpc`, `/mcp` |
+| `crates/nit-server` | The daemon, as a library: keys, repos, workers, the multiplexer contract, `/rpc`, `/mcp`, the web app's files |
+| `crates/nit-web` | The web app (Yew, built by Trunk with `make web`) |
 
 ## Development
 

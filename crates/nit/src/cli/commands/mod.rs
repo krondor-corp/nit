@@ -11,6 +11,7 @@ mod serve;
 mod spawn;
 mod tui;
 mod version;
+mod web;
 mod worker;
 mod worktree;
 
@@ -25,6 +26,7 @@ pub use serve::Serve;
 pub use spawn::Spawn;
 pub use tui::Tui;
 pub use version::Version;
+pub use web::Web;
 pub use worker::Worker;
 pub use worktree::Worktree;
 

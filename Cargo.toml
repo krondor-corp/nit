@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/nit", "crates/nit-api", "crates/nit-core", "crates/nit-server"]
+# The web app: a wasm32 Yew app built by Trunk (`make web`), its own
+# workspace, kept out of the host build. nit-server embeds what it builds.
+exclude = ["crates/nit-web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -58,6 +61,10 @@ clap = { version = "4", features = ["derive", "env"] }
 colored = "2"
 directories = "5"
 tempfile = "3"
+
+# The web app's files, built into the daemon
+rust-embed = "8.5"
+mime_guess = "2"
 
 # Terminal UI
 ratatui = "0.30"

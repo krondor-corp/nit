@@ -195,11 +195,24 @@ async fn an_agent_reads_a_refusal_as_a_tool_result_it_can_act_on() {
 }
 
 #[tokio::test]
-async fn there_are_no_pages_only_a_line_saying_what_this_is() {
+async fn any_other_page_is_the_web_app_or_says_it_is_not_built() {
     let server = server().await;
-    let root = server.get("/").await;
-    assert_eq!(root.status, StatusCode::OK);
-    assert!(root.body.contains("Use the nit CLI"), "{}", root.body);
+    // The app's page URLs are its own: each is its index (when `make web`
+    // has built it), else a line saying how to build it.
+    for path in ["/", "/w/app/main", "/index.html"] {
+        let page = server.get(path).await;
+        match page.status {
+            StatusCode::OK => assert_eq!(
+                page.content_type.as_deref(),
+                Some("text/html; charset=utf-8"),
+                "{path}"
+            ),
+            StatusCode::SERVICE_UNAVAILABLE => {
+                assert!(page.body.contains("make web"), "{path}: {}", page.body)
+            }
+            other => panic!("{path}: {other}"),
+        }
+    }
 
     // A GET on an API path is refused: those routes are POST-only.
     for path in ["/rpc", "/mcp"] {
@@ -209,22 +222,24 @@ async fn there_are_no_pages_only_a_line_saying_what_this_is() {
             "{path}"
         );
     }
-    // Sign-in is gone with everything else that was a page.
-    for path in ["/auth/login", "/auth/device", "/docs", "/index.html"] {
-        assert_eq!(
-            server.get(path).await.status,
-            StatusCode::NOT_FOUND,
-            "{path}"
-        );
-    }
 }
 
 #[tokio::test]
-async fn every_response_forbids_a_browser_from_loading_anything() {
+async fn the_app_may_run_only_its_own_scripts_and_the_api_may_run_nothing() {
     let server = server().await;
-    for path in ["/", "/_status/healthz", "/nope"] {
+    let app = server
+        .get("/")
+        .await
+        .content_security_policy
+        .expect("the app has a policy");
+    assert!(
+        app.starts_with("default-src 'none'; script-src 'self'"),
+        "{app}"
+    );
+    assert!(!app.contains("unsafe-inline"), "{app}");
+    for path in ["/_status/healthz", "/rpc"] {
         let policy = server
-            .get(path)
+            .post(path, json!({}), &[])
             .await
             .content_security_policy
             .unwrap_or_else(|| panic!("{path} has no policy"));
@@ -233,4 +248,48 @@ async fn every_response_forbids_a_browser_from_loading_anything() {
             "{path}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_browser_is_answered_only_from_nit_s_own_page_on_loopback() {
+    let server = server().await;
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "repo_ls", "params": {} });
+
+    let own = server
+        .post(
+            "/rpc",
+            call.clone(),
+            &[
+                ("host", "localhost:4180"),
+                ("origin", "http://localhost:4180"),
+                ("sec-fetch-site", "same-origin"),
+            ],
+        )
+        .await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+
+    let forged = server
+        .post(
+            "/rpc",
+            call.clone(),
+            &[
+                ("host", "localhost:4180"),
+                ("origin", "https://evil.example"),
+                ("sec-fetch-site", "cross-site"),
+            ],
+        )
+        .await;
+    assert_eq!(forged.status, StatusCode::FORBIDDEN);
+
+    let rebound = server
+        .post(
+            "/rpc",
+            call,
+            &[
+                ("host", "evil.example:4180"),
+                ("origin", "http://evil.example:4180"),
+            ],
+        )
+        .await;
+    assert_eq!(rebound.status, StatusCode::FORBIDDEN);
 }

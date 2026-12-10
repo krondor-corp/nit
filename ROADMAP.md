@@ -53,8 +53,16 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   version from them and writes CHANGELOG.md, and merging it tags, tests,
   builds and publishes, for Linux x86_64 and macOS arm64. `install.sh`
   installs or pins a release and restarts a background daemon onto it.
-- **No web client, no accounts, no document or skills store.** Context
-  and skills live in repos; plans live in Linear.
+- **A web app, local, beside the TUI** (decided 2026-12-10, replacing
+  "no web client"): a Yew app (`crates/nit-web`, as zim's and jig's
+  are) built into the daemon and served on its socket, over the same
+  procedures. A browser reaches it through `nit web`: a loopback port,
+  relayed to the socket for whoever holds the token it prints, opened
+  where you are (`$BROWSER`, `rex open`, which forwards a loopback link
+  to the Rex client). The daemon itself still listens on its socket
+  only, and answers a browser only from its own pages on loopback.
+- **No accounts, no document or skills store.** Context and skills live
+  in repos; plans live in Linear.
 
 Deferred, not dropped: several machines each picking up work, and one
 view across them. Every command being a procedure over HTTP is what
@@ -139,6 +147,13 @@ the workers ends the one under the cursor (session and worktree,
 uncommitted work and all; its branch and threads stay), as a merged PR
 would. It remembers its repo and the worker in each.
 
+**The web app** (`nit web`, 2026-12-10, first cut). Every worker by
+repo, with what it is doing, its PR, its last commit and what is back
+with you; a worker's threads by whose move it is; a thread as a
+conversation (Markdown, with any HTML in it shown as text), answered or
+reopened from a box, and a new thread on a worker. It reads again every
+few seconds, as the TUI does each second.
+
 **Tests.** `make check`: unit tests, the server through its real router
 and jobs against stand-in Linear and GitHub, and the semantics suite (a
 real daemon, real tmux, the real hooks and MCP bridge, a mock agent in
@@ -164,6 +179,23 @@ iteration first: no root, no service.
 - **What a host needs**: `gh auth login`, Claude logged in (or an API
   key), `nit config agent setup`, the Linear key file. Worth a `nit
   doctor` that checks all of it.
+
+### The web app, next
+
+In order: a stream of changes from the daemon (`GET /events`, from
+thread events and worker state) in place of reading again, for the app
+and the TUI both; a worker's changes as structured diffs from a
+procedure, with threads placed on their lines (the TUI parses raw
+diffs itself today, which the app would have to repeat); reviews (start,
+comment on lines, send); new work (a task or an issue, as `S`);
+editing the config and the prompt (`config_get`/`config_set`); serving
+it on the tailnet (deferred 2026-12-10: `nit web` and `rex open` do for
+now), as Rex is here, by `tailscale serve` to a socket of the app's own,
+answered only for your Tailscale login and from the `ts.net` origin
+(to verify first: that Serve drops identity headers a client sends).
+Where a
+thread's status is worked out (`Doing`, `Group`) is in both clients
+today: a crate they share would hold it.
 
 ### 2. Stacks (to try in the playground; not decided)
 
@@ -356,7 +388,8 @@ you, stale reads, and its copy. Left, in the order I would take them:
 
 ## Not doing
 
-- A web client; accounts; a shared server.
+- Accounts; a shared server; a web client for other people or other
+  machines' nits.
 - Carrying a terminal through nit: you attach to a worker's session in
   its multiplexer.
 - Being an issue tracker or a document store.

@@ -4,6 +4,8 @@
 //! tests in `tests/` can build a command's context themselves as well
 //! as run the binary.
 
+pub mod browser;
 pub mod cli;
 pub mod context;
 pub mod tui;
+pub mod web;

@@ -50,3 +50,23 @@ jobs:
           git config --global user.email "ci@nit.invalid"
           git config --global init.defaultBranch main
       - run: cargo test --locked
+
+  # The web app (crates/nit-web) is its own workspace: the jobs above
+  # don't see it.
+  web:
+    name: web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/nit-web
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+      - run: make web-check
+      - run: make web
