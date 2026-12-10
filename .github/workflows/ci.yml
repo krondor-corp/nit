@@ -1,51 +1,52 @@
 name: CI
 
+# What `make check` runs, on every PR and every push to main. The
+# toolchain is rust-toolchain.toml's.
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   lint:
-    name: Lint & Format
+    name: fmt, clippy, migrations
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        with:
+          # Tags, for bin/check-migrations.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Run clippy
-        run: cargo clippy --all-targets -- -D warnings
+      - run: make fmt
+      - run: make clippy
+      - run: make migrations
 
   test:
-    name: Test
+    name: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
-
-      # The semantics suite runs a real daemon with workers in tmux.
-      - name: Install tmux
-        run: sudo apt-get update && sudo apt-get install -y tmux
-
-      - name: Configure git
+      # The semantics suite runs a real daemon in real tmux, and makes
+      # commits in scratch repos.
+      - name: tmux and git
         run: |
-          git config --global user.email "test@example.com"
-          git config --global user.name "Test User"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tmux
+          git config --global user.name "nit CI"
+          git config --global user.email "ci@nit.invalid"
           git config --global init.defaultBranch main
-
-      - name: Run tests
-        run: cargo test --locked
+      - run: cargo test --locked

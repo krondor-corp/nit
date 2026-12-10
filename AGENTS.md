@@ -8,7 +8,7 @@ decided, and what is next.
 ## Quick reference
 
 ```bash
-make check      # fmt, clippy, tests
+make check      # fmt, clippy, released migrations unchanged, tests
 make test
 make dev        # the daemon in the foreground, restarted on change
 cargo run -p nit -- <args>
@@ -60,6 +60,19 @@ matter most:
 Some conventions are recorded as `NOTE(canonical)` doc comments on the
 code they govern. Search for that before adding a new way to do something
 that already has one.
+
+## Commits and releases
+
+- **Commits are conventional**: `feat(tui): …`, `fix: …`, `feat!: …`
+  for a breaking change, else `refactor`, `docs`, `test`, `chore`, `ci`.
+  The release PR bumps the version from them (before 1.0, breaking
+  bumps the minor version, a feature or fix the patch), and only
+  `feat`, `fix` and breaking commits make a release. The rest of the
+  subject is written as before.
+- **A released migration is never changed** (`make check` refuses it):
+  a schema change is a new migration.
+- Releasing is merging the open `chore(release)` PR:
+  [docs/RELEASING.md](docs/RELEASING.md).
 
 ## When a decision changes
 

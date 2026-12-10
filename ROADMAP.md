@@ -38,9 +38,16 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   prompt. Nothing is read from a repo (no `nit.toml`, 2026-11-30).
   Secrets are not config: the Linear key is a file the config names, or
   the daemon's environment; GitHub's is `gh`'s.
-- **The schema is one initial migration while nit has one user**, who
-  wipes and resets at will (2026-11-30): a change is made to it, not
-  added after it, until there is data worth keeping.
+- **Migrations are append-only from the first release** (2026-12-10,
+  replacing one initial migration edited in place, 2026-11-30): a host's
+  database has applied every migration its release has, so a released
+  migration is never changed, and a schema change is a new migration.
+  `make check` refuses an edit to one (`bin/check-migrations`).
+- **Released as binaries from GitHub** (2026-12-10). Commits are
+  conventional (`feat:`, `fix:`, `feat!:`); a release PR bumps the
+  version from them and writes CHANGELOG.md, and merging it tags, tests,
+  builds and publishes. Linux x86_64 only, for now. `install.sh`
+  installs or pins a release and restarts a background daemon onto it.
 - **No web client, no accounts, no document or skills store.** Context
   and skills live in repos; plans live in Linear.
 
@@ -137,9 +144,9 @@ real: real Claude, a real GitHub remote, a Linear project.
 
 ### 1. Running it on target hosts
 
-Locally compiled binaries (`make install`), on the machines that will
-run work, as the user who runs it. Fast iteration first: no root, no
-service.
+Released binaries (`install.sh`), on the machines that will run work,
+as the user who runs it; `make install` for a build of a checkout. Fast
+iteration first: no root, no service.
 
 - **Prove the real paths**, in the playground then on a host: Linear
   pickup end to end; a GitHub review thread in and the answer out; a

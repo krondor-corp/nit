@@ -1,99 +1,95 @@
-name: Create Release PR
+name: Release PR
 
-# Run by hand (Actions → Create Release PR → Run workflow), saying how
-# far to bump. It opens a PR that bumps the version; merging it tags the
-# release (release-tag.yml), and the tag builds it (release.yml).
-#
-# jig's works out the bump from conventional-commit prefixes. nit's
-# commits don't use them, so it is asked.
+# Keeps one open PR, from `release/next`, that would release what is on
+# main: the version bumped from the conventional commits since the last
+# release (git-cliff, cliff.toml) and CHANGELOG.md. Merging it releases
+# (release.yml). Before the first release it proposes v0.1.0 as is.
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      bump:
-        description: 'How far to bump the version'
-        required: true
-        default: patch
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
 
 jobs:
   release-pr:
-    name: Create/Update Release PR
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
 
-      - name: Configure git
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: git-cliff
+
+      - name: What would be released
+        id: next
+        run: |
+          current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -n "$last" ] && ! git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
+            # Cargo.toml names a version not yet tagged: a release was
+            # just merged and release.yml is tagging it.
+            echo "v$current is merged and not yet tagged; nothing to propose"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$last" ]; then
+            next=$current
+          else
+            next=$(git cliff --bumped-version 2>/dev/null)
+            next=${next#v}
+            if [ "$next" = "${last#v}" ]; then
+              echo "no feat, fix or breaking commits since $last"
+              echo "version=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          echo "proposing v$next (last release: ${last:-none})"
+
+      - name: Bump and write the changelog
+        if: steps.next.outputs.version != ''
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Bump the version
-        id: bump
-        run: |
-          # The workspace's version: the one every crate takes.
-          CURRENT=$(grep '^version = ' Cargo.toml | head -1 | cut -d'"' -f2)
-          MAJOR=$(echo "$CURRENT" | cut -d. -f1)
-          MINOR=$(echo "$CURRENT" | cut -d. -f2)
-          PATCH=$(echo "$CURRENT" | cut -d. -f3)
-          case "${{ inputs.bump }}" in
-            major) NEW="$((MAJOR + 1)).0.0" ;;
-            minor) NEW="${MAJOR}.$((MINOR + 1)).0" ;;
-            patch) NEW="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
-          esac
-          echo "$CURRENT -> $NEW"
-
-          if git rev-parse "v$NEW" >/dev/null 2>&1; then
-            echo "::error::v$NEW is already tagged"
-            exit 1
-          fi
-
-          sed -i "s/^version = \"$CURRENT\"/version = \"$NEW\"/" Cargo.toml
-          # Only the workspace's own crates: the rest of Cargo.lock is
-          # held where it is (see Cargo.toml on Apalis).
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B release/next
+          # The workspace's version, which every crate takes.
+          sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
+          # Only the workspace's own entries in Cargo.lock: a plain
+          # `cargo update` would move Apalis off the versions it needs.
           cargo update --workspace
+          git cliff --tag "v$VERSION" -o CHANGELOG.md
+          git add Cargo.toml Cargo.lock CHANGELOG.md
+          git commit -m "chore(release): v$VERSION"
+          git push --force origin release/next
 
-          echo "version=$NEW" >> "$GITHUB_OUTPUT"
-
-      - name: Push the release branch
-        run: |
-          git checkout -B release-automation
-          git add Cargo.toml Cargo.lock
-          git commit -m "chore: release v${{ steps.bump.outputs.version }}"
-          git push -u origin release-automation --force
-
-      - name: Create or update PR
+      - name: Open or update the PR
+        if: steps.next.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.bump.outputs.version }}
+          VERSION: ${{ steps.next.outputs.version }}
         run: |
-          BODY="Bumps nit to **v$VERSION**.
-
-          When this is merged:
-          1. \`v$VERSION\` is tagged (release-tag.yml).
-          2. Binaries are built for Linux x86_64 and macOS arm64 (release.yml).
-          3. A GitHub release is published with them, and notes of what changed since the last.
-
-          Keep the merge commit's title as it is: the tag is made for a commit that says \`chore: release v\`."
-
-          PR=$(gh pr list --head release-automation --base main --json number --jq '.[0].number')
-          if [ -z "$PR" ]; then
-            gh pr create --base main --head release-automation \
-              --title "chore: release v$VERSION" --body "$BODY"
+          notes=$(git cliff --unreleased --tag "v$VERSION" --strip all)
+          body=$(printf '%s\n\n%s\n\n%s\n' \
+            "Merging this releases **nit v$VERSION**: release.yml tags it, builds the Linux x86_64 binary and publishes the GitHub release." \
+            "$notes" \
+            "Opened by release-pr.yml. CI does not run on a PR the workflow token opens: close and reopen it to run CI.")
+          pr=$(gh pr list --head release/next --base main --state open --json number --jq '.[0].number')
+          if [ -z "$pr" ]; then
+            gh pr create --base main --head release/next --title "chore(release): v$VERSION" --body "$body"
           else
-            gh pr edit "$PR" --title "chore: release v$VERSION" --body "$BODY"
+            gh pr edit "$pr" --title "chore(release): v$VERSION" --body "$body"
           fi

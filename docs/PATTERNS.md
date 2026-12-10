@@ -79,7 +79,8 @@ binary as the commands, and it is always what does the work.
   checked type and a row that doesn't parse fails where it is read.
 - **Migrations** are `YYYYMMDDHHMMSS_<verb>_<table>.up.sql`, one per
   table, each opening with a comment on why. Ids are UUIDs as TEXT,
-  timestamps RFC 3339 TEXT. The schema may always start fresh.
+  timestamps RFC 3339 TEXT. **A released migration is never changed**:
+  a schema change is a new migration after it (`make migrations`).
 
 ## Models
 
