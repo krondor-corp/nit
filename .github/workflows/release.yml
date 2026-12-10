@@ -79,7 +79,7 @@ jobs:
             os: ubuntu-22.04
           # Apple silicon.
           - platform: aarch64-darwin
-            os: macos-14
+            os: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
