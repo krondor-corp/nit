@@ -6,7 +6,7 @@ members = ["crates/nit", "crates/nit-api", "crates/nit-core", "crates/nit-server
 exclude = ["crates/nit-web"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/krondor-corp/nit"
