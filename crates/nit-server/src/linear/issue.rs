@@ -12,7 +12,7 @@ use super::document::DocumentSlug;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blocker {
     pub id: IssueId,
-    /// Whether it is finished: completed or canceled.
+    /// Whether it is finished: completed, canceled or duplicate.
     pub done: bool,
 }
 

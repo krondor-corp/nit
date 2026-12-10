@@ -22,6 +22,8 @@ pub enum IssueState {
     Started,
     Completed,
     Canceled,
+    /// Marked a duplicate of another issue; done with, like canceled.
+    Duplicate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,7 +33,7 @@ impl fmt::Display for IssueStateParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "`{}` is not one of `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`",
+            "`{}` is not one of `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`, `duplicate`",
             self.0
         )
     }
@@ -57,6 +59,7 @@ impl IssueState {
             IssueState::Started => "started",
             IssueState::Completed => "completed",
             IssueState::Canceled => "canceled",
+            IssueState::Duplicate => "duplicate",
         }
     }
 
@@ -71,7 +74,10 @@ impl IssueState {
 
     /// Done with, one way or the other: it blocks nothing.
     pub const fn is_done(self) -> bool {
-        matches!(self, IssueState::Completed | IssueState::Canceled)
+        matches!(
+            self,
+            IssueState::Completed | IssueState::Canceled | IssueState::Duplicate
+        )
     }
 }
 
@@ -92,6 +98,7 @@ impl FromStr for IssueState {
             "started" => Ok(IssueState::Started),
             "completed" => Ok(IssueState::Completed),
             "canceled" => Ok(IssueState::Canceled),
+            "duplicate" => Ok(IssueState::Duplicate),
             other => Err(IssueStateParseError(other.to_string())),
         }
     }
@@ -107,6 +114,7 @@ mod tests {
             IssueState::Triage,
             IssueState::Started,
             IssueState::Canceled,
+            IssueState::Duplicate,
         ] {
             assert_eq!(state.as_str().parse::<IssueState>(), Ok(state));
             assert_eq!(serde_json::to_value(state).unwrap(), state.as_str());
@@ -120,5 +128,6 @@ mod tests {
         assert!(!IssueState::Started.is_before_started());
         assert!(!IssueState::Completed.is_before_started());
         assert!(IssueState::Canceled.is_done());
+        assert!(IssueState::Duplicate.is_done());
     }
 }
