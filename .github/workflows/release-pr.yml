@@ -37,13 +37,14 @@ jobs:
         run: |
           current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-          if [ -n "$last" ] && ! git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
-            # Cargo.toml names a version not yet tagged: a release was
-            # just merged and release.yml is tagging it.
-            echo "v$current is merged and not yet tagged; nothing to propose"
-            echo "version=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          # A release PR's merge (as release.yml knows one): release.yml
+          # is tagging it, and the tag may not be there yet.
+          case "$(git log -1 --format=%B)" in
+            *release/next*|*"chore(release): v$current"*)
+              echo "v$current was just merged; release.yml releases it"
+              echo "version=" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
           if [ -z "$last" ]; then
             echo "first=true" >> "$GITHUB_OUTPUT"
             next=$current
