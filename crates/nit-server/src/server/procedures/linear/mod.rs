@@ -50,7 +50,6 @@ impl Found {
             url: issue.url,
             branch_name: issue.branch_name,
             state: issue.state,
-            state_type: issue.state_type,
             priority: issue.priority,
             team: issue.team.to_string(),
             project: issue.project,

@@ -2,7 +2,7 @@
 //! new Linear issue (for one of the repo's pickup rules, or none), or one
 //! of its issues.
 
-use nit_api::linear::StateKind;
+use nit_api::linear::IssueState;
 use nit_api::pickup::{PickupDecision, PickupIssue, PickupRepo};
 
 /// A line of the new-work screen.
@@ -34,7 +34,7 @@ pub struct NewWork {
     /// Whether what it starts opens its PR as a draft, heard only while
     /// a draft (else ready for review).
     pub draft: bool,
-    /// A task's agent, or a new issue's status then rule, before your
+    /// A task's agent, or a new issue's state then rule, before your
     /// editor.
     pub wizard: Option<Wizard>,
 }
@@ -44,16 +44,19 @@ pub struct NewWork {
 pub enum Wizard {
     /// Choosing the agent for a task on `branch`.
     Agent { branch: String, at: usize },
-    /// Choosing its status, among the team's states.
-    Status { at: usize },
-    /// Choosing its rule (the repo's, then none), in `status`.
-    Rule { status: Option<String>, at: usize },
+    /// Choosing its state, among those the team has.
+    State { at: usize },
+    /// Choosing its rule (the repo's, then none), in `state`.
+    Rule {
+        state: Option<IssueState>,
+        at: usize,
+    },
 }
 
-/// What a filing comes to, before your editor: its status and its rule.
+/// What a filing comes to, before your editor: its state and its rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chosen {
-    pub status: Option<String>,
+    pub state: Option<IssueState>,
     pub rule: Option<usize>,
 }
 
@@ -104,8 +107,8 @@ impl NewWork {
             .min(self.board.issues.len() + 1);
     }
 
-    /// Start filing a new issue: on its status, at the team's first
-    /// unstarted one; straight to its rule if the team's states aren't
+    /// Start filing a new issue: on its state, at unstarted; straight
+    /// to its rule if the team's states aren't
     /// known.
     pub fn start_issue(&mut self) -> Option<Chosen> {
         let states = &self.board.states;
@@ -114,28 +117,21 @@ impl NewWork {
         }
         let at = states
             .iter()
-            .position(|s| s.kind == StateKind::Unstarted)
+            .position(|s| *s == IssueState::Unstarted)
             .unwrap_or(0);
-        self.wizard = Some(Wizard::Status { at });
+        self.wizard = Some(Wizard::State { at });
         None
     }
 
-    /// Its rule next, in `status`: unless pickup never takes an issue
+    /// Its rule next, in `state`: unless pickup never takes an issue
     /// there, or the repo has no rules, when it is done.
-    fn ask_rule(&mut self, status: Option<String>) -> Option<Chosen> {
-        let picked_up = match &status {
-            None => true,
-            Some(name) => self
-                .board
-                .states
-                .iter()
-                .any(|s| &s.name == name && s.kind == StateKind::Unstarted),
-        };
+    fn ask_rule(&mut self, state: Option<IssueState>) -> Option<Chosen> {
+        let picked_up = state.is_none_or(|s| s == IssueState::Unstarted);
         if !picked_up || self.board.rules.is_empty() {
             self.wizard = None;
-            return Some(Chosen { status, rule: None });
+            return Some(Chosen { state, rule: None });
         }
-        self.wizard = Some(Wizard::Rule { status, at: 0 });
+        self.wizard = Some(Wizard::Rule { state, at: 0 });
         None
     }
 
@@ -170,7 +166,7 @@ impl NewWork {
     pub fn choices(&self) -> usize {
         match &self.wizard {
             Some(Wizard::Agent { .. }) => self.agents.len(),
-            Some(Wizard::Status { .. }) => self.board.states.len(),
+            Some(Wizard::State { .. }) => self.board.states.len(),
             Some(Wizard::Rule { .. }) => self.board.rules.len() + 1,
             None => 0,
         }
@@ -178,7 +174,7 @@ impl NewWork {
 
     pub fn wizard_move(&mut self, by: isize) {
         let last = self.choices().saturating_sub(1);
-        if let Some(Wizard::Agent { at, .. } | Wizard::Status { at } | Wizard::Rule { at, .. }) =
+        if let Some(Wizard::Agent { at, .. } | Wizard::State { at } | Wizard::Rule { at, .. }) =
             &mut self.wizard
         {
             *at = at.saturating_add_signed(by).min(last);
@@ -194,14 +190,14 @@ impl NewWork {
                 let agent = self.agents.get(at).cloned().unwrap_or_default();
                 Some(Done::Task { branch, agent })
             }
-            Wizard::Status { at } => {
-                let status = self.board.states.get(at).map(|s| s.name.clone());
-                self.ask_rule(status).map(Done::Issue)
+            Wizard::State { at } => {
+                let state = self.board.states.get(at).copied();
+                self.ask_rule(state).map(Done::Issue)
             }
-            Wizard::Rule { status, at } => {
+            Wizard::Rule { state, at } => {
                 self.wizard = None;
                 let rule = (at < self.board.rules.len()).then_some(at + 1);
-                Some(Done::Issue(Chosen { status, rule }))
+                Some(Done::Issue(Chosen { state, rule }))
             }
         }
     }
@@ -214,14 +210,14 @@ impl NewWork {
                 self.branch = Some(branch);
                 None
             }
-            Some(Wizard::Rule { status, .. }) if !self.board.states.is_empty() => {
+            Some(Wizard::Rule { state, .. }) if !self.board.states.is_empty() => {
                 let at = self
                     .board
                     .states
                     .iter()
-                    .position(|s| Some(&s.name) == status.as_ref())
+                    .position(|s| Some(*s) == state)
                     .unwrap_or(0);
-                Some(Wizard::Status { at })
+                Some(Wizard::State { at })
             }
             _ => None,
         };
@@ -256,7 +252,7 @@ impl NewWork {
 
 #[cfg(test)]
 mod tests {
-    use nit_api::pickup::{RuleInfo, StateInfo};
+    use nit_api::pickup::RuleInfo;
 
     use super::*;
 
@@ -264,7 +260,7 @@ mod tests {
         PickupIssue {
             identifier: identifier.to_string(),
             title: String::new(),
-            state: "Todo".to_string(),
+            state: IssueState::Unstarted,
             decision: match agent {
                 Some(agent) => PickupDecision::Take {
                     rule: 1,
@@ -287,16 +283,7 @@ mod tests {
                 says: "bot".into(),
                 alternatives: 0,
             }],
-            states: vec![
-                StateInfo {
-                    name: "Backlog".into(),
-                    kind: StateKind::Backlog,
-                },
-                StateInfo {
-                    name: "Todo".into(),
-                    kind: StateKind::Unstarted,
-                },
-            ],
+            states: vec![IssueState::Backlog, IssueState::Unstarted],
         };
         NewWork::new(
             "app".to_string(),
@@ -318,27 +305,27 @@ mod tests {
     }
 
     #[test]
-    fn a_new_issue_asks_its_status_then_its_rule_unless_pickup_never_takes_it_there() {
+    fn a_new_issue_asks_its_state_then_its_rule_unless_pickup_never_takes_it_there() {
         let mut work = new_work();
         assert_eq!(work.start_issue(), None);
-        assert_eq!(work.wizard, Some(Wizard::Status { at: 1 }), "on Todo");
+        assert_eq!(work.wizard, Some(Wizard::State { at: 1 }), "on unstarted");
         assert_eq!(work.wizard_next(), None);
         assert_eq!(work.choices(), 2, "rule 1, and none");
         assert_eq!(
             work.wizard_next(),
             Some(Done::Issue(Chosen {
-                status: Some("Todo".into()),
+                state: Some(IssueState::Unstarted),
                 rule: Some(1)
             }))
         );
 
-        // In Backlog, pickup never takes it: no rule is asked.
+        // In backlog, pickup never takes it: no rule is asked.
         work.start_issue();
         work.wizard_move(-1);
         assert_eq!(
             work.wizard_next(),
             Some(Done::Issue(Chosen {
-                status: Some("Backlog".into()),
+                state: Some(IssueState::Backlog),
                 rule: None
             }))
         );
@@ -347,7 +334,7 @@ mod tests {
         work.start_issue();
         work.wizard_next();
         work.wizard_back();
-        assert_eq!(work.wizard, Some(Wizard::Status { at: 1 }));
+        assert_eq!(work.wizard, Some(Wizard::State { at: 1 }));
         work.wizard_back();
         assert_eq!(work.wizard, None);
     }

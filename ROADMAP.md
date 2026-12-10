@@ -28,7 +28,12 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   started with.
 - **Linear, specifically.** No issue-provider layer. Issues and the
   Linear documents they link to are given to agents; nit is not a place
-  to write documents.
+  to write documents. An issue's state is one enum, `IssueState`:
+  Linear's fixed state `type` (triage, backlog, unstarted, started,
+  completed, canceled). A team's own named states stay inside the
+  Linear client, which finds the team's first state of a type when it
+  writes one. An opinionated workflow of nit's own, that tells In Review
+  from In Progress, is KRO-326.
 - **GitHub through the person's own login.** nit holds no token.
 - **Feedback is threads**, kept for good: your comments, GitHub review
   threads, the task itself. The agent must answer every thread it is

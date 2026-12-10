@@ -1,6 +1,6 @@
 //! The shapes Linear answers in. Ported from jig, with documents added.
 
-use nit_api::linear::StateKind;
+use nit_api::linear::IssueState;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -38,11 +38,10 @@ pub struct RawParentRef {
     pub title: String,
 }
 
+/// An issue's state: nit reads only its type.
 #[derive(Debug, Deserialize)]
 pub struct RawState {
-    pub name: String,
-    #[serde(rename = "type")]
-    pub state_type: StateKind,
+    pub r#type: IssueState,
 }
 
 #[derive(Debug, Deserialize)]

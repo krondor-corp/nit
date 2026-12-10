@@ -476,9 +476,7 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 );
                 issue["labels"] = json!({ "nodes": names });
                 issue["priority"] = input["priority"].clone();
-                if input["stateId"] == "state-backlog" {
-                    issue["state"] = json!({ "name": "Backlog", "type": "backlog" });
-                }
+                issue["state"] = linear_state(&input["stateId"]);
                 issue["assignee"] = assignee;
                 issue["inverseRelations"] = json!({ "nodes": [] });
                 issue["filed"] = input.clone();
@@ -487,23 +485,20 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                     "identifier": identifier,
                     "url": format!("https://linear.app/k/issue/{identifier}"),
                 } } })
-            } else if query.contains("query ListWorkflowStates") && filter["type"]["in"].is_array()
-            {
-                json!({ "workflowStates": { "nodes": [
-                    { "id": "state-progress", "name": "In Progress", "type": "started", "position": 1.0 },
-                    { "id": "state-todo", "name": "Todo", "type": "unstarted", "position": 1.0 },
-                    { "id": "state-backlog", "name": "Backlog", "type": "backlog", "position": 1.0 },
-                ] } })
             } else if query.contains("query ListWorkflowStates") {
-                json!({ "workflowStates": { "nodes": [
-                    { "id": "state-review", "name": "In Review", "type": "started", "position": 2.0 },
-                    { "id": "state-progress", "name": "In Progress", "type": "started", "position": 1.0 },
-                ] } })
+                // The team's states, of a type (`eq`) or of several (`in`).
+                let nodes: Vec<Value> = linear_states()
+                    .into_iter()
+                    .filter(|state| {
+                        filter["type"]["eq"] == state["type"]
+                            || filter["type"]["in"]
+                                .as_array()
+                                .is_some_and(|types| types.contains(&state["type"]))
+                    })
+                    .collect();
+                json!({ "workflowStates": { "nodes": nodes } })
             } else if query.contains("mutation UpdateIssueStatus") {
-                let state = match variables["stateId"].as_str() {
-                    Some("state-progress") => json!({ "name": "In Progress", "type": "started" }),
-                    other => json!({ "name": other, "type": "started" }),
-                };
+                let state = linear_state(&variables["stateId"]);
                 for issue in issues.lock().unwrap().iter_mut() {
                     if issue["id"] == variables["issueId"] {
                         issue["state"] = state.clone();
@@ -535,6 +530,26 @@ pub async fn linear(issues: Value, documents: Value) -> String {
 }
 
 /// An issue as Linear answers it.
+/// The stand-in team's states, in no particular order: two of the
+/// `started` type, In Progress first.
+fn linear_states() -> Vec<Value> {
+    vec![
+        json!({ "id": "state-review", "name": "In Review", "type": "started", "position": 2.0 }),
+        json!({ "id": "state-backlog", "name": "Backlog", "type": "backlog", "position": 1.0 }),
+        json!({ "id": "state-progress", "name": "In Progress", "type": "started", "position": 1.0 }),
+        json!({ "id": "state-todo", "name": "Todo", "type": "unstarted", "position": 1.0 }),
+    ]
+}
+
+/// The stand-in team's state with this `id`, as an issue has it.
+fn linear_state(id: &Value) -> Value {
+    let state = linear_states()
+        .into_iter()
+        .find(|state| state["id"] == *id)
+        .unwrap_or_else(|| panic!("the team has no state {id}"));
+    json!({ "id": state["id"], "name": state["name"], "type": state["type"] })
+}
+
 pub fn linear_issue(identifier: &str, title: &str, description: &str) -> Value {
     json!({
         "id": format!("uuid-{identifier}"),
@@ -546,13 +561,13 @@ pub fn linear_issue(identifier: &str, title: &str, description: &str) -> Value {
         "sortOrder": 0.0,
         "assignee": null,
         "branchName": format!("feature/{}-work", identifier.to_lowercase()),
-        "state": { "name": "Todo", "type": "unstarted" },
+        "state": { "id": "state-todo", "name": "Todo", "type": "unstarted" },
         "project": { "name": "app" },
         "team": { "key": "KRO" },
         "parent": null,
         "labels": { "nodes": [{ "name": "bot" }] },
         "inverseRelations": { "nodes": [
-            { "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "name": "Done", "type": "completed" } } }
+            { "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "id": "state-done", "name": "Done", "type": "completed" } } }
         ] },
         "documents": { "nodes": [] },
     })

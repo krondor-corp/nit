@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::Path;
 
 use clap::Args;
-use nit_api::linear::{IssueNew, IssueNewOutput};
+use nit_api::linear::{IssueNew, IssueNewOutput, IssueState};
 use nit_api::repos::RepoLs;
 
 use crate::cli::commands::ServerError;
@@ -41,10 +41,10 @@ pub struct New {
     /// Which of the rule's alternatives (`any`), counting from 1
     #[arg(long, requires = "rule")]
     pub alternative: Option<usize>,
-    /// Its status, as its team names it (`Backlog`); else the team's
-    /// first unstarted one. Pickup takes only an unstarted issue
+    /// Its state: triage, backlog, unstarted (the default) or started.
+    /// Pickup takes only an unstarted issue
     #[arg(long)]
-    pub status: Option<String>,
+    pub state: Option<IssueState>,
 }
 
 impl Op for New {
@@ -67,7 +67,7 @@ impl Op for New {
             description: self.description.clone(),
             rule: self.rule,
             alternative: self.alternative,
-            state: self.status.clone(),
+            state: self.state,
         })?))
     }
 }

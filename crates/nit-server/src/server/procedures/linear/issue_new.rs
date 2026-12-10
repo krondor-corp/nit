@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::linear::{IssueNewOutput, StateKind};
+use nit_api::linear::{IssueNewOutput, IssueState};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
 use nit_core::names::RepoName;
 
@@ -90,25 +90,12 @@ impl Procedure for IssueNew {
             me: &me.id,
         };
         // Pickup takes only what is unstarted.
-        let unstarted = match &self.state {
-            None => true,
-            Some(name) => {
-                let states = linear.states(&team).await?;
-                let state = states
-                    .iter()
-                    .find(|state| state.name.eq_ignore_ascii_case(name))
-                    .ok_or_else(|| {
-                        ProcedureError::InvalidParams(format!(
-                            "state: the team {team} has no open state `{name}`"
-                        ))
-                    })?;
-                state.kind == StateKind::Unstarted
-            }
-        };
-        if let (Some(n), false) = (self.rule, unstarted) {
+        let unstarted = self
+            .state
+            .is_none_or(|state| state == IssueState::Unstarted);
+        if let (Some(n), Some(state), false) = (self.rule, self.state, unstarted) {
             return Err(ProcedureError::InvalidParams(format!(
-                "rule {n}: pickup only takes an unstarted issue, and `{}` isn't one",
-                self.state.as_deref().unwrap_or_default()
+                "rule {n}: pickup only takes an unstarted issue, and `{state}` isn't unstarted"
             )));
         }
         let taken = repo.rule_for(&candidate).filter(|_| unstarted);

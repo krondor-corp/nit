@@ -18,7 +18,7 @@ query ListIssues($filter: IssueFilter, $first: Int) {
       priority
       sortOrder
       branchName
-      state { name type }
+      state { type }
       project { name }
       team { key }
       assignee { id name email }
@@ -27,7 +27,7 @@ query ListIssues($filter: IssueFilter, $first: Int) {
       inverseRelations {
         nodes {
           type
-          issue { identifier state { name type } }
+          issue { identifier state { type } }
         }
       }
       documents { nodes { slugId } }

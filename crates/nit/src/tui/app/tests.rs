@@ -347,28 +347,51 @@ fn a_review_is_thrown_away_only_by_x_twice_and_any_other_key_keeps_it() {
 }
 
 #[test]
-fn a_new_issue_asks_its_status_and_rule_then_opens_your_editor_on_its_header() {
+fn a_new_issue_asks_its_state_and_rule_then_opens_your_editor_on_its_header() {
     let mut app = app();
     let board: PickupRepo = serde_json::from_value(json!({
         "repo": "app", "issues": [],
         "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "bot", "alternatives": 0 }],
-        "states": [{ "name": "Backlog", "kind": "backlog" }, { "name": "Todo", "kind": "unstarted" }],
+        "states": ["backlog", "unstarted"],
     }))
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
     app.handle(Action::Down);
-    assert!(app.handle(Action::Open).is_none(), "status first");
-    assert!(app.handle(Action::Open).is_none(), "Todo: then its rule");
+    assert!(app.handle(Action::Open).is_none(), "state first");
+    assert!(
+        app.handle(Action::Open).is_none(),
+        "unstarted: then its rule"
+    );
     let outside = app.handle(Action::Open);
     let Some(Outside::Write { compose, template }) = outside else {
         panic!("{outside:?}");
     };
     assert_eq!(compose, Compose::FileIssue { repo: "app".into() });
     assert!(
-        template.starts_with("---\ntitle: \nstatus: Todo\nrule: 1\n---"),
+        template.starts_with("---\ntitle: \nstate: unstarted\nrule: 1\n---"),
         "{template}"
     );
     assert!(template.contains("1 → opus: bot"), "{template}");
+}
+
+#[test]
+fn enter_on_an_issue_a_worker_is_on_opens_that_worker_in_its_repo() {
+    let mut app = app();
+    app.feed.workers[2].issue = Some("KRO-7".into());
+    let board: PickupRepo = serde_json::from_value(json!({
+        "repo": "app",
+        "issues": [{ "identifier": "KRO-7", "title": "", "state": "started",
+                     "decision": "tracked", "branch": "z" }],
+    }))
+    .unwrap();
+    app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
+    app.handle(Action::Down);
+    app.handle(Action::Down);
+    assert!(app.handle(Action::Open).is_none());
+    assert!(app.new_work.is_none());
+    assert!(matches!(app.page, Page::Threads));
+    assert_eq!(app.repo.as_deref(), Some("zim"));
+    assert_eq!(app.worker().unwrap().branch, "z");
 }
 
 #[test]
