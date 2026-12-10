@@ -15,7 +15,7 @@ nit --version     # 0.1.0 (the commit it was built from)
 
 ## From a release
 
-Releases are built for Linux x86_64. As the account that will run nit:
+Releases are built for Linux x86_64 and macOS arm64 (Apple silicon). As the account that will run nit:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/krondor-corp/nit/main/install.sh | bash

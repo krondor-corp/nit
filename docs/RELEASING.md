@@ -6,7 +6,7 @@ published, by two workflows:
 | Workflow | When | What |
 |---|---|---|
 | `release-pr.yml` | every push to `main` (or run by hand) | keeps one PR open from `release/next`, `chore(release): vX.Y.Z`: the workspace's version bumped from the conventional commits since the last release, `Cargo.lock`'s own crates, and `CHANGELOG.md` |
-| `release.yml` | that PR lands on `main` | tags `vX.Y.Z`, runs the tests on it, builds `nit` for Linux x86_64 (on Ubuntu 22.04, for an older glibc), and publishes a GitHub release with the archive, its `.sha256`, and its section of `CHANGELOG.md` as the notes |
+| `release.yml` | that PR lands on `main` | tags `vX.Y.Z`, runs the tests on it on each platform, builds `nit` for Linux x86_64 (on Ubuntu 22.04, for an older glibc) and macOS arm64, and publishes a GitHub release with each archive, its `.sha256`, and its section of `CHANGELOG.md` as the notes |
 
 Tagging and building are one workflow because a tag pushed with the
 workflow's token starts no other workflow: no personal access token is

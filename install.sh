@@ -24,14 +24,17 @@ fail() { echo "${red}error:${plain} $1" >&2; exit 1; }
 
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64 | Linux-amd64) platform=x86_64-linux ;;
+    Darwin-arm64) platform=aarch64-darwin ;;
     *) fail "no release for $(uname -s) $(uname -m) yet; build it with \`make install\`" ;;
 esac
 
 command -v curl >/dev/null || fail "curl is needed"
 if command -v sha256sum >/dev/null; then
     sha256() { sha256sum "$@"; }
+elif command -v shasum >/dev/null; then
+    sha256() { shasum -a 256 "$@"; }
 else
-    fail "sha256sum is needed, to check what is downloaded"
+    fail "sha256sum or shasum is needed, to check what is downloaded"
 fi
 
 # Replacing the nit on PATH where it stands: a second copy elsewhere

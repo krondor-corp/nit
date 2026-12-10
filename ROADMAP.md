@@ -51,7 +51,7 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
 - **Released as binaries from GitHub** (2026-12-10). Commits are
   conventional (`feat:`, `fix:`, `feat!:`); a release PR bumps the
   version from them and writes CHANGELOG.md, and merging it tags, tests,
-  builds and publishes. Linux x86_64 only, for now. `install.sh`
+  builds and publishes, for Linux x86_64 and macOS arm64. `install.sh`
   installs or pins a release and restarts a background daemon onto it.
 - **No web client, no accounts, no document or skills store.** Context
   and skills live in repos; plans live in Linear.

@@ -12,7 +12,7 @@ it.
 
 ## Install
 
-The latest release (Linux x86_64), as the account that will run it:
+The latest release (Linux x86_64, macOS arm64), as the account that will run it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/krondor-corp/nit/main/install.sh | bash

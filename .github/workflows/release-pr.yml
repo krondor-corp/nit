@@ -96,7 +96,7 @@ jobs:
         run: |
           notes=$(bin/changelog notes "$VERSION")
           body=$(printf '%s\n\n%s\n\n%s\n' \
-            "Merging this releases **nit v$VERSION**: release.yml tags it, builds the Linux x86_64 binary and publishes the GitHub release." \
+            "Merging this releases **nit v$VERSION**: release.yml tags it, builds the Linux x86_64 and macOS arm64 binaries and publishes the GitHub release." \
             "$notes" \
             "The notes are CHANGELOG.md's section: edit it here to change them. Opened by release-pr.yml; its CI run waits for approval (Actions), as for any PR the workflow token opens.")
           pr=$(gh pr list --head release/next --base main --state open --json number --jq '.[0].number')

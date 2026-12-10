@@ -68,9 +68,18 @@ jobs:
   build:
     needs: tag
     if: needs.tag.outputs.tag != ''
-    # The oldest supported Ubuntu, so the binary needs no newer glibc
-    # than the hosts it runs on.
-    runs-on: ubuntu-22.04
+    name: build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the binary needs no newer
+          # glibc than the hosts it runs on.
+          - platform: x86_64-linux
+            os: ubuntu-22.04
+          # Apple silicon.
+          - platform: aarch64-darwin
+            os: macos-14
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,11 +87,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
 
-      # What is released passed the same tests as CI, on this commit.
+      # What is released passed the same tests as CI, on this commit and
+      # this platform.
       - name: tmux and git
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq tmux
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install --quiet tmux
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq tmux
+          fi
           git config --global user.name "nit CI"
           git config --global user.email "ci@nit.invalid"
           git config --global init.defaultBranch main
@@ -93,19 +107,25 @@ jobs:
       - name: Package
         env:
           TAG: ${{ needs.tag.outputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          name="nit-$TAG-x86_64-linux"
+          name="nit-$TAG-$PLATFORM"
           mkdir -p "dist/$name"
           cp target/release/nit README.md LICENSE "dist/$name/"
           cd dist
           # Owned by root in the archive, not the runner's uid.
-          tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          if [ "$RUNNER_OS" = macOS ]; then
+            tar --uid 0 --gid 0 --numeric-owner -czf "$name.tar.gz" "$name"
+            shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          else
+            tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name"
+            sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          fi
           "./$name/nit" --version
 
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
+          name: dist-${{ matrix.platform }}
           path: |
             dist/*.tar.gz
             dist/*.sha256
@@ -121,7 +141,8 @@ jobs:
           ref: ${{ needs.tag.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
-          name: dist
+          pattern: dist-*
+          merge-multiple: true
           path: dist
       - name: Publish
         env:
