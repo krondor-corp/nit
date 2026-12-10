@@ -15,13 +15,19 @@
 //! mux = "tmux"                        # where workers' sessions go: rex (if left out) or tmux
 //!
 //! [harnesses.work]
-//! provider = "claude-code"
+//! provider = "claude-code"            # or "antigravity" (`agy`), which has no config_dir
 //! config_dir = "~/.claude-work"       # the user's own, if left out
 //! bin = "claude"                      # the provider's own, if left out
+//!
+//! [harnesses.agy]
+//! provider = "antigravity"
+//! key_file = "~/.config/nit/gemini-key"   # its API key, read at each start
 //!
 //! [agents.opus]
 //! harness = "work"
 //! model = "opus"                      # the harness's own, if left out
+//! effort = "high"                     # low | medium | high | xhigh | max
+//! permissions = "auto"                # ask | edits | auto | all: what it does unasked
 //! args = ["--verbose"]                # added to every start
 //! env = { FOO = "bar" }               # set for the session
 //!
@@ -53,8 +59,8 @@ use serde::Deserialize;
 use crate::names::{AgentName, HarnessName, RepoName};
 use crate::sh;
 
-pub use agent::Agent;
-pub use harness::{Harness, HarnessError, Provider, Session, Version};
+pub use agent::{Agent, Effort, Permissions};
+pub use harness::{Harness, HarnessError, Provider, ProviderError, Session, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
 pub use pickup::{
@@ -97,6 +103,8 @@ struct HarnessEntry {
     bin: Option<String>,
     #[serde(default)]
     config_dir: Option<PathBuf>,
+    #[serde(default)]
+    key_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -195,10 +203,32 @@ impl Config {
             if bin.trim().is_empty() {
                 return Err(invalid(format!("harnesses.{name}: `bin` is empty")));
             }
+            if entry.config_dir.is_some() && entry.provider.config_env().is_none() {
+                return Err(invalid(format!(
+                    "harnesses.{name}: {} has no `config_dir` to set: it has one config, the \
+                     account's",
+                    entry.provider.title()
+                )));
+            }
             let config_dir = match entry.config_dir {
                 Some(dir) => Some(home_resolved(&dir).ok_or_else(|| {
                     invalid(format!(
                         "harnesses.{name}: `config_dir` starts with ~ and HOME is not set"
+                    ))
+                })?),
+                None => None,
+            };
+            if entry.key_file.is_some() && entry.provider.key_env().is_none() {
+                return Err(invalid(format!(
+                    "harnesses.{name}: {} has no `key_file` to set: it runs as the login in its \
+                     config directory",
+                    entry.provider.title()
+                )));
+            }
+            let key_file = match entry.key_file {
+                Some(file) => Some(home_resolved(&file).ok_or_else(|| {
+                    invalid(format!(
+                        "harnesses.{name}: `key_file` starts with ~ and HOME is not set"
                     ))
                 })?),
                 None => None,
@@ -209,6 +239,7 @@ impl Config {
                     provider: entry.provider,
                     bin,
                     config_dir,
+                    key_file,
                 },
             );
         }
@@ -224,6 +255,8 @@ impl Config {
                 let agent = Agent {
                     harness: name.clone(),
                     model: None,
+                    effort: None,
+                    permissions: None,
                     args: Vec::new(),
                     env: BTreeMap::new(),
                 };
@@ -232,11 +265,22 @@ impl Config {
             }
         }
         for (name, agent) in &agents {
-            if !harnesses.contains_key(&agent.harness) {
+            let Some(harness) = harnesses.get(&agent.harness) else {
                 return Err(invalid(format!(
                     "agents.{name}: there is no harness `{}`",
                     agent.harness
                 )));
+            };
+            if let Some(permissions) = agent.permissions {
+                let provider = harness.provider();
+                if provider.permission_args(Some(permissions)).is_none() {
+                    return Err(invalid(format!(
+                        "agents.{name}: `permissions = \"{}\"` is not for {}: it cannot say it \
+                         is waiting on you, so its workers never ask",
+                        permissions.as_str(),
+                        provider.title()
+                    )));
+                }
             }
             if agent.model.as_deref().is_some_and(|m| m.trim().is_empty()) {
                 return Err(invalid(format!("agents.{name}: `model` is empty")));
@@ -409,16 +453,17 @@ impl Config {
     }
 
     /// The `sh` line that starts `agent`, without a prompt: its
-    /// variables, its harness's program, its model, its arguments.
+    /// variables, its harness's program, its model, how hard it thinks
+    /// and what it may do unasked, then its own arguments.
     ///
     /// NOTE(canonical): the one place an agent becomes a command line.
     pub fn line(&self, agent: &Agent) -> String {
         let harness = self.harness_of(agent);
         let provider = harness.provider();
         let mut words = Vec::new();
-        if let Some(dir) = harness.config_dir() {
+        if let (Some(variable), Some(dir)) = (provider.config_env(), harness.config_dir()) {
             let dir = sh::quote(&dir.to_string_lossy());
-            words.push(format!("{}={dir}", provider.config_env()));
+            words.push(format!("{variable}={dir}"));
         }
         for (name, value) in &agent.env {
             words.push(format!("{name}={}", sh::quote(value)));
@@ -427,6 +472,18 @@ impl Config {
         if let Some(model) = &agent.model {
             words.extend(provider.model_args(model).iter().map(|arg| sh::quote(arg)));
         }
+        if let Some(effort) = agent.effort {
+            words.extend(
+                provider
+                    .effort_args(effort)
+                    .iter()
+                    .map(|arg| sh::quote(arg)),
+            );
+        }
+        // Checked when the config was read: every agent's permissions are
+        // ones its harness has.
+        let permissions = provider.permission_args(agent.permissions);
+        words.extend(permissions.iter().flatten().map(|arg| sh::quote(arg)));
         words.extend(agent.args.iter().map(|arg| sh::quote(arg)));
         words.join(" ")
     }
@@ -490,6 +547,40 @@ mod tests {
         let agents = parse(TEMPLATE).unwrap();
         assert_eq!(agents.default_name().as_str(), "claude");
         assert_eq!(agents.harnesses().count(), 1);
+    }
+
+    #[test]
+    fn effort_and_permissions_are_said_once_and_become_each_harness_s_own_arguments() {
+        let agents = parse(
+            "default = \"opus\"\n\
+             [harnesses.claude]\nprovider = \"claude-code\"\n\
+             [harnesses.agy]\nprovider = \"antigravity\"\nkey_file = \"/keys/gemini\"\n\
+             [agents.opus]\nharness = \"claude\"\nmodel = \"opus\"\neffort = \"high\"\n\
+             permissions = \"edits\"\nargs = [\"--verbose\"]\n\
+             [agents.neon]\nharness = \"agy\"\nmodel = \"gemini-4-neon-high\"\n\
+             effort = \"xhigh\"\n\
+             [agents.loose]\nharness = \"agy\"\npermissions = \"all\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            line(&agents, "opus"),
+            "'claude' '--model' 'opus' '--effort' 'high' '--permission-mode' 'acceptEdits' \
+             '--verbose'"
+        );
+        // An Antigravity agent that says nothing runs in auto mode.
+        assert_eq!(
+            line(&agents, "neon"),
+            "'agy' '--model' 'gemini-4-neon-high' '--effort' 'xhigh' '--mode' 'auto'"
+        );
+        assert_eq!(
+            line(&agents, "loose"),
+            "'agy' '--dangerously-skip-permissions'"
+        );
+        let neon = agents.get(&AgentName::parse("neon").unwrap()).unwrap();
+        assert_eq!(
+            agents.harness_of(neon).key_file(),
+            Some(Path::new("/keys/gemini"))
+        );
     }
 
     #[test]
@@ -599,6 +690,24 @@ mod tests {
             ),
             (
                 "[harnesses.h]\nprovider = \"emacs\"\n".to_string(),
+                "unknown variant",
+            ),
+            (
+                "[harnesses.h]\nprovider = \"antigravity\"\nconfig_dir = \"/x\"\n".to_string(),
+                "Antigravity has no `config_dir` to set",
+            ),
+            (
+                format!("{harness}key_file = \"/k\"\n"),
+                "Claude Code has no `key_file` to set",
+            ),
+            (
+                "[harnesses.h]\nprovider = \"antigravity\"\n[agents.a]\nharness = \"h\"\n\
+                 permissions = \"ask\"\n"
+                    .to_string(),
+                "`permissions = \"ask\"` is not for Antigravity",
+            ),
+            (
+                format!("{harness}[agents.a]\nharness = \"h\"\neffort = \"lots\"\n"),
                 "unknown variant",
             ),
             (

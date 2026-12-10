@@ -7,6 +7,7 @@
 pub mod look;
 pub mod open;
 pub mod pr_mode;
+pub mod prompt;
 pub mod report;
 pub mod send;
 pub mod spawn;
@@ -14,6 +15,7 @@ pub mod spawn;
 pub use look::{WorkerLook, WorkerLooked};
 pub use open::{WorkerOpen, WorkerOpenOutput};
 pub use pr_mode::{PrMode, PrModeParseError};
+pub use prompt::{WorkerPrompt, WorkerPromptOutput};
 pub use report::{WorkerReport, WorkerReportOutput};
 pub use send::{WorkerSend, WorkerSendOutput};
 pub use spawn::WorkerSpawn;

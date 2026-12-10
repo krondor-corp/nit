@@ -308,6 +308,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<workers::send::WorkerSend>()
         .with::<workers::open::WorkerOpen>()
         .with::<workers::report::WorkerReport>()
+        .with::<workers::prompt::WorkerPrompt>()
         .with::<worktrees::diff::WorktreeDiff>()
         .with::<threads::comment::ThreadComment>()
         .with::<threads::say::ThreadSay>()

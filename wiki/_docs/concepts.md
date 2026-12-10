@@ -10,7 +10,7 @@ A **repo** is a checkout on your machine that nit knows by name (`nit repo add a
 
 ## Agents and harnesses
 
-A **harness** is an agent command line installed on the machine (Claude Code) and a pointer to its config. An **agent** is a harness and a model. Both are named in the config, and a worker runs the agent its spawn names, else the repo's, else the default.
+A **harness** is an agent command line installed on the machine (Claude Code, or Google's Antigravity) and a pointer to its config. An **agent** is a harness and a model. Both are named in the config, and a worker runs the agent its spawn names, else the repo's, else the default.
 
 ## Workers
 

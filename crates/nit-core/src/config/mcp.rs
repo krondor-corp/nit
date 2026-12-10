@@ -1,7 +1,9 @@
 //! [`Mcp`] — nit's MCP server installed in a harness's own config, so
 //! every session of that harness gets nit's tools, the user's own
 //! included. Workers get it on their command line whether or not it is
-//! installed (`Provider::mcp_words`).
+//! installed, where the harness has words for that
+//! (`Provider::mcp_words`); where it has none, a worker needs it
+//! installed ([`Mcp::require_current`]).
 //!
 //! The harness installs it itself (`claude mcp add-json`): its config
 //! file is the harness's state, rewritten while sessions run, so nit
@@ -31,6 +33,14 @@ pub enum McpError {
         args: String,
         said: String,
     },
+    #[error(
+        "nit's MCP server is {installed} in {path}: a worker's agent has no nit tools \
+         without it. Run `nit config agent setup`"
+    )]
+    NotCurrent {
+        path: PathBuf,
+        installed: &'static str,
+    },
 }
 
 /// nit's MCP server in one harness's config, as it is now.
@@ -54,6 +64,20 @@ impl Mcp {
             path,
             installed,
         })
+    }
+
+    /// That nit's MCP server is installed in `harness` as this nit
+    /// installs it: what a worker needs of a harness that cannot be
+    /// given it for one session.
+    pub fn require_current(harness: &Harness) -> Result<(), McpError> {
+        let mcp = Self::load(harness)?;
+        match mcp.installed() {
+            Installed::Current => Ok(()),
+            other => Err(McpError::NotCurrent {
+                path: mcp.path,
+                installed: other.word(),
+            }),
+        }
     }
 
     /// The file the harness lists its MCP servers in.
@@ -122,8 +146,9 @@ impl Mcp {
         let bin = self.harness.bin().to_string();
         let mut command = Command::new(&bin);
         command.args(&args);
-        if let Some(dir) = self.harness.config_dir() {
-            command.env(self.harness.provider().config_env(), dir);
+        let config_env = self.harness.provider().config_env();
+        if let (Some(variable), Some(dir)) = (config_env, self.harness.config_dir()) {
+            command.env(variable, dir);
         }
         let output = command.output().map_err(|error| McpError::Run {
             bin: bin.clone(),

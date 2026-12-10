@@ -183,7 +183,7 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     let command = &server.mux.sessions()[0].command;
     // No prompt: the line ends with what every worker is given, and
     // there is no task.
-    let ending = Provider::ClaudeCode.mcp_words();
+    let ending = Provider::ClaudeCode.mcp_words().unwrap();
     let started = format!(
         "&& CLAUDE_CONFIG_DIR='{}' '{bin}' --session-id '",
         server.claude_dir()
@@ -470,6 +470,62 @@ async fn a_worker_s_session_is_told_where_to_report_and_which_worker_it_is() {
         .await;
     let now = server.settled("app", "a").await;
     assert_eq!(now["activity"], "waiting");
+}
+
+#[tokio::test]
+async fn a_hook_that_says_its_session_is_what_the_worker_is_resumed_by() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    let worker = server.settled("app", "a").await;
+    let id = worker["id"].as_str().unwrap();
+    let minted = worker["harness_session"].as_str().unwrap();
+
+    // A hook that says no session leaves the one nit gave it.
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id, "activity": "working" }),
+        )
+        .await;
+    let now = server.settled("app", "a").await;
+    assert_eq!(now["harness_session"], minted);
+
+    // A harness that names its own sessions says which one this is.
+    let theirs = "88b3bbca-fd02-4247-8bd0-e0d6171561c7";
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id, "activity": "working", "session": theirs }),
+        )
+        .await;
+    let now = server.settled("app", "a").await;
+    assert_eq!(now["harness_session"], theirs);
+
+    let refused = server
+        .refused(
+            "worker_report",
+            json!({ "worker": id, "activity": "working", "session": "latest" }),
+        )
+        .await;
+    assert!(refused.contains("`latest` is not an id"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_starting_session_s_hook_is_told_the_worker_s_system_prompt() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    let worker = server.settled("app", "a").await;
+    let id = worker["id"].as_str().unwrap();
+
+    let told = server.ok("worker_prompt", json!({ "worker": id })).await;
+    let file = server
+        .state
+        .paths
+        .workers_dir()
+        .join(format!("{id}.prompt.md"));
+    let prompt = fs::read_to_string(file).unwrap();
+    assert!(!prompt.trim().is_empty());
+    assert_eq!(told["prompt"], prompt);
 }
 
 #[tokio::test]

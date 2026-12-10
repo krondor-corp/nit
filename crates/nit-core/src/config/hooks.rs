@@ -6,8 +6,9 @@
 //! nothing, without even starting `nit`. What a hook does comes from the
 //! `nit` on the PATH each time, so upgrading nit upgrades the hooks.
 //!
-//! Claude Code is the one provider so far, and what follows is its
-//! settings file.
+//! Claude Code keeps its hooks in its settings file, by event, among a
+//! person's own; Antigravity keeps them in `hooks.json`, by name, and
+//! nit's are the ones named `nit`.
 
 use std::env;
 use std::fs;
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use super::harness::{Harness, Provider};
+use super::harness::{gemini_config, Harness, Provider};
 
 /// The worker a session belongs to. Set by the daemon in every session
 /// it starts.
@@ -25,6 +26,9 @@ pub const WORKER_ENV: &str = "NIT_WORKER";
 /// What a hook can report, as the word `nit hook` takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reported {
+    /// Its session started: the harness is told the system prompt, if it
+    /// is one told by its hook.
+    Started,
     Working,
     Idle,
     Waiting,
@@ -33,6 +37,7 @@ pub enum Reported {
 impl Reported {
     pub fn word(self) -> &'static str {
         match self {
+            Reported::Started => "started",
             Reported::Working => "working",
             Reported::Idle => "idle",
             Reported::Waiting => "waiting",
@@ -42,8 +47,11 @@ impl Reported {
 
 #[derive(Debug, thiserror::Error)]
 pub enum HooksError {
-    #[error("could not find Claude Code's settings: set CLAUDE_CONFIG_DIR or HOME")]
-    NoSettingsDir,
+    #[error("could not find {provider}'s settings: set {set}")]
+    NoSettingsDir {
+        provider: &'static str,
+        set: &'static str,
+    },
     #[error("{path}: {error}")]
     Io { path: PathBuf, error: io::Error },
     #[error("{path} is not JSON nit can edit ({msg}); it was left as it is")]
@@ -107,9 +115,22 @@ pub enum Installed {
     Missing,
 }
 
+/// The name nit's hooks have in Antigravity's `hooks.json`.
+const ANTIGRAVITY_NAME: &str = "nit";
+
+/// The whole of what nit asks Antigravity to tell it. It has no hook
+/// for waiting on a person: its agents are ones that never do
+/// (`Provider::permission_args`).
+const ANTIGRAVITY_HOOKS: &[(&str, Reported)] = &[
+    ("SessionStart", Reported::Started),
+    ("PreInvocation", Reported::Working),
+    ("Stop", Reported::Idle),
+];
+
 /// A harness's settings file, read, with nit's hooks in it or not.
 #[derive(Debug, Clone)]
 pub struct Hooks {
+    provider: Provider,
     path: PathBuf,
     settings: Value,
 }
@@ -128,7 +149,11 @@ impl Hooks {
             Err(e) if e.kind() == ErrorKind::NotFound => json!({}),
             Err(error) => return Err(HooksError::Io { path, error }),
         };
-        Ok(Self { path, settings })
+        Ok(Self {
+            provider: harness.provider(),
+            path,
+            settings,
+        })
     }
 
     /// The file a harness keeps its settings in: where nit's hooks go.
@@ -136,8 +161,19 @@ impl Hooks {
         match harness.provider() {
             Provider::ClaudeCode => match harness.config_dir() {
                 Some(dir) => Ok(settings_in(dir)),
-                None => settings_path().ok_or(HooksError::NoSettingsDir),
+                None => settings_path().ok_or(HooksError::NoSettingsDir {
+                    provider: Provider::ClaudeCode.title(),
+                    set: "CLAUDE_CONFIG_DIR or HOME",
+                }),
             },
+            Provider::Antigravity => {
+                gemini_config()
+                    .map(|dir| dir.join("hooks.json"))
+                    .ok_or(HooksError::NoSettingsDir {
+                        provider: Provider::Antigravity.title(),
+                        set: "HOME",
+                    })
+            }
         }
     }
 
@@ -161,16 +197,35 @@ impl Hooks {
 
     /// Whether nit's hooks are in these settings.
     pub fn installed(&self) -> Installed {
-        Self::installed_in(&self.settings)
+        match self.provider {
+            Provider::ClaudeCode => Self::installed_in(&self.settings),
+            Provider::Antigravity => match self.settings.get(ANTIGRAVITY_NAME) {
+                None => Installed::Missing,
+                Some(ours) if *ours == antigravity_hooks() => Installed::Current,
+                Some(_) => Installed::Outdated,
+            },
+        }
     }
 
     /// Put nit's hooks in, replacing any an older nit wrote. Everything
     /// else is left as it was. Whether anything changed.
     pub fn install(&mut self) -> Result<bool, HooksError> {
         let before = self.settings.clone();
-        Self::install_into(&mut self.settings).ok_or_else(|| HooksError::Unreadable {
+        let (installed, shape) = match self.provider {
+            Provider::ClaudeCode => (
+                Self::install_into(&mut self.settings),
+                "its `hooks` is not a table of events",
+            ),
+            Provider::Antigravity => (
+                self.settings.as_object_mut().map(|hooks| {
+                    drop(hooks.insert(ANTIGRAVITY_NAME.to_string(), antigravity_hooks()))
+                }),
+                "it is not a table of hooks by name",
+            ),
+        };
+        installed.ok_or_else(|| HooksError::Unreadable {
             path: self.path.clone(),
-            msg: "its `hooks` is not a table of events".to_string(),
+            msg: shape.to_string(),
         })?;
         Ok(self.settings != before)
     }
@@ -178,7 +233,14 @@ impl Hooks {
     /// Take nit's hooks out, and nothing else. Whether anything changed.
     pub fn remove(&mut self) -> bool {
         let before = self.settings.clone();
-        Self::remove_from(&mut self.settings);
+        match self.provider {
+            Provider::ClaudeCode => Self::remove_from(&mut self.settings),
+            Provider::Antigravity => {
+                if let Some(hooks) = self.settings.as_object_mut() {
+                    hooks.shift_remove(ANTIGRAVITY_NAME);
+                }
+            }
+        }
         self.settings != before
     }
 
@@ -288,6 +350,24 @@ fn command(reported: Reported) -> String {
         "/bin/sh -c '[ -n \"${WORKER_ENV}\" ] && nit hook {} 2>/dev/null || true'",
         reported.word()
     )
+}
+
+/// nit's hooks as Antigravity's `hooks.json` has them, under nit's name.
+/// Its hooks say which harness they are run by, since each harness is
+/// answered in its own words; and they always answer, an empty answer
+/// when there is nothing to say or nobody to ask.
+fn antigravity_hooks() -> Value {
+    let events = ANTIGRAVITY_HOOKS.iter().map(|(event, reported)| {
+        let command = format!(
+            "/bin/sh -c '[ -n \"${WORKER_ENV}\" ] && nit hook {} --provider {} 2>/dev/null \
+             || echo {{}}'",
+            reported.word(),
+            Provider::Antigravity.name(),
+        );
+        let handler = json!({ "type": "command", "command": command, "timeout": TIMEOUT_SECS });
+        (event.to_string(), json!([handler]))
+    });
+    Value::Object(events.collect())
 }
 
 /// The settings entry for a hook, as nit writes it.
@@ -409,6 +489,46 @@ mod tests {
         Hooks::install_into(&mut settings).unwrap();
         assert_eq!(Hooks::installed_in(&settings), Installed::Current);
         assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 1);
+    }
+
+    /// Antigravity's hooks file, read, with a person's own hook in it.
+    fn antigravity(settings: Value) -> Hooks {
+        Hooks {
+            provider: Provider::Antigravity,
+            path: PathBuf::from("/home/.gemini/config/hooks.json"),
+            settings,
+        }
+    }
+
+    #[test]
+    fn antigravity_s_hooks_go_in_under_nit_s_name_beside_a_person_s_own() {
+        let lint = json!({ "PostToolUse": [{ "matcher": "*", "hooks": [] }] });
+        let mut hooks = antigravity(json!({ "lint": lint }));
+        assert_eq!(hooks.installed(), Installed::Missing);
+        assert!(hooks.install().unwrap());
+        assert_eq!(hooks.installed(), Installed::Current);
+        assert!(!hooks.install().unwrap());
+
+        assert_eq!(hooks.settings["lint"], lint);
+        assert_eq!(
+            hooks.settings["nit"]["Stop"][0]["command"],
+            "/bin/sh -c '[ -n \"$NIT_WORKER\" ] && nit hook idle --provider antigravity \
+             2>/dev/null || echo {}'"
+        );
+        let events: Vec<&String> = hooks.settings["nit"].as_object().unwrap().keys().collect();
+        assert_eq!(events, ["SessionStart", "PreInvocation", "Stop"]);
+
+        assert!(hooks.remove());
+        assert_eq!(hooks.settings, json!({ "lint": lint }));
+    }
+
+    #[test]
+    fn antigravity_hooks_from_another_nit_are_outdated_and_setup_replaces_them() {
+        let mut hooks = antigravity(json!({ "nit": { "Stop": [] } }));
+        assert_eq!(hooks.installed(), Installed::Outdated);
+        hooks.install().unwrap();
+        assert_eq!(hooks.installed(), Installed::Current);
+        assert!(antigravity(json!([])).install().is_err());
     }
 
     #[test]

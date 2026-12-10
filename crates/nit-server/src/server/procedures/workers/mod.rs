@@ -3,6 +3,7 @@
 
 pub mod look;
 pub mod open;
+pub mod prompt;
 pub mod report;
 pub mod send;
 pub mod spawn;

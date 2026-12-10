@@ -32,8 +32,18 @@ config_dir = "~/.claude-work"    # the user's own, if left out
 [agents.opus]
 harness = "work"
 model = "opus"                   # the harness's own, if left out
+effort = "high"                  # low | medium | high | xhigh | max
+permissions = "auto"             # what it does unasked: ask | edits | auto | all
 args = ["--verbose"]             # added to every start
 env = { FOO = "bar" }            # set for the session
+
+[harnesses.agy]
+provider = "antigravity"         # Google's `agy`; it has no config_dir
+key_file = "~/.config/nit/gemini-key"   # its Gemini API key; keep it 0600
+
+[agents.neon]
+harness = "agy"
+model = "gemini-4-neon-high"     # `agy models` lists them
 
 [repos.app]
 base = "origin/main"             # what new branches fork from
@@ -49,6 +59,10 @@ labels = ["bot"]
 ```
 
 With no file there is one harness and one agent, both `claude`.
+
+`effort` and `permissions` are nit's words, the same for every harness. Left out, they are the harness's own, but for Antigravity's permissions, which are `auto`: `agy` cannot say it is waiting on you, so `ask` and `edits` are refused for it.
+
+Antigravity runs on the Gemini API by key, whatever its own settings say: the harness's `key_file`, else `GEMINI_API_KEY` in the daemon's environment, read at each start. It needs nit's MCP server installed (`nit config agent setup`), and `--settings` in its agent's `args` is not used: nit passes its own, and `agy` takes the last.
 
 ## Hooks
 

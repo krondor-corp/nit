@@ -6,17 +6,19 @@
 //!
 //! When the agent is stopping and the daemon says it may not yet (it has
 //! threads to answer, or new ones to take up), the hook prints the
-//! harness's answer for that on stdout, and the agent carries on.
+//! harness's answer for that on stdout, and the agent carries on. Each
+//! harness is answered in its own words, so a hook says whose it is.
 
 use std::convert::Infallible;
 use std::env;
 use std::fmt;
+use std::io;
 
 use clap::{Args, ValueEnum};
-use nit_api::workers::WorkerReport;
+use nit_api::workers::{WorkerPrompt, WorkerReport};
 use nit_api::worktrees::Activity;
-use nit_core::config::WORKER_ENV;
-use serde_json::json;
+use nit_core::config::{Provider, WORKER_ENV};
+use serde_json::Value;
 
 use crate::cli::op::Op;
 use crate::context::{AppCtx, Ctx};
@@ -27,10 +29,16 @@ pub struct Hook {
     /// What the agent is doing
     #[arg(value_enum)]
     pub activity: Reported,
+    /// The harness whose hook this is
+    #[arg(long, default_value_t = Provider::ClaudeCode)]
+    pub provider: Provider,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Reported {
+    /// Started its session: answered with the system prompt, for a
+    /// harness told it by its hook
+    Started,
     /// In a turn
     Working,
     /// Finished its turn
@@ -39,28 +47,43 @@ pub enum Reported {
     Waiting,
 }
 
-impl From<Reported> for Activity {
-    fn from(reported: Reported) -> Self {
-        match reported {
-            Reported::Working => Activity::Working,
-            Reported::Idle => Activity::Idle,
-            Reported::Waiting => Activity::Waiting,
+impl Reported {
+    /// What the agent is doing, to the daemon; `None` for a session
+    /// starting, which is not yet doing anything.
+    fn activity(self) -> Option<Activity> {
+        match self {
+            Reported::Started => None,
+            Reported::Working => Some(Activity::Working),
+            Reported::Idle => Some(Activity::Idle),
+            Reported::Waiting => Some(Activity::Waiting),
         }
     }
 }
 
-/// What the hook says to the harness: nothing, or that the agent is to
-/// carry on, and why.
+/// What the hook says to the harness, in the harness's words: nothing,
+/// the system prompt, or that the agent is to carry on, and why.
 #[derive(Debug)]
-pub struct HookOutput(Option<String>);
+pub struct HookOutput(Option<Value>);
 
 impl fmt::Display for HookOutput {
-    /// Claude Code's answer to a Stop hook that keeps the agent going.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
-            Some(reason) => write!(f, "{}", json!({ "decision": "block", "reason": reason })),
+            Some(answer) => write!(f, "{answer}"),
             None => Ok(()),
         }
+    }
+}
+
+impl Hook {
+    /// The session the hook ran in, when its harness names its sessions:
+    /// read from what the harness gave the hook on its input.
+    fn session(&self) -> Option<String> {
+        if !self.provider.names_sessions() {
+            return None;
+        }
+        let input = io::read_to_string(io::stdin()).ok()?;
+        let input: Value = serde_json::from_str(&input).ok()?;
+        self.provider.session_of(&input).map(str::to_string)
     }
 }
 
@@ -76,15 +99,29 @@ impl Op for Hook {
     }
 
     fn run(&self, ctx: Ctx) -> Result<HookOutput, Infallible> {
+        let provider = self.provider;
         let Some(worker) = env::var(WORKER_ENV).ok().filter(|w| !w.is_empty()) else {
-            return Ok(HookOutput(None));
+            return Ok(HookOutput(provider.quiet_answer()));
         };
         // A hook that failed would only be noise in the agent's session;
         // the daemon's own view of the session is the fallback.
-        let report = ctx.client.call(&WorkerReport {
-            worker,
-            activity: self.activity.into(),
-        });
-        Ok(HookOutput(report.ok().and_then(|report| report.hold)))
+        let answer = match self.activity.activity() {
+            None => ctx
+                .client
+                .call(&WorkerPrompt { worker })
+                .ok()
+                .and_then(|told| provider.prompt_answer(&told.prompt)),
+            Some(activity) => ctx
+                .client
+                .call(&WorkerReport {
+                    worker,
+                    activity,
+                    session: self.session(),
+                })
+                .ok()
+                .and_then(|report| report.hold)
+                .map(|reason| provider.hold_answer(&reason)),
+        };
+        Ok(HookOutput(answer.or_else(|| provider.quiet_answer())))
     }
 }

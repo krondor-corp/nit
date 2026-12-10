@@ -19,7 +19,9 @@ impl Procedure for WorkerReport {
         "Records what a worker's agent is doing: working, idle, or waiting on a person. Called \
          by the agent's hooks (`nit hook`), not by hand. When the agent is stopping (`idle`) \
          and has threads it was given and has not answered, or threads are waiting for it, \
-         `hold` says what it is to do first, and the hook keeps it going."
+         `hold` says what it is to do first, and the hook keeps it going. A harness that gives \
+         its sessions their ids says the `session` the hook ran in, and the worker is resumed \
+         by it."
     }
 
     fn input_schema() -> Value {
@@ -31,6 +33,12 @@ impl Procedure for WorkerReport {
         let id = Uuid::parse_str(&self.worker).map_err(|_| {
             ProcedureError::InvalidParams(format!("worker: `{}` is not an id", self.worker))
         })?;
+        let session = match &self.session {
+            Some(session) => Some(Uuid::parse_str(session).map_err(|_| {
+                ProcedureError::InvalidParams(format!("session: `{session}` is not an id"))
+            })?),
+            None => None,
+        };
         let mut worker = Worktree::find_by_id(id, db)
             .await?
             .ok_or(WorktreeError::UnknownId(id))?;
@@ -44,7 +52,7 @@ impl Procedure for WorkerReport {
             Some(_) => Activity::Working,
             None => self.activity,
         };
-        worker.report(activity, db).await?;
+        worker.report(activity, session, db).await?;
         Ok(WorkerReportOutput { activity, hold })
     }
 }
