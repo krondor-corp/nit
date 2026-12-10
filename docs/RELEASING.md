@@ -6,7 +6,7 @@ published, by two workflows:
 | Workflow | When | What |
 |---|---|---|
 | `release-pr.yml` | every push to `main` (or run by hand) | keeps one PR open from `release/next`, `chore(release): vX.Y.Z`: the workspace's version bumped from the conventional commits since the last release, `Cargo.lock`'s own crates, and `CHANGELOG.md` |
-| `release.yml` | that PR lands on `main` | tags `vX.Y.Z`, runs the tests on it, builds `nit` for Linux x86_64 (on Ubuntu 22.04, for an older glibc), and publishes a GitHub release with the archive, its `.sha256` and the changelog's section |
+| `release.yml` | that PR lands on `main` | tags `vX.Y.Z`, runs the tests on it, builds `nit` for Linux x86_64 (on Ubuntu 22.04, for an older glibc), and publishes a GitHub release with the archive, its `.sha256`, and its section of `CHANGELOG.md` as the notes |
 
 Tagging and building are one workflow because a tag pushed with the
 workflow's token starts no other workflow: no personal access token is
@@ -18,13 +18,18 @@ needed.
    `feat`, `fix` and breaking (`feat!:`, `BREAKING CHANGE:`) commits make
    a release. Before 1.0, breaking bumps the minor version, the others
    the patch (`cliff.toml`, `[bump]`).
-2. The release PR updates itself. CI doesn't start on a PR the workflow's
-   token opened: close and reopen it to run CI on it.
+2. The release PR updates itself. Its section of `CHANGELOG.md` is the
+   release's notes: edit it in the PR to change them (a later push to
+   `main` writes it again). Its CI run waits for approval under
+   **Actions**, as for any PR the workflow's token opens.
 3. Merge it, as a merge commit (its message names `release/next`) or
    squashed (its title, `chore(release): vX.Y.Z`): either is what
    `release.yml` tags.
 
-`git cliff --unreleased` shows what the next release would say.
+`git cliff --unreleased --strip all` shows what the next release would
+say. `bin/changelog` puts a section into `CHANGELOG.md` and reads one
+back out. The first release's section says only that it is: the
+history before it is not in conventional commits.
 
 ## Migrations
 
@@ -50,7 +55,7 @@ place in one step over the `nit` already on `PATH` (else `~/.local/bin`;
 
 If the automation fails: bump `version` under `[workspace.package]` in
 `Cargo.toml`, `cargo update --workspace` (only nit's own crates: a plain
-`cargo update` moves Apalis), `git cliff --tag vX.Y.Z -o CHANGELOG.md`,
+`cargo update` moves Apalis), `git cliff --unreleased --tag vX.Y.Z --strip all | bin/changelog add X.Y.Z`,
 and merge that as `chore(release): vX.Y.Z`. To build and publish an
 existing tag again: **Actions → Release → Run workflow**, with the tag.
 
