@@ -119,8 +119,8 @@ pub enum Installed {
 const ANTIGRAVITY_NAME: &str = "nit";
 
 /// The whole of what nit asks Antigravity to tell it. It has no hook
-/// for waiting on a person: its agents are ones that never do
-/// (`Provider::permission_args`).
+/// for waiting on a person: its workers are started so that they never
+/// do (`Provider::worker_words`).
 const ANTIGRAVITY_HOOKS: &[(&str, Reported)] = &[
     ("SessionStart", Reported::Started),
     ("PreInvocation", Reported::Working),

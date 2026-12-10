@@ -30,14 +30,13 @@ provider = "claude-code"
 harness = "claude"
 # model = "opus"                    # the harness's own, if left out
 # effort = "high"                   # low | medium | high | xhigh | max
-# permissions = "auto"              # what it does unasked: ask | edits | auto | all
 # args = ["--verbose"]              # added to every start, before the prompt
 # env = { FOO = "bar" }             # set for the session
 
 # Google's Antigravity CLI (`agy`) is the other provider. It runs on the
 # Gemini API by key: a file here (keep it 0600), else GEMINI_API_KEY for the
 # daemon. It has one config, the account's (no config_dir), and it cannot say
-# it is waiting on you, so its agents are `all` (if left out) or `auto`.
+# it is waiting on you, so its workers skip every permission prompt.
 # [harnesses.agy]
 # provider = "antigravity"
 # key_file = "~/.config/nit/gemini-key"

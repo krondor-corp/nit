@@ -33,7 +33,6 @@ config_dir = "~/.claude-work"    # the user's own, if left out
 harness = "work"
 model = "opus"                   # the harness's own, if left out
 effort = "high"                  # low | medium | high | xhigh | max
-permissions = "auto"             # what it does unasked: ask | edits | auto | all
 args = ["--verbose"]             # added to every start
 env = { FOO = "bar" }            # set for the session
 
@@ -60,7 +59,9 @@ labels = ["bot"]
 
 With no file there is one harness and one agent, both `claude`.
 
-`effort` and `permissions` are nit's words, the same for every harness. Left out, they are the harness's own, but for Antigravity's permissions, which are `all`: `agy` cannot say it is waiting on you, so `ask` and `edits` are refused for it, and its `auto` can still stop on a command it judges unsafe without nit hearing of it.
+`effort` is nit's word, the same for every harness; left out, it is the harness's own.
+
+An Antigravity worker is never asked anything: `agy` cannot say it is waiting on you, so nit starts it with every permission prompt skipped (`--dangerously-skip-permissions`).
 
 Antigravity runs on the Gemini API by key, whatever its own settings say: the harness's `key_file`, else `GEMINI_API_KEY` in the daemon's environment, read at each start. It needs nit's MCP server installed (`nit config agent setup`), and `--settings` in its agent's `args` is not used: nit passes its own, and `agy` takes the last.
 

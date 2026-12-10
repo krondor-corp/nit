@@ -27,15 +27,15 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   directory), an agent (a harness and a model). A worker keeps the agent
   and harness it was started with.
 - **What an agent is set to is said in nit's words** (2026-12-10):
-  `model`, `effort` and `permissions` (`ask`, `edits`, `auto`, `all`)
-  mean the same for every provider, which turns each into its own
-  arguments; left out, they are the harness's own. `args` and `env` are
-  for what has no word yet.
+  `model` and `effort` mean the same for every provider, which turns
+  each into its own arguments; left out, they are the harness's own.
+  `args` and `env` are for what has no word yet. What an agent may do
+  unasked is not one of them: nit has no concept of permissions.
 - **Antigravity workers never wait** (2026-12-10): `agy` has no hook
-  for a permission prompt, so its agents are `all` (the default: its
-  auto mode still stops on what it judges unsafe, and nit would not
-  hear of it) or `auto`, their worktree trusted and nit's tools allowed
-  for that session only. It has one config, the account's: no `config_dir`, so one
+  for a permission prompt, so its workers skip every one
+  (`--dangerously-skip-permissions`; its auto mode still stops on what
+  it judges unsafe, and nit would not hear of it), their worktree
+  trusted and nit's tools allowed for that session only. It has one config, the account's: no `config_dir`, so one
   Antigravity harness.
 - **Antigravity runs on the Gemini API, by key, only** (2026-12-10):
   nit says so in each session, over the account's own settings. The key

@@ -151,7 +151,6 @@ harness = "work"
 model = "opus"                   # the harness's own, if left out
 args = ["--verbose"]             # added to every start
 effort = "high"                  # low | medium | high | xhigh | max
-permissions = "auto"             # what it does unasked: ask | edits | auto | all
 env = { FOO = "bar" }            # set for the session
 
 [harnesses.agy]
@@ -165,12 +164,12 @@ model = "gemini-4-neon-high"     # `agy models` lists them
 
 With no file there is one harness and one agent, both `claude`.
 
-`effort` and `permissions` are nit's words, the same for every harness;
-each is told in its own arguments. Left out, they are the harness's own,
-but for Antigravity's permissions, which are `all`: `agy` has no way to
-say it is waiting on you, so its agents may not be ones that ask (`ask`
-and `edits` are refused), and its `auto` can still stop on a command it
-judges unsafe, with nit none the wiser.
+`effort` is nit's word, the same for every harness, and each is told it
+in its own arguments; left out, it is the harness's own.
+
+An Antigravity worker is never asked anything: `agy` has no way to say
+it is waiting on you, so nit starts it with every permission prompt
+skipped (`--dangerously-skip-permissions`).
 
 Antigravity runs on the Gemini API, by key, whatever its own settings
 say: the key is in the harness's `key_file`, else `GEMINI_API_KEY` in the

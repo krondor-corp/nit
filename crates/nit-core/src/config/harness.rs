@@ -16,7 +16,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::agent::{Effort, Permissions};
+use super::agent::Effort;
 use crate::sh;
 
 /// What sessions run to reach the daemon: the hooks, and the MCP bridge.
@@ -123,33 +123,6 @@ impl Provider {
         }
     }
 
-    /// The arguments for what the agent may do without asking; with
-    /// nothing said, the harness's own way for Claude Code, and `all`
-    /// for Antigravity. `None` when the harness can't be run so:
-    /// Antigravity has no hook that says it is waiting on a person, so
-    /// its workers may not be ones that ask; and since even its auto
-    /// mode stops on what it judges unsafe, unheard, a worker that says
-    /// nothing is one nothing stops.
-    pub fn permission_args(self, permissions: Option<Permissions>) -> Option<Vec<String>> {
-        let args: &[&str] = match (self, permissions) {
-            (Provider::ClaudeCode, None) => &[],
-            (Provider::ClaudeCode, Some(Permissions::Ask)) => &["--permission-mode", "manual"],
-            (Provider::ClaudeCode, Some(Permissions::Edits)) => {
-                &["--permission-mode", "acceptEdits"]
-            }
-            (Provider::ClaudeCode, Some(Permissions::Auto)) => &["--permission-mode", "auto"],
-            (Provider::ClaudeCode, Some(Permissions::All)) => {
-                &["--permission-mode", "bypassPermissions"]
-            }
-            (Provider::Antigravity, Some(Permissions::Auto)) => &["--mode", "auto"],
-            (Provider::Antigravity, None | Some(Permissions::All)) => {
-                &["--dangerously-skip-permissions"]
-            }
-            (Provider::Antigravity, Some(Permissions::Ask | Permissions::Edits)) => return None,
-        };
-        Some(args.iter().map(|arg| arg.to_string()).collect())
-    }
-
     /// The arguments that pick `model`.
     pub fn model_args(self, model: &str) -> Vec<String> {
         match self {
@@ -172,11 +145,13 @@ impl Provider {
     }
 
     /// The `sh` words every worker's session has, in the worktree `cwd`:
-    /// what lets its agent work there with nobody watching. For
-    /// Antigravity: the worktree trusted and nit's tools allowed, and the
-    /// Gemini API as where its models are, whatever the account's own
-    /// settings say; for this session only. `agy` takes only its last
-    /// `--settings`, and this is after an agent's own arguments.
+    /// what lets its agent work there with nobody watching. Antigravity
+    /// has no hook that says it is waiting on a person, so its workers
+    /// are never asked anything: every permission prompt skipped, the
+    /// worktree trusted, and the Gemini API as where its models are,
+    /// whatever the account's own settings say; for this session only.
+    /// `agy` takes only its last `--settings`, and this is after an
+    /// agent's own arguments.
     pub fn worker_words(self, cwd: &Path) -> Option<String> {
         match self {
             Provider::ClaudeCode => None,
@@ -186,7 +161,10 @@ impl Provider {
                     "trustedWorkspaces": [cwd.to_string_lossy()],
                     "permissions": { "allow": [format!("mcp({MCP_SERVER}/*)")] },
                 });
-                Some(format!("--settings {}", sh::quote(&settings.to_string())))
+                Some(format!(
+                    "--dangerously-skip-permissions --settings {}",
+                    sh::quote(&settings.to_string())
+                ))
             }
         }
     }
@@ -598,7 +576,7 @@ mod tests {
         assert_eq!(
             agy.worker_words(Path::new("/repo/.nit/fix")).as_deref(),
             Some(
-                "--settings '{\"modelProvider\":\"gemini\",\
+                "--dangerously-skip-permissions --settings '{\"modelProvider\":\"gemini\",\
                  \"trustedWorkspaces\":[\"/repo/.nit/fix\"],\
                  \"permissions\":{\"allow\":[\"mcp(nit/*)\"]}}'"
             )
@@ -609,30 +587,11 @@ mod tests {
     }
 
     #[test]
-    fn what_an_agent_may_do_is_said_once_and_each_harness_is_told_in_its_own_words() {
-        let claude = |p| Provider::ClaudeCode.permission_args(p).unwrap().join(" ");
-        assert_eq!(claude(None), "");
-        assert_eq!(claude(Some(Permissions::Ask)), "--permission-mode manual");
+    fn effort_is_said_once_and_each_harness_is_told_in_its_own_words() {
         assert_eq!(
-            claude(Some(Permissions::Edits)),
-            "--permission-mode acceptEdits"
+            Provider::ClaudeCode.effort_args(Effort::High),
+            ["--effort", "high"]
         );
-        assert_eq!(
-            claude(Some(Permissions::All)),
-            "--permission-mode bypassPermissions"
-        );
-
-        // Antigravity can't say it is waiting, so it never is.
-        let agy = |p| Provider::Antigravity.permission_args(p);
-        assert_eq!(agy(None).unwrap(), ["--dangerously-skip-permissions"]);
-        assert_eq!(agy(Some(Permissions::Auto)).unwrap(), ["--mode", "auto"]);
-        assert_eq!(
-            agy(Some(Permissions::All)).unwrap(),
-            ["--dangerously-skip-permissions"]
-        );
-        assert_eq!(agy(Some(Permissions::Ask)), None);
-        assert_eq!(agy(Some(Permissions::Edits)), None);
-
         assert_eq!(
             Provider::Antigravity.effort_args(Effort::Xhigh),
             ["--effort", "xhigh"]
