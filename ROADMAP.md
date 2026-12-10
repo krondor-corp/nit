@@ -22,10 +22,25 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
 - **nit tracks the worktrees it made**, in its database, never by
   scanning repos. A worktree has at most one worker: an agent's session,
   continued (resumed, never replaced) until the worktree is removed.
-- **Agents**: a provider (an agent command line nit knows: Claude Code),
-  a harness (one installed here, with its config directory), an agent (a
-  harness and a model). A worker keeps the agent and harness it was
-  started with.
+- **Agents**: a provider (an agent command line nit knows: Claude Code,
+  Antigravity), a harness (one installed here, with its config
+  directory), an agent (a harness and a model). A worker keeps the agent
+  and harness it was started with.
+- **What an agent is set to is said in nit's words** (2026-12-10):
+  `model` and `effort` mean the same for every provider, which turns
+  each into its own arguments; left out, they are the harness's own.
+  `args` and `env` are for what has no word yet. What an agent may do
+  unasked is not one of them: nit has no concept of permissions.
+- **Antigravity workers never wait** (2026-12-10): `agy` has no hook
+  for a permission prompt, so its workers skip every one
+  (`--dangerously-skip-permissions`; its auto mode still stops on what
+  it judges unsafe, and nit would not hear of it), their worktree
+  trusted and nit's tools allowed for that session only. It has one
+  config, the account's: no `config_dir`, so one Antigravity harness.
+- **Antigravity runs on the Gemini API, by key, only** (2026-12-10):
+  nit says so in each session, over the account's own settings. The key
+  is a file its harness names, or the daemon's environment, as Linear's
+  is.
 - **Linear, specifically.** No issue-provider layer. Issues and the
   Linear documents they link to are given to agents; nit is not a place
   to write documents. An issue's state is one enum, `IssueState`:
@@ -294,8 +309,9 @@ an integration branch; whether a coordinator is a worker like any other
   what was corrected, and how, can be read back: the same correction
   across workers, a proposed edit to a repo's agent docs that a person
   accepts. Agents propose; a person decides.
-- **Other harnesses**: Claude Code is the only provider; another means
-  its hooks, its session flags and its MCP config.
+- **Other harnesses**: Claude Code and Antigravity are the providers;
+  another means its hooks, its session flags and its MCP config, as
+  methods on `Provider`.
 - **Notifications** beyond the TUI's inbox.
 
 ## From the review of 2026-12-04
@@ -382,9 +398,18 @@ you, stale reads, and its copy. Left, in the order I would take them:
 - **A daemon started on demand has its starting shell's environment**:
   its `PATH`, `CLAUDE_CONFIG_DIR`, and `LINEAR_API_KEY` if set. The key
   file in the config avoids the last.
-- **Claude Code only**, and only its hook events as chosen
-  (`UserPromptSubmit`, `PostToolUse`, `Stop`, `Notification` for a
-  permission prompt).
+- **Only the hook events chosen**: Claude Code's `UserPromptSubmit`,
+  `PostToolUse`, `Stop`, and `Notification` for a permission prompt;
+  Antigravity's `SessionStart` (told the system prompt, having no
+  argument for it), `PreInvocation` and `Stop`. Antigravity gives a
+  session its id itself: its hooks say it, and until one has, the worker
+  is started again, not resumed.
+- **Antigravity, as far as it was run** (`agy` 1.5.27, Hydrogen on the
+  account's login, tmux): a spawn, the system prompt, the stop hold and
+  a resume. Not yet by key, nor with nit's MCP server in the account's
+  own config, so no thread answered through it; and an agent's own
+  `--settings` in `args` is dropped, since `agy` takes only the last and
+  nit's comes after.
 - **Untested for real**: Linear pickup end to end, the GitHub loop,
   real Actions logs (see Next, 1).
 

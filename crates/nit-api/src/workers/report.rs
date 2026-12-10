@@ -14,6 +14,10 @@ pub struct WorkerReport {
     /// The worker's id: `NIT_WORKER` in its session.
     pub worker: String,
     pub activity: Activity,
+    /// The session the hook ran in, when its harness, not nit, gave the
+    /// session its id: what the worker is resumed by from then on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 impl Method for WorkerReport {

@@ -12,7 +12,7 @@ use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
 use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Setup, WORKTREES_DIR};
-use nit_core::config::{Config, Harness, Hooks, Provider, Session};
+use nit_core::config::{Config, Harness, Hooks, Mcp, Provider, Session};
 use nit_core::names::{AgentName, Branch, HarnessName, RepoName};
 use uuid::Uuid;
 
@@ -56,6 +56,7 @@ struct Chosen {
     provider: Provider,
     bin: String,
     config_dir: Option<PathBuf>,
+    key_file: Option<PathBuf>,
     model: Option<String>,
 }
 
@@ -78,6 +79,7 @@ impl Chosen {
             provider: harness.provider(),
             bin: harness.bin().to_string(),
             config_dir: harness.config_dir().map(Path::to_path_buf),
+            key_file: harness.key_file().map(Path::to_path_buf),
             harness: agent.harness().clone(),
             model: agent.model().map(str::to_string),
             name,
@@ -86,10 +88,17 @@ impl Chosen {
 }
 
 /// That an agent can be started in `harness`: it is installed, new
-/// enough, and has nit's hooks as this nit writes them. Runs the program.
+/// enough, has its API key if it runs by one, and has nit's hooks as
+/// this nit writes them; and nit's MCP server, if a session of it can't
+/// be given that by itself. Runs the program.
 fn startable(harness: &Harness) -> Result<(), String> {
     harness.check().map_err(|e| e.to_string())?;
-    Hooks::require_current(harness).map_err(|e| e.to_string())
+    harness.key().map_err(|e| e.to_string())?;
+    Hooks::require_current(harness).map_err(|e| e.to_string())?;
+    match harness.provider().mcp_words() {
+        Some(_) => Ok(()),
+        None => Mcp::require_current(harness).map_err(|e| e.to_string()),
+    }
 }
 
 /// That a worker could be started now: the one it was started as, if it
@@ -282,6 +291,7 @@ impl Worktree {
                     provider: chosen.provider,
                     bin: chosen.bin,
                     config_dir: chosen.config_dir,
+                    key_file: chosen.key_file,
                     line: chosen.line,
                     model: chosen.model,
                 };
@@ -292,10 +302,10 @@ impl Worktree {
         };
 
         let files = SessionFiles::of(self, state);
-        if let Err(error) = files.write(self, &cwd, state) {
+        if let Err(error) = files.write(self, &run.harness(), &cwd, state) {
             return self.fail(&error, db).await;
         }
-        let line = files.line(&run.line, run.provider, &session, prompt);
+        let line = files.line(&run.line, run.provider, &session, &cwd, prompt);
         let launch = Launch {
             group: &self.group(),
             label: self.branch().as_str(),
@@ -309,6 +319,13 @@ impl Worktree {
                 self.fail(&e.to_string(), db).await
             }
         }
+    }
+
+    /// The system prompt its session was started with.
+    pub fn system_prompt(&self, state: &AppState) -> Result<String, String> {
+        SessionFiles::of(self, state)
+            .system_prompt()
+            .map_err(|e| format!("worker {}: its system prompt: {e}", self.id()))
     }
 
     /// Take this worktree down: its agent's session if it has one, the

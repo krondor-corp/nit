@@ -639,14 +639,31 @@ impl Worktree {
         self.reload(db).await
     }
 
-    /// What the agent's hook says it is doing.
-    pub async fn report(&mut self, activity: Activity, db: &Database) -> Result<(), sqlx::Error> {
-        // A hook ran in its session: the session has been used.
-        sqlx::query("UPDATE sessions SET activity = ?, session_used = 1 WHERE worktree_id = ?")
-            .bind(activity.as_str())
-            .bind(self.id)
-            .execute(&**db)
-            .await?;
+    /// What the agent's hook says it is doing, and the session it says
+    /// it from, when its harness gave the session its id: nit's own for
+    /// it is replaced.
+    pub async fn report(
+        &mut self,
+        activity: Activity,
+        session: Option<Uuid>,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        // A hook ran in its session: the session has been used, unless
+        // its harness names its own sessions and has not told us this
+        // one yet (we must not resume under the id nit minted).
+        let used = self.session_used()
+            || session.is_some()
+            || !self.run().is_some_and(|run| run.provider.names_sessions());
+        sqlx::query(
+            "UPDATE sessions SET activity = ?, session_used = ?, \
+             harness_session = COALESCE(?, harness_session) WHERE worktree_id = ?",
+        )
+        .bind(activity.as_str())
+        .bind(i64::from(used))
+        .bind(session.map(|id| id.to_string()))
+        .bind(self.id)
+        .execute(&**db)
+        .await?;
         self.touch(db).await
     }
 

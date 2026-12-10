@@ -15,10 +15,12 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::time::sleep;
+use uuid::Uuid;
 
 use common::Server;
 use nit_core::config::Provider;
 use nit_server::mux::{Multiplexer, Tmux};
+use nit_server::worktrees::{AgentRun, Worktree};
 
 /// A server with a key and a repo `app` registered.
 async fn with_repo() -> Server {
@@ -183,7 +185,7 @@ async fn a_spawn_can_name_an_agent_and_one_that_isn_t_there_is_refused() {
     let command = &server.mux.sessions()[0].command;
     // No prompt: the line ends with what every worker is given, and
     // there is no task.
-    let ending = Provider::ClaudeCode.mcp_words();
+    let ending = Provider::ClaudeCode.mcp_words().unwrap();
     let started = format!(
         "&& CLAUDE_CONFIG_DIR='{}' '{bin}' --session-id '",
         server.claude_dir()
@@ -470,6 +472,123 @@ async fn a_worker_s_session_is_told_where_to_report_and_which_worker_it_is() {
         .await;
     let now = server.settled("app", "a").await;
     assert_eq!(now["activity"], "waiting");
+}
+
+#[tokio::test]
+async fn a_hook_that_says_its_session_is_what_the_worker_is_resumed_by() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    let worker = server.settled("app", "a").await;
+    let id = worker["id"].as_str().unwrap();
+    let minted = worker["harness_session"].as_str().unwrap();
+
+    // A hook that says no session leaves the one nit gave it.
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id, "activity": "working" }),
+        )
+        .await;
+    let now = server.settled("app", "a").await;
+    assert_eq!(now["harness_session"], minted);
+
+    // A harness that names its own sessions says which one this is.
+    let theirs = "88b3bbca-fd02-4247-8bd0-e0d6171561c7";
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id, "activity": "working", "session": theirs }),
+        )
+        .await;
+    let now = server.settled("app", "a").await;
+    assert_eq!(now["harness_session"], theirs);
+
+    let refused = server
+        .refused(
+            "worker_report",
+            json!({ "worker": id, "activity": "working", "session": "latest" }),
+        )
+        .await;
+    assert!(refused.contains("`latest` is not an id"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_harness_that_names_its_sessions_is_not_marked_used_without_one() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    let worker = server.settled("app", "a").await;
+    let id = Uuid::parse_str(worker["id"].as_str().unwrap()).unwrap();
+    let minted = Uuid::new_v4();
+
+    let mut row = Worktree::find_by_id(id, &server.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    row.record_run(
+        &AgentRun {
+            agent: "neon".into(),
+            harness: "agy".into(),
+            provider: Provider::Antigravity,
+            bin: "agy".into(),
+            config_dir: None,
+            key_file: None,
+            line: "'agy'".into(),
+            model: None,
+        },
+        minted,
+        &server.state.db,
+    )
+    .await
+    .unwrap();
+
+    // A report with no session leaves the session unused, so a restart
+    // will not try to resume under the id nit minted.
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id.to_string(), "activity": "working" }),
+        )
+        .await;
+    let row = Worktree::find_by_id(id, &server.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!row.session_used());
+    assert_eq!(row.harness_session(), Some(minted));
+
+    // Once a hook reports the harness's own session id, it is used and
+    // kept for resume.
+    let theirs = Uuid::new_v4();
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id.to_string(), "activity": "working", "session": theirs.to_string() }),
+        )
+        .await;
+    let row = Worktree::find_by_id(id, &server.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(row.session_used());
+    assert_eq!(row.harness_session(), Some(theirs));
+}
+
+#[tokio::test]
+async fn a_starting_session_s_hook_is_told_the_worker_s_system_prompt() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    let worker = server.settled("app", "a").await;
+    let id = worker["id"].as_str().unwrap();
+
+    let told = server.ok("worker_prompt", json!({ "worker": id })).await;
+    let file = server
+        .state
+        .paths
+        .workers_dir()
+        .join(format!("{id}.prompt.md"));
+    let prompt = fs::read_to_string(file).unwrap();
+    assert!(!prompt.trim().is_empty());
+    assert_eq!(told["prompt"], prompt);
 }
 
 #[tokio::test]

@@ -30,7 +30,8 @@ It needs, on the `PATH` of whatever starts the daemon:
 - `git`;
 - `gh`, signed in (`gh auth login`), or `GH_TOKEN` set for the daemon:
   how PRs are read and answered;
-- Claude Code (`claude`), 2.0.0 or later;
+- Claude Code (`claude`), 2.0.0 or later, or Antigravity (`agy`), 1.5.27
+  or later;
 - `rex` or `tmux`: where workers' sessions run. rex unless `mux =
   "tmux"` is in the config (or `NIT_MUX=tmux` is set for the daemon).
 
@@ -132,7 +133,7 @@ nit config prompt show | edit | reset   # what every worker's agent is told firs
 
 What a worker runs is an **agent**: a **harness** and a model. A harness
 is an agent command line installed on this machine (a provider nit
-knows, Claude Code so far) and a pointer to its config. Both are listed
+knows: Claude Code or Antigravity) and a pointer to its config. Both are listed
 in `config.toml`, in the user's nit config directory:
 
 ```toml
@@ -149,10 +150,33 @@ config_dir = "~/.claude-work"    # the user's own, if left out
 harness = "work"
 model = "opus"                   # the harness's own, if left out
 args = ["--verbose"]             # added to every start
+effort = "high"                  # low | medium | high | xhigh | max
 env = { FOO = "bar" }            # set for the session
+
+[harnesses.agy]
+provider = "antigravity"         # Google's `agy`; it has no config_dir
+key_file = "~/.config/nit/gemini-key"   # its Gemini API key; keep it 0600
+
+[agents.neon]
+harness = "agy"
+model = "gemini-4-neon-high"     # `agy models` lists them
 ```
 
 With no file there is one harness and one agent, both `claude`.
+
+`effort` is nit's word, the same for every harness, and each is told it
+in its own arguments; left out, it is the harness's own.
+
+An Antigravity worker is never asked anything: `agy` has no way to say
+it is waiting on you, so nit starts it with every permission prompt
+skipped (`--dangerously-skip-permissions`).
+
+Antigravity runs on the Gemini API, by key, whatever its own settings
+say: the key is in the harness's `key_file`, else `GEMINI_API_KEY` in the
+daemon's environment, and is read at each start. It needs nit's MCP
+server installed (`nit config agent setup`), having no way to be given
+it for one session, and `--settings` in its agent's `args` is not used:
+nit passes its own, and `agy` takes the last.
 
 ```bash
 nit config edit            # config.toml in $EDITOR; a mistake is refused, not saved

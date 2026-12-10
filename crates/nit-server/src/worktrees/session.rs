@@ -1,16 +1,17 @@
 //! [`SessionFiles`] — what a worker's session is started with: where to
-//! report, which worker it is, and the system prompt for its agent.
+//! report, which worker it is, its harness's API key if it runs by one,
+//! and the system prompt for its agent.
 //!
 //! Both are files under the data directory, read by the session as it
 //! starts, so nothing of them is on a command line.
 
-use std::fs;
-use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use nit_core::config::WORKER_ENV;
-use nit_core::config::{Provider, Session};
+use nit_core::config::{Harness, Provider, Session};
 use nit_core::paths::SOCKET_ENV;
 use nit_core::sh;
 
@@ -19,7 +20,8 @@ use crate::state::AppState;
 use nit_core::config::{Facts, SystemPrompt};
 
 pub(super) struct SessionFiles {
-    /// Sourced by the session: the daemon's socket and the worker's id.
+    /// Sourced by the session: the daemon's socket, the worker's id, and
+    /// its harness's API key.
     env: PathBuf,
     /// The system prompt, filled in for this worker.
     system_prompt: PathBuf,
@@ -36,10 +38,12 @@ impl SessionFiles {
         }
     }
 
-    /// Write both, for a session that will run in `cwd`.
+    /// Write both, for a session of `harness` that will run in `cwd`.
+    /// The key is read now: a new one in its file is the next start's.
     pub(super) fn write(
         &self,
         worktree: &Worktree,
+        harness: &Harness,
         cwd: &Path,
         state: &AppState,
     ) -> Result<(), String> {
@@ -51,11 +55,14 @@ impl SessionFiles {
                 worktree: cwd,
                 issue: worktree.issue(),
             });
-        let env = format!(
+        let mut env = format!(
             "export {SOCKET_ENV}={}\nexport {WORKER_ENV}={}\n",
             sh::quote(&state.paths.socket().to_string_lossy()),
             sh::quote(&worktree.id().to_string()),
         );
+        if let Some((variable, key)) = harness.key().map_err(|e| e.to_string())? {
+            env.push_str(&format!("export {variable}={}\n", sh::quote(&key)));
+        }
         Self::put(&self.system_prompt, &prompt)
             .and_then(|()| Self::put(&self.env, &env))
             .map_err(|(path, e)| format!("{}: {e}", path.display()))
@@ -67,32 +74,47 @@ impl SessionFiles {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(path, text)?;
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(path)?;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+            file.write_all(text.as_bytes())
         };
         write().map_err(|e| (path, e))
     }
 
-    /// The `sh` line the session runs: its environment, then the agent
-    /// (`agent` is the line that starts it) in `session`, with the system
-    /// prompt and nit's MCP server, and `prompt` as its last argument.
+    /// The system prompt the session was started with.
+    pub(super) fn system_prompt(&self) -> io::Result<String> {
+        fs::read_to_string(&self.system_prompt)
+    }
+
+    /// The `sh` line the session runs in `cwd`: its environment, then the
+    /// agent (`agent` is the line that starts it) in `session`, with
+    /// whatever of the system prompt, nit's MCP server and working
+    /// unattended its harness has words for, and `prompt` as its last
+    /// argument.
     pub(super) fn line(
         &self,
         agent: &str,
         provider: Provider,
         session: &Session,
+        cwd: &Path,
         prompt: Option<&str>,
     ) -> String {
-        let mut line = format!(
-            ". {} && {agent} {} {} {}",
-            sh::quote(&self.env.to_string_lossy()),
+        let words = [
             provider.session_words(session),
             provider.system_prompt_words(&self.system_prompt),
             provider.mcp_words(),
-        );
-        if let Some(prompt) = prompt {
+            provider.worker_words(cwd),
+            prompt.map(|prompt| provider.prompt_words(prompt)),
+        ];
+        let mut line = format!(". {} && {agent}", sh::quote(&self.env.to_string_lossy()));
+        for word in words.into_iter().flatten() {
             line.push(' ');
-            line.push_str(&provider.prompt_words(prompt));
+            line.push_str(&word);
         }
         line
     }
@@ -117,6 +139,7 @@ mod tests {
             "'claude' '--model' 'x'",
             Provider::ClaudeCode,
             &Session::New("s1".into()),
+            Path::new("/repo/.nit/a"),
             Some("fix Ada's bug"),
         );
         assert_eq!(
@@ -125,16 +148,55 @@ mod tests {
                 ". '/data/workers/w.env' && 'claude' '--model' 'x' --session-id 's1' \
                  --append-system-prompt \"$(cat '/data/workers/w.prompt.md')\" {} \
                  -- 'fix Ada'\\''s bug'",
-                Provider::ClaudeCode.mcp_words()
+                Provider::ClaudeCode.mcp_words().unwrap()
             )
         );
         let bare = files.line(
             "'claude'",
             Provider::ClaudeCode,
             &Session::Resume("s1".into()),
+            Path::new("/repo/.nit/a"),
             None,
         );
         assert!(bare.contains("--resume 's1'"), "{bare}");
-        assert!(bare.ends_with(&Provider::ClaudeCode.mcp_words()), "{bare}");
+        assert!(
+            bare.ends_with(&Provider::ClaudeCode.mcp_words().unwrap()),
+            "{bare}"
+        );
+    }
+
+    #[test]
+    fn an_antigravity_session_is_told_its_prompt_by_its_hook_and_named_only_to_resume() {
+        let files = SessionFiles {
+            env: PathBuf::from("/data/workers/w.env"),
+            system_prompt: PathBuf::from("/data/workers/w.prompt.md"),
+        };
+        let cwd = Path::new("/repo/.nit/a");
+        let unattended = Provider::Antigravity.worker_words(cwd).unwrap();
+        let new = files.line(
+            "'agy' '--model' 'gemini-4-hydrogen-high'",
+            Provider::Antigravity,
+            &Session::New("s1".into()),
+            cwd,
+            Some("fix it"),
+        );
+        assert_eq!(
+            new,
+            format!(
+                ". '/data/workers/w.env' && 'agy' '--model' 'gemini-4-hydrogen-high' \
+                 {unattended} -i 'fix it'"
+            )
+        );
+        let resumed = files.line(
+            "'agy'",
+            Provider::Antigravity,
+            &Session::Resume("c1".into()),
+            cwd,
+            None,
+        );
+        assert_eq!(
+            resumed,
+            format!(". '/data/workers/w.env' && 'agy' --conversation 'c1' {unattended}")
+        );
     }
 }

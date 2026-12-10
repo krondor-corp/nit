@@ -23,6 +23,9 @@ pub struct AgentRun {
     /// user's own).
     pub bin: String,
     pub config_dir: Option<PathBuf>,
+    /// The file its harness's API key is in, for one run by key.
+    #[serde(default)]
+    pub key_file: Option<PathBuf>,
     /// The `sh` words that started it, without its session or prompt: its
     /// variables (the harness's config directory among them), the
     /// program, the model and arguments.
@@ -44,7 +47,12 @@ impl AgentRun {
 
     /// The harness it runs in, as it was.
     pub fn harness(&self) -> Harness {
-        Harness::new(self.provider, self.bin.clone(), self.config_dir.clone())
+        Harness::new(
+            self.provider,
+            self.bin.clone(),
+            self.config_dir.clone(),
+            self.key_file.clone(),
+        )
     }
 }
 
@@ -59,6 +67,7 @@ mod tests {
             provider: Provider::ClaudeCode,
             bin: "claude".into(),
             config_dir: None,
+            key_file: None,
             line: "claude".into(),
             model: model.map(str::to_string),
         }
