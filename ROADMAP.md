@@ -59,8 +59,11 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   procedures. A browser reaches it through `nit web`: a loopback port,
   relayed to the socket for whoever holds the token it prints, opened
   where you are (`$BROWSER`, `rex open`, which forwards a loopback link
-  to the Rex client). The daemon itself still listens on its socket
-  only, and answers a browser only from its own pages on loopback.
+  to the Rex client), or through a tunnel to its port on the tailnet
+  (`nit web --url`, 2026-12-10: answered at that address too, with a
+  warning; any other name is refused, and told why). The daemon itself
+  still listens on its socket only, and answers a browser only from its
+  own pages on loopback.
 - **No accounts, no document or skills store.** Context and skills live
   in repos; plans live in Linear.
 
@@ -188,12 +191,11 @@ and the TUI both; a worker's changes as structured diffs from a
 procedure, with threads placed on their lines (the TUI parses raw
 diffs itself today, which the app would have to repeat); reviews (start,
 comment on lines, send); new work (a task or an issue, as `S`);
-editing the config and the prompt (`config_get`/`config_set`); serving
-it on the tailnet (deferred 2026-12-10: `nit web` and `rex open` do for
-now), as Rex is here, by `tailscale serve` to a socket of the app's own,
-answered only for your Tailscale login and from the `ts.net` origin
-(to verify first: that Serve drops identity headers a client sends).
-Where a
+editing the config and the prompt (`config_get`/`config_set`); on the
+tailnet, `nit web --url` takes whoever has the token: answering only
+for your Tailscale login (`Tailscale-User-Login`, once it is verified
+that Serve drops one a client sends) would make the token a second
+lock, not the only one. Where a
 thread's status is worked out (`Doing`, `Group`) is in both clients
 today: a crate they share would hold it.
 

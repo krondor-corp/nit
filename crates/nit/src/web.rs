@@ -11,12 +11,15 @@
 //!
 //! A browser on another machine reaches the port the way any loopback
 //! link of a Rex terminal is reached: `rex open` (or `$BROWSER`, which a
-//! Rex terminal sets to it) forwards it to the Rex client first.
+//! Rex terminal sets to it) forwards it to the Rex client first. Or
+//! through a tunnel to the port (`tailscale serve`), at an address it is
+//! told ([`Tunnel`]): it answers no other name, and says why.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::thread;
 
@@ -27,16 +30,67 @@ const COOKIE: &str = "nit_web";
 /// The longest request head taken: nit's are a few hundred bytes.
 const MAX_HEAD: usize = 64 * 1024;
 
+/// An address beyond loopback the port is also reached at: a tunnel to
+/// it, such as `tailscale serve`, which passes on the name it was asked
+/// for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tunnel {
+    /// As a browser sends it in `Origin`: `https://name[:port]`.
+    origin: String,
+    /// As a browser sends it in `Host`: `name[:port]`.
+    host: String,
+    secure: bool,
+}
+
+impl Tunnel {
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    pub fn secure(&self) -> bool {
+        self.secure
+    }
+}
+
+impl FromStr for Tunnel {
+    type Err = String;
+
+    /// `http(s)://name[:port]`, without a path: a port a scheme implies
+    /// is dropped, as browsers drop it.
+    fn from_str(url: &str) -> Result<Self, String> {
+        let bad = || format!("{url}: give the tunnel's address as https://NAME[:PORT]");
+        let (scheme, rest) = url.split_once("://").ok_or_else(bad)?;
+        let scheme = scheme.to_ascii_lowercase();
+        let implied = match scheme.as_str() {
+            "https" => ":443",
+            "http" => ":80",
+            _ => return Err(bad()),
+        };
+        let host = rest.strip_suffix('/').unwrap_or(rest).to_ascii_lowercase();
+        if host.is_empty() || host.contains(['/', '?', '#', '@', ' ']) {
+            return Err(bad());
+        }
+        let host = host.strip_suffix(implied).unwrap_or(&host).to_string();
+        Ok(Self {
+            origin: format!("{scheme}://{host}"),
+            secure: scheme == "https",
+            host,
+        })
+    }
+}
+
 pub struct Relay {
     listener: TcpListener,
     socket: PathBuf,
     token: Arc<str>,
+    tunnel: Option<Arc<Tunnel>>,
 }
 
 impl Relay {
     /// Listen on `port` of 127.0.0.1 (a free one for 0), for the daemon
-    /// on `socket`, with a token of its own.
-    pub fn bind(port: u16, socket: &Path) -> io::Result<Self> {
+    /// on `socket`, with a token of its own; and answer at `tunnel` too,
+    /// if given.
+    pub fn bind(port: u16, socket: &Path, tunnel: Option<Tunnel>) -> io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let bytes: [u8; 32] = rand::rng().random();
         let token: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -44,13 +98,23 @@ impl Relay {
             listener,
             socket: socket.to_path_buf(),
             token: token.into(),
+            tunnel: tunnel.map(Arc::new),
         })
     }
 
-    /// What to open: the app, with the token.
+    /// The port it listens on.
+    pub fn port(&self) -> io::Result<u16> {
+        Ok(self.listener.local_addr()?.port())
+    }
+
+    /// What to open: the app, with the token, at the tunnel if there is
+    /// one.
     pub fn link(&self) -> io::Result<String> {
-        let port = self.listener.local_addr()?.port();
-        Ok(format!("http://localhost:{port}/?token={}", self.token))
+        let at = match &self.tunnel {
+            Some(tunnel) => tunnel.origin.clone(),
+            None => format!("http://localhost:{}", self.port()?),
+        };
+        Ok(format!("{at}/?token={}", self.token))
     }
 
     /// Relay each connection, on a thread of its own, until killed.
@@ -59,8 +123,9 @@ impl Relay {
             let Ok(client) = client else { continue };
             let socket = self.socket.clone();
             let token = self.token.clone();
+            let tunnel = self.tunnel.clone();
             thread::spawn(move || {
-                if let Err(e) = relay(client, &socket, &token) {
+                if let Err(e) = relay(client, &socket, &token, tunnel.as_deref()) {
                     eprintln!("nit web: {e}");
                 }
             });
@@ -70,10 +135,21 @@ impl Relay {
 }
 
 /// One request: checked, then passed to the daemon and its answer back.
-fn relay(client: TcpStream, socket: &Path, token: &str) -> io::Result<()> {
+fn relay(client: TcpStream, socket: &Path, token: &str, tunnel: Option<&Tunnel>) -> io::Result<()> {
     let mut reader = BufReader::new(client.try_clone()?);
     let head = read_head(&mut reader)?;
     let mut client = client;
+    let via = match reach(&head, tunnel) {
+        Ok(via) => via,
+        Err(why) => {
+            return respond(
+                &mut client,
+                "403 Forbidden",
+                &[("Content-Type", "text/plain; charset=utf-8")],
+                &why,
+            )
+        }
+    };
     match admit(&head, token) {
         Admit::Refuse => {
             return respond(
@@ -84,7 +160,14 @@ fn relay(client: TcpStream, socket: &Path, token: &str) -> io::Result<()> {
             )
         }
         Admit::Exchange { location } => {
-            let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict");
+            let secure = match via {
+                Via::Tunnel => tunnel.is_some_and(Tunnel::secure),
+                Via::Loopback => false,
+            };
+            let cookie = format!(
+                "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict{}",
+                if secure { "; Secure" } else { "" }
+            );
             return respond(
                 &mut client,
                 "303 See Other",
@@ -96,7 +179,7 @@ fn relay(client: TcpStream, socket: &Path, token: &str) -> io::Result<()> {
     }
 
     let mut daemon = UnixStream::connect(socket)?;
-    daemon.write_all(forwarded(&head).as_bytes())?;
+    daemon.write_all(forwarded(&head, via).as_bytes())?;
     // What the client sends after the head (a body) goes on as it comes;
     // what the daemon answers comes back until it closes.
     let mut upstream = daemon.try_clone()?;
@@ -166,6 +249,55 @@ fn read_head(reader: &mut impl BufRead) -> io::Result<Head> {
     })
 }
 
+/// How a request reached the port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Via {
+    /// At a loopback name: the daemon checks it as it is.
+    Loopback,
+    /// Through the tunnel, from the app's own page there.
+    Tunnel,
+}
+
+/// How a request came, or why it is not answered: a name the port was
+/// not told it is reached at (another page's, rebound to it), or a page
+/// at the tunnel that is not the app's.
+fn reach(head: &Head, tunnel: Option<&Tunnel>) -> Result<Via, String> {
+    let host = head.header("Host").unwrap_or_default();
+    if loopback(host) {
+        return Ok(Via::Loopback);
+    }
+    let Some(tunnel) = tunnel else {
+        return Err(format!(
+            "`nit web` answers at loopback only, and this came for {host}. To \
+             serve it through a tunnel to its port (`tailscale serve`), start \
+             it with `--url` and the tunnel's address.\n"
+        ));
+    };
+    if !host.eq_ignore_ascii_case(&tunnel.host) {
+        return Err(format!(
+            "`nit web` answers at loopback and {} only.\n",
+            tunnel.origin
+        ));
+    }
+    let site = head.header("Sec-Fetch-Site");
+    let origin = head.header("Origin");
+    let own = site.is_none_or(|site| site == "same-origin" || site == "none")
+        && origin.is_none_or(|origin| origin.eq_ignore_ascii_case(&tunnel.origin));
+    match own {
+        true => Ok(Via::Tunnel),
+        false => Err("only nit's own pages may call nit\n".to_string()),
+    }
+}
+
+/// `localhost`, `127.0.0.1` or `[::1]`, with any port.
+fn loopback(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    matches!(name, "localhost" | "127.0.0.1" | "::1")
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Admit {
     /// Its cookie holds the token.
@@ -224,13 +356,20 @@ fn same(given: &str, token: &str) -> bool {
 }
 
 /// The head as the daemon gets it: one request on the connection, and
-/// without the cookie, which is the relay's and not the daemon's.
-fn forwarded(head: &Head) -> String {
+/// without the cookie, which is the relay's and not the daemon's. What
+/// came through the tunnel the relay has checked as the daemon checks
+/// loopback, so it goes on as the app's page on loopback.
+fn forwarded(head: &Head, via: Via) -> String {
     let mut out = format!("{} {} {}\r\n", head.method, head.target, head.version);
     for (name, value) in &head.headers {
         let hop = ["connection", "keep-alive", "cookie", "upgrade"]
             .iter()
             .any(|hop| name.eq_ignore_ascii_case(hop));
+        let value = match via {
+            Via::Tunnel if name.eq_ignore_ascii_case("host") => "localhost",
+            Via::Tunnel if name.eq_ignore_ascii_case("origin") => "http://localhost",
+            _ => value.as_str(),
+        };
         if !hop {
             out.push_str(&format!("{name}: {value}\r\n"));
         }
@@ -315,11 +454,71 @@ mod tests {
             "POST /rpc HTTP/1.1\r\nHost: localhost:4180\r\nOrigin: http://localhost:4180\r\n\
              Cookie: nit_web=ab12\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\n",
         );
-        let sent = forwarded(&browser);
+        let sent = forwarded(&browser, Via::Loopback);
         assert_eq!(
             sent,
             "POST /rpc HTTP/1.1\r\nHost: localhost:4180\r\nOrigin: http://localhost:4180\r\n\
              Content-Length: 2\r\nConnection: close\r\n\r\n"
+        );
+    }
+
+    fn tunnel() -> Tunnel {
+        "https://box.tail1.ts.net:8443/".parse().unwrap()
+    }
+
+    #[test]
+    fn a_tunnel_s_address_is_taken_as_a_browser_will_send_it() {
+        let at = tunnel();
+        assert_eq!(at.origin(), "https://box.tail1.ts.net:8443");
+        assert!(at.secure());
+        let plain: Tunnel = "HTTPS://Box.tail1.ts.net:443".parse().unwrap();
+        assert_eq!(plain.origin(), "https://box.tail1.ts.net");
+        for bad in [
+            "box.ts.net",
+            "ftp://box",
+            "https://",
+            "https://box/app",
+            "https://u@box",
+        ] {
+            assert!(bad.parse::<Tunnel>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn another_name_is_told_the_port_answers_at_loopback_unless_given_a_tunnel() {
+        let tunnelled =
+            head("GET / HTTP/1.1\r\nHost: box.tail1.ts.net:8443\r\nSec-Fetch-Site: none\r\n\r\n");
+        let why = reach(&tunnelled, None).unwrap_err();
+        assert!(why.contains("--url"), "{why}");
+        assert_eq!(reach(&tunnelled, Some(&tunnel())), Ok(Via::Tunnel));
+        let local = head("GET / HTTP/1.1\r\nHost: localhost:4180\r\n\r\n");
+        assert_eq!(reach(&local, None), Ok(Via::Loopback));
+        assert_eq!(reach(&local, Some(&tunnel())), Ok(Via::Loopback));
+    }
+
+    #[test]
+    fn through_the_tunnel_only_the_app_s_own_page_is_answered() {
+        let at = tunnel();
+        let rebound = head("GET / HTTP/1.1\r\nHost: evil.example:8443\r\n\r\n");
+        assert!(reach(&rebound, Some(&at)).is_err());
+        let forged = head(
+            "POST /rpc HTTP/1.1\r\nHost: box.tail1.ts.net:8443\r\n\
+             Origin: https://evil.example\r\nSec-Fetch-Site: cross-site\r\n\r\n",
+        );
+        assert!(reach(&forged, Some(&at)).is_err());
+    }
+
+    #[test]
+    fn the_daemon_gets_what_came_through_the_tunnel_as_from_its_page_on_loopback() {
+        let browser = head(
+            "POST /rpc HTTP/1.1\r\nHost: box.tail1.ts.net:8443\r\n\
+             Origin: https://box.tail1.ts.net:8443\r\nSec-Fetch-Site: same-origin\r\n\r\n",
+        );
+        assert_eq!(reach(&browser, Some(&tunnel())), Ok(Via::Tunnel));
+        assert_eq!(
+            forwarded(&browser, Via::Tunnel),
+            "POST /rpc HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\
+             Sec-Fetch-Site: same-origin\r\nConnection: close\r\n\r\n"
         );
     }
 

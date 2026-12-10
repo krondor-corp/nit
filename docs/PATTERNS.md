@@ -64,7 +64,9 @@ binary as the commands, and it is always what does the work.
   token it made, one per connection. The daemon answers a request that
   says it is from a browser (`Origin`, `Sec-Fetch-Site`) only from its
   own page on a loopback name (`http/origin.rs`), so no other page, and
-  no name rebound to the port, can call it.
+  no name rebound to the port, can call it. Through a tunnel (`nit web
+  --url`), the relay makes the same check against the tunnel's address,
+  then passes the request on as from the page on loopback.
 - **A command starts the daemon when nothing answers**
   (`cli/daemon.rs`). `nit hook` never does.
 - **One daemon per user**: it binds the socket before anything else.
