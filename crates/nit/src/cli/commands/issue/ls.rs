@@ -24,7 +24,7 @@ pub struct Ls {
     pub labels: Vec<String>,
 
     /// Only states of this type (repeatable): triage, backlog, unstarted,
-    /// started, completed, canceled
+    /// started, completed, canceled, duplicate
     #[arg(short, long = "state")]
     pub states: Vec<IssueState>,
 
