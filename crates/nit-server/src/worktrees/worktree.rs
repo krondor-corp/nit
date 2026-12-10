@@ -648,12 +648,18 @@ impl Worktree {
         session: Option<Uuid>,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
-        // A hook ran in its session: the session has been used.
+        // A hook ran in its session: the session has been used, unless
+        // its harness names its own sessions and has not told us this
+        // one yet (we must not resume under the id nit minted).
+        let used = self.session_used()
+            || session.is_some()
+            || !self.run().is_some_and(|run| run.provider.names_sessions());
         sqlx::query(
-            "UPDATE sessions SET activity = ?, session_used = 1, \
+            "UPDATE sessions SET activity = ?, session_used = ?, \
              harness_session = COALESCE(?, harness_session) WHERE worktree_id = ?",
         )
         .bind(activity.as_str())
+        .bind(i64::from(used))
         .bind(session.map(|id| id.to_string()))
         .bind(self.id)
         .execute(&**db)

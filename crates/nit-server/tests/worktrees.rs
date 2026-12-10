@@ -15,10 +15,12 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::time::sleep;
+use uuid::Uuid;
 
 use common::Server;
 use nit_core::config::Provider;
 use nit_server::mux::{Multiplexer, Tmux};
+use nit_server::worktrees::{AgentRun, Worktree};
 
 /// A server with a key and a repo `app` registered.
 async fn with_repo() -> Server {
@@ -508,6 +510,67 @@ async fn a_hook_that_says_its_session_is_what_the_worker_is_resumed_by() {
         )
         .await;
     assert!(refused.contains("`latest` is not an id"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_harness_that_names_its_sessions_is_not_marked_used_without_one() {
+    let server = with_repo().await;
+    server.ok("worker_spawn", spawn("a")).await;
+    let worker = server.settled("app", "a").await;
+    let id = Uuid::parse_str(worker["id"].as_str().unwrap()).unwrap();
+    let minted = Uuid::new_v4();
+
+    let mut row = Worktree::find_by_id(id, &server.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    row.record_run(
+        &AgentRun {
+            agent: "neon".into(),
+            harness: "agy".into(),
+            provider: Provider::Antigravity,
+            bin: "agy".into(),
+            config_dir: None,
+            key_file: None,
+            line: "'agy'".into(),
+            model: None,
+        },
+        minted,
+        &server.state.db,
+    )
+    .await
+    .unwrap();
+
+    // A report with no session leaves the session unused, so a restart
+    // will not try to resume under the id nit minted.
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id.to_string(), "activity": "working" }),
+        )
+        .await;
+    let row = Worktree::find_by_id(id, &server.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!row.session_used());
+    assert_eq!(row.harness_session(), Some(minted));
+
+    // Once a hook reports the harness's own session id, it is used and
+    // kept for resume.
+    let theirs = Uuid::new_v4();
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id.to_string(), "activity": "working", "session": theirs.to_string() }),
+        )
+        .await;
+    let row = Worktree::find_by_id(id, &server.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(row.session_used());
+    assert_eq!(row.harness_session(), Some(theirs));
 }
 
 #[tokio::test]

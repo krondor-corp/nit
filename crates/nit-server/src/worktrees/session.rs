@@ -5,9 +5,9 @@
 //! Both are files under the data directory, read by the session as it
 //! starts, so nothing of them is on a command line.
 
-use std::fs;
-use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use nit_core::config::WORKER_ENV;
@@ -74,8 +74,14 @@ impl SessionFiles {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(path, text)?;
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(path)?;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+            file.write_all(text.as_bytes())
         };
         write().map_err(|e| (path, e))
     }

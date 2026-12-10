@@ -30,9 +30,11 @@ impl Procedure for WorkerPrompt {
         let worker = Worktree::find_by_id(id, &ctx.state.db)
             .await?
             .ok_or(WorktreeError::UnknownId(id))?;
-        let prompt = worker
-            .system_prompt(ctx.state)
-            .map_err(ProcedureError::failed)?;
+        let state = ctx.state.clone();
+        let prompt = ProcedureError::blocking(move || {
+            worker.system_prompt(&state).map_err(ProcedureError::failed)
+        })
+        .await?;
         Ok(WorkerPromptOutput { prompt })
     }
 }

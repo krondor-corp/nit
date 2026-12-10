@@ -24,7 +24,10 @@ fn listing(config: &Config) -> Result<AgentLsOutput, ProcedureError> {
         let hooks = Hooks::load(harness).map_err(ProcedureError::failed)?;
         let mcp = Mcp::load(harness).map_err(ProcedureError::failed)?;
         let (version, problem) = match harness.check() {
-            Ok(version) => (Some(version.to_string()), None),
+            Ok(version) => (
+                Some(version.to_string()),
+                harness.key().err().map(|e| e.to_string()),
+            ),
             Err(e) => (None, Some(e.to_string())),
         };
         harnesses.push(HarnessInfo {

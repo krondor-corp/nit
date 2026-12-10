@@ -492,7 +492,8 @@ impl Harness {
             }
             None => env::var(variable)
                 .ok()
-                .filter(|key| !key.trim().is_empty())
+                .map(|key| key.trim().to_string())
+                .filter(|key| !key.is_empty())
                 .ok_or(HarnessError::NoKey {
                     provider: self.provider.title(),
                     variable,

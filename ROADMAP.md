@@ -35,8 +35,8 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   for a permission prompt, so its workers skip every one
   (`--dangerously-skip-permissions`; its auto mode still stops on what
   it judges unsafe, and nit would not hear of it), their worktree
-  trusted and nit's tools allowed for that session only. It has one config, the account's: no `config_dir`, so one
-  Antigravity harness.
+  trusted and nit's tools allowed for that session only. It has one
+  config, the account's: no `config_dir`, so one Antigravity harness.
 - **Antigravity runs on the Gemini API, by key, only** (2026-12-10):
   nit says so in each session, over the account's own settings. The key
   is a file its harness names, or the daemon's environment, as Linear's

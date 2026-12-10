@@ -21,8 +21,9 @@ impl Procedure for AgentHooks {
         "Reports (`status`), installs (`setup`) or removes (`remove`) nit's hooks and nit's \
          MCP server in the config of every harness on the daemon's machine. The hooks are how \
          a worker's session reports what its agent is doing; the MCP server gives every \
-         session of the harness nit's tools (workers get them either way). Everything else \
-         is left as it was, and setup is safe to repeat."
+         session of the harness nit's tools (required for workers whose harness cannot be \
+         given it on its command line). Everything else is left as it was, and setup is safe \
+         to repeat."
     }
 
     fn input_schema() -> Value {
