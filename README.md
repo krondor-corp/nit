@@ -211,6 +211,7 @@ agent = "opus"             # which agent works on this repo
 ```bash
 nit web               # prints a link, and opens it where you are
 nit web --no-open     # only prints it
+nit web --port 4180 --url https://box.tail1.ts.net:8443   # through a tunnel
 ```
 
 Your workers by repo, each worker's threads, and each thread as a
@@ -219,6 +220,18 @@ port until stopped, and passes to the daemon only what carries the
 token in the link it prints. The link opens with `$BROWSER`, else `rex
 open` in a Rex block, else the desktop's opener: in a Rex terminal on
 another machine, Rex forwards the port to the machine you are at.
+
+It answers loopback names only, and tells anything else so. To reach it
+through a tunnel on your tailnet, point one at the port and give `nit
+web` its address:
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:4180
+nit web --port 4180 --url https://box.tail1.ts.net:8443
+```
+
+It warns that it is serving beyond loopback: the token in the link is
+then all that stands between your tailnet and this account's nit.
 
 ## Reviewing work
 
