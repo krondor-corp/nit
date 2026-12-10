@@ -3,6 +3,16 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.1.2 (2026-12-10)
+
+### Added
+
+- **web**: Nit web serves through a tunnel on the tailnet, with --url
+
+### Build and release
+
+- **release**: The macOS build runs on macos-15
+
 ## 0.1.1 (2026-12-10)
 
 ### Added
