@@ -188,7 +188,12 @@ and the TUI both; a worker's changes as structured diffs from a
 procedure, with threads placed on their lines (the TUI parses raw
 diffs itself today, which the app would have to repeat); reviews (start,
 comment on lines, send); new work (a task or an issue, as `S`);
-editing the config and the prompt (`config_get`/`config_set`). Where a
+editing the config and the prompt (`config_get`/`config_set`); serving
+it on the tailnet (deferred 2026-12-10: `nit web` and `rex open` do for
+now), as Rex is here, by `tailscale serve` to a socket of the app's own,
+answered only for your Tailscale login and from the `ts.net` origin
+(to verify first: that Serve drops identity headers a client sends).
+Where a
 thread's status is worked out (`Doing`, `Group`) is in both clients
 today: a crate they share would hold it.
 
