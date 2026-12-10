@@ -3,6 +3,21 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.1.1 (2026-12-10)
+
+### Added
+
+- **release**: MacOS arm64 builds, and install.sh installs them
+- **web**: A local web app, served by the daemon and opened with nit web
+
+### Fixed
+
+- **release**: The release PR workflow passes over a release's own merge
+
+### Docs
+
+- **roadmap**: Serving the web app on the tailnet, deferred
+
 ## 0.1.0 (2026-12-10)
 
 The first release.
