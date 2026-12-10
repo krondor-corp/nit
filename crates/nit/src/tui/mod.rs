@@ -15,7 +15,6 @@
 //! - [`screen`]: the terminal, taken and given back.
 
 pub mod app;
-pub mod browser;
 pub mod diff;
 pub mod feed;
 pub mod highlight;
@@ -31,11 +30,11 @@ use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
+use crate::browser::Browser;
 use crate::cli::client::{Client, ClientError};
 use crate::cli::editor::Draft;
 use crate::context::Ctx;
 use app::{App, Outside};
-use browser::Browser;
 use feed::Feed;
 use memory::Memory;
 use screen::Screen;

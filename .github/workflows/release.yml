@@ -76,6 +76,8 @@ jobs:
         with:
           ref: ${{ needs.tag.outputs.tag }}
       - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
       # What is released passed the same tests as CI, on this commit.
@@ -87,6 +89,12 @@ jobs:
           git config --global user.email "ci@nit.invalid"
           git config --global init.defaultBranch main
       - run: cargo test --locked
+
+      # Embedded into the binary by the build after it.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+      - run: make web
 
       - run: cargo build --release --locked -p nit
 

@@ -39,6 +39,7 @@ pub struct Cli {
 // What each command is for is the doc comment on its own struct.
 crate::command_enum! {
     (Tui, commands::Tui),
+    (Web, commands::Web),
     #[command(visible_alias = "wt")]
     (Worktree, commands::Worktree),
     (Spawn, commands::Spawn),

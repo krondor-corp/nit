@@ -1,0 +1,6 @@
+# `trunk build` (`make web`) emits dist/, which nit-server embeds and the
+# daemon serves at `/` (crates/nit-server/src/server/http/app.rs).
+[build]
+target = "index.html"
+dist = "dist"
+public_url = "/"

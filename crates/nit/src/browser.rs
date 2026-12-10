@@ -1,6 +1,6 @@
 //! [`Browser`] — how a link reaches the browser of the person at the
 //! terminal, which need not be the machine nit runs on. Read from the
-//! environment the TUI was started in, once.
+//! environment the TUI or `nit web` was started in, once.
 
 use std::env;
 

@@ -59,6 +59,12 @@ binary as the commands, and it is always what does the work.
   (`server::bind_socket`, mode 0600). Reaching it is being the user,
   so every call is the user's: there is no port, key, token or
   notion of a caller.
+- **A browser comes in through `nit web`** (`crates/nit/src/web.rs`): a
+  loopback port that relays to the socket only requests holding the
+  token it made, one per connection. The daemon answers a request that
+  says it is from a browser (`Origin`, `Sec-Fetch-Site`) only from its
+  own page on a loopback name (`http/origin.rs`), so no other page, and
+  no name rebound to the port, can call it.
 - **A command starts the daemon when nothing answers**
   (`cli/daemon.rs`). `nit hook` never does.
 - **One daemon per user**: it binds the socket before anything else.
@@ -316,6 +322,24 @@ impl Op for Create {
 - **Editing is a `Draft`**: what was typed is kept until it is saved.
 - **Tests run the binary against a `Sandbox`** (`tests/common`): its own
   config and data roots, the user's daemon never reached.
+
+## The web app
+
+`crates/nit-web` is a Yew app, its own workspace (kept out of the host
+build), built by Trunk (`make web`) into `crates/nit-web/dist`, which
+`nit-server` embeds (`http/app.rs`; a debug build reads it from disk).
+It is a client like the TUI: it shows and does nothing a procedure
+doesn't.
+
+- **Calls go through `api::call` with a `nit_api::Method`**, as the
+  CLI's `Client::call` does.
+- **A page reads with `use_live`**: now, every few seconds, and at once
+  after you change something; an older answer never overwrites a newer.
+- **What anyone wrote is Markdown with no HTML** (`markdown.rs`): HTML
+  in it is shown as text, and links go only to the web. The page's CSP
+  runs only the daemon's own scripts.
+- **It says what the TUI says**: a thread's status and group are the
+  TUI's words (`status.rs`).
 
 ## The terminal UI
 

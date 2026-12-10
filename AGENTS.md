@@ -26,6 +26,8 @@ cargo run -p nit -- <args>
   foundation; a subject (`repos`, `worktrees`, `linear`) owns its model,
   queries and side effects; `server/` delivers them and never the other
   way round.
+- `crates/nit-web` — the web app (Yew, its own workspace), built by
+  Trunk (`make web`) and embedded by the daemon; `nit web` opens it.
 
 ## Rules
 
