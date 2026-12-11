@@ -8,11 +8,14 @@ use crate::Method;
 
 pub const NAME: &str = "thread_ls";
 
-/// List threads, newest first: a worker's, or every one.
+/// List threads, newest first: your own worker's (from the agent), or, from a
+/// person, a worker's, a repo's or every one.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ThreadLs {
+    /// A person's only: the repo whose threads to list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    /// A person's only: with `repo`, the worker whose threads to list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
 }

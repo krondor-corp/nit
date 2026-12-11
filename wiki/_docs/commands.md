@@ -29,6 +29,7 @@ Agents reach nit through its MCP server, which `nit config agent setup` adds to 
 
 | Tool | What |
 |---|---|
+| `thread_ls` | list its own worker's threads |
 | `thread_get` | read a thread it was given |
 | `thread_say` | answer, or ask back |
 | `thread_close` | resolve (what it did, and the commit) or ignore (why) |
@@ -37,4 +38,4 @@ Agents reach nit through its MCP server, which `nit config agent setup` adds to 
 | `repo_issues` | a repo's open issues and its pickup rules |
 | `repo_ls`, `worktree_ls`, `agent_ls`, `server_info` | what is there |
 
-An agent can write only in its own worker's threads.
+An agent can list and write only in its own worker's threads.

@@ -196,6 +196,7 @@ mod tests {
         ];
         // MCP tools whose subject has no CLI command group (handled in TUI/web/MCP).
         const MCP_ONLY: &[(&str, &str)] = &[
+            ("thread_ls", "thread"),
             ("thread_get", "thread"),
             ("thread_say", "thread"),
             ("thread_close", "thread"),

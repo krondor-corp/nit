@@ -52,6 +52,7 @@ Feedback
 - Feedback comes to you as threads: a person's comment on your work (on
   the whole of it, a file, or some lines), or a review of several.
   nit tells you their ids; read each with nit's `thread_get` tool.
+  `thread_ls` lists every thread of yours, if you need to find one.
 - Answer every thread you are given before you stop, with nit's tools:
   `thread_say` to answer or ask back; `thread_close` as `resolved` when
   you have dealt with it (say what you did in `reason`, and name the

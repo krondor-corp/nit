@@ -27,6 +27,7 @@ use crate::tasks::TaskProducer;
 /// something goes in deliberately, never by default.
 pub const MCP_CATALOGUE: &[&str] = &[
     agents::ls::NAME,
+    threads::ls::NAME,
     threads::get::NAME,
     threads::say::NAME,
     threads::close::NAME,

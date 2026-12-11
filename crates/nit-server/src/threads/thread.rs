@@ -361,6 +361,18 @@ impl Thread {
         .await
     }
 
+    /// The threads of the worker `worktree`, newest first: what its own
+    /// agent may list.
+    pub async fn ls_by_worktree(worktree: Uuid, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE worktree_id = ? \
+             ORDER BY created_at DESC, rowid DESC"
+        ))
+        .bind(DbUuid::from(worktree))
+        .fetch_all(&**db)
+        .await
+    }
+
     /// Threads with something in them you have not seen, newest first.
     pub async fn ls_unread(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
@@ -370,7 +382,6 @@ impl Thread {
         .await
     }
 
-    /// The threads a worker's agent was given and has not answered.
     /// A worker's task thread, if it has one.
     pub async fn task_of(worktree: Uuid, db: &Database) -> Result<Option<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
@@ -390,6 +401,7 @@ impl Thread {
         Ok(())
     }
 
+    /// The threads a worker's agent was given and has not answered.
     pub async fn ls_unanswered(worktree: Uuid, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
             "SELECT {COLUMNS} FROM threads WHERE worktree_id = ? AND state = ? \

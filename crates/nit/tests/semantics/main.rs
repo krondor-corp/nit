@@ -98,6 +98,7 @@ tests![
     comments_in_a_review_are_held_until_it_is_sent_then_given_together,
     a_permission_prompt_is_waiting_on_you_until_a_tool_runs,
     an_agent_cannot_answer_another_worker_s_thread,
+    an_agent_lists_only_its_own_worker_s_threads,
     a_nudge_is_the_next_message_in_the_task_and_is_answered_there,
 ];
 
@@ -172,7 +173,7 @@ fn the_agent_reaches_nit_s_tools_through_the_mcp_server_it_was_started_with() {
     let world = World::new();
     let agent = world.spawn("feat", "go");
     let tools = agent.tools();
-    for tool in ["thread_get", "thread_say", "thread_close"] {
+    for tool in ["thread_ls", "thread_get", "thread_say", "thread_close"] {
         assert!(tools.iter().any(|t| t == tool), "{tool} not in {tools:?}");
     }
     let config = &agent.look()["mcp_config"];
@@ -553,6 +554,26 @@ fn an_agent_cannot_answer_another_worker_s_thread() {
     let answered = two.call("thread_say", json!({ "thread": thread, "body": "me!" }));
     assert!(answered.is_err(), "two answered one's thread: {answered:?}");
     assert_eq!(world.thread(&thread)["state"], "pending");
+}
+
+fn an_agent_lists_only_its_own_worker_s_threads() {
+    let world = World::new();
+    let one = world.spawn("one", "go");
+    let two = world.spawn("two", "go");
+    let mine = world.comment(&one, "for one");
+    let theirs = world.comment(&two, "for two");
+    let listed = one.call("thread_ls", json!({})).unwrap();
+    let ids: Vec<&str> = listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&mine.as_str()), "{listed}");
+    assert!(ids.contains(&task(&world, &one).as_str()), "{listed}");
+    assert!(!ids.contains(&theirs.as_str()), "{listed}");
+    let elsewhere = one.call("thread_ls", json!({ "repo": "app", "branch": "two" }));
+    assert!(elsewhere.is_err(), "one listed two's: {elsewhere:?}");
 }
 
 fn a_nudge_is_the_next_message_in_the_task_and_is_answered_there() {
