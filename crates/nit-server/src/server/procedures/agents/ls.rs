@@ -15,7 +15,7 @@ impl Procedure for AgentLs {
     fn description() -> &'static str {
         "Lists the harnesses installed on the daemon's machine (each one's version, whether nit \
          can use it, and whether nit's hooks are in its settings) and the agents made of them. \
-         An agent's name is what worker_spawn's `agent` takes; one is the default."
+         An agent's name is what a worker runs with; one is the default."
     }
 
     fn input_schema() -> Value {
