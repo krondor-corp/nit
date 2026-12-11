@@ -224,7 +224,8 @@ or lines of a file as they were in a snapshot.
 
 - **nit delivers; it never owns the session.** It hands the agent one
   line naming the threads; the agent reads and answers them through
-  nit's MCP tools (`thread_get`, `thread_say`, `thread_close`), which
+  nit's MCP tools (`thread_ls`, `thread_get`, `thread_say`,
+  `thread_close`), which
   are the same procedures you call: who is
   calling decides who said it. Nothing is read from the agent's
   turn or transcript.

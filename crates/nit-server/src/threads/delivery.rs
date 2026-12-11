@@ -2,8 +2,8 @@
 //! each gets an answer.
 //!
 //! What the agent is given is one line: how many threads, their ids, and
-//! what to do with them. It reads each with nit's `thread_get` tool and
-//! answers each with the others, so nothing long is typed into a
+//! what to do with them. It reads each with nit's `thread_get` tool (or
+//! finds them with `thread_ls`) and answers each with the others, so nothing long is typed into a
 //! terminal and any harness that runs nit's MCP server works the same.
 //!
 //! How it reaches the agent depends on what the agent is doing:
@@ -53,7 +53,8 @@ impl Delivery {
         format!(
             "nit: {} for you ({}). Read each with nit's thread_get tool, then answer each \
              before you stop: thread_say (an answer, or a question back) or thread_close \
-             (resolved: what you did, and the commit that did it; ignored: why not).",
+             (resolved: what you did, and the commit that did it; ignored: why not). \
+             thread_ls lists every thread of yours.",
             count(threads.len()),
             ids(threads),
         )
@@ -73,7 +74,7 @@ impl Delivery {
                 worktree.hold_stop(db).await?;
                 return Ok(Some(format!(
                     "nit: you have not answered {} ({}). Answer each with thread_say or \
-                     thread_close before you stop.",
+                     thread_close before you stop; thread_ls lists them.",
                     count(unanswered.len()),
                     ids(&unanswered),
                 )));

@@ -392,8 +392,8 @@ you, stale reads, and its copy. Left, in the order I would take them:
   `gh` itself, not through nit, is read back in as you.
 - **The socket is the boundary, not the MCP tools.** A worker's shell
   can reach the daemon (`NIT_SOCKET`): its agent can run `nit` itself,
-  as you, and do anything you can. The own-threads-only rule holds for
-  its MCP tools, not for that. Per-worker credentials would close it.
+  as you, and do anything you can. The own-threads-only rule (to list and
+  to answer) holds for its MCP tools, not for that. Per-worker credentials would close it.
 - **An agent stuck before its hooks load looks like one that is
   running.** Claude Code's trust prompt in a new worktree comes before
   any hook, so that worker reads `running` with no activity.

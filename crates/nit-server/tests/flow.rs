@@ -113,6 +113,7 @@ async fn mcp_offers_the_catalogue_as_tools() {
             "server_info",
             "thread_close",
             "thread_get",
+            "thread_ls",
             "thread_say",
             "worktree_ls"
         ]
