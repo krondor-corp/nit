@@ -211,6 +211,11 @@ Taking issues on without being asked (`pickup.rs`; the rules are
   blocking it, no worktree for it.
 - **A rule is AND with an OR inside**, tried in order; the first match
   takes the issue.
+- **A rule is defined once, by name** (`[rules.<name>]`), and a repo
+  lists the ones it uses; the order is the repo's. Names are found when
+  the config is read (`RepoConfig::attach`), so nothing after has a
+  name that might not be there. A rule written in place goes by its
+  number.
 - **`Survey::take` decides, `Survey::act` acts.** `nit issue pickup`
   shows a survey, so the dry run cannot disagree with what happens.
 - **Acting spawns through `worker_spawn`**, marks the worktree picked

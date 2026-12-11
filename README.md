@@ -394,7 +394,7 @@ environment of the shell that started it.
 nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue get KRO-12           # the issue, what blocks it, and its linked documents in full
 nit issue get                  # the same, for the issue this directory's branch is for
-nit issue new "Add a thing" -d "So that." --rule 2   # file one, for the repo's pickup rule 2
+nit issue new "Add a thing" -d "So that." --rule bot   # file one, for the repo's pickup rule `bot`
 nit issue new "Add a thing" --assignee me --label bot --priority high   # or say what it is filed with
 nit issue set KRO-12 --state canceled                  # change one: only what is named changes
 nit issue set KRO-12 --assignee me --label bot --unlabel docs
@@ -438,24 +438,21 @@ contains (`al/kro-12-fix`). That is how an agent reads its own.
 ### Picking issues up
 
 A repo can take issues on by itself. In the config (`nit config edit`),
-a repo names where its issues are and lists rules; each rule gives the
-issues it matches to an agent:
+rules are defined once, by name; each gives the issues it matches to an
+agent. A repo names where its issues are and lists the rules it uses,
+in the order they are tried:
 
 ```toml
 max_workers = 5                      # top of the file; counts only what pickup starts
 
-[repos.zim]
-team = "KRO"
-project = "zim"
-
-[[repos.zim.pickup]]                 # the first rule that matches takes the issue
+[rules.opus]                         # a rule, defined once, by name
 agent = "opus"
 any = [
   { labels = ["hard"] },
   { min_priority = "high" },
 ]
 
-[[repos.zim.pickup]]
+[rules.bot]
 agent = "sonnet"
 labels = ["bot"]                     # every alternative needs this
 not_labels = ["needs-design"]
@@ -463,7 +460,18 @@ any = [
   { assignee = "none", max_priority = "low" },
   { assignee = "me" },
 ]
+
+[repos.zim]
+team = "KRO"
+project = "zim"
+pickup = ["opus", "bot"]             # the first rule that matches takes the issue
 ```
+
+One rule can be listed by any number of repos. A name with no rule
+under `[rules]`, or a rule naming an agent that isn't there, is refused
+when the config is read. An entry of `pickup` may also be a rule written
+in place (`[[repos.zim.pickup]]`, as before rules had names); it goes by
+its place in the list, counting from 1.
 
 The conditions on a rule must all hold; `any` lists alternatives of
 which one must. Conditions are `labels`, `not_labels`, `assignee` (`me`,

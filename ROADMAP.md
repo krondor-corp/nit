@@ -133,9 +133,12 @@ history, which its state reduces to (decided 2026-12-04).
 with their documents; a spawn on an issue takes Linear's branch name and
 gives the agent the issue and its documents; any spawn on an issue moves
 it to In Progress (Linear's GitHub integration moves it on from there).
-Pickup: rules per repo in the config, eligibility fixed at unstarted and
-unblocked, the first matching rule wins, `max_workers`, board order;
-`nit issue pickup` shows what the rules would do.
+Pickup: rules defined once by name in the config (`[rules.<name>]`),
+each repo listing the ones it uses in the order they are tried (one
+written in place is still read, named by its number; 2026-12-11),
+eligibility fixed at unstarted and unblocked, the first matching rule
+wins, `max_workers`, board order; `nit issue pickup` shows what the
+rules would do.
 
 **GitHub** (2026-12-01). A worker's PR mode: `ready` (the default:
 opened ready for review, heard while open) or `draft` (opened as a
