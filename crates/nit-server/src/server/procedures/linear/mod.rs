@@ -4,8 +4,10 @@
 pub mod issue_get;
 pub mod issue_ls;
 pub mod issue_new;
+pub mod issue_set;
 
-use nit_api::linear::{BlockerInfo, DocumentInfo, IssueInfo};
+use nit_api::linear::{BlockerInfo, DocumentInfo, IssueInfo, IssuePriority};
+use nit_core::config::Priority;
 use nit_core::names::IssueId;
 
 use super::{Ctx, ProcedureError};
@@ -53,6 +55,7 @@ impl Found {
             priority: issue.priority,
             team: issue.team.to_string(),
             project: issue.project,
+            assignee: issue.assignee.map(|person| person.name),
             parent: issue.parent,
             labels: issue.labels,
             blocked_by: issue
@@ -72,5 +75,16 @@ impl Found {
                 })
                 .collect(),
         }
+    }
+}
+
+/// The config's word for a priority off the wire.
+fn from_wire(priority: IssuePriority) -> Priority {
+    match priority {
+        IssuePriority::None => Priority::None,
+        IssuePriority::Low => Priority::Low,
+        IssuePriority::Medium => Priority::Medium,
+        IssuePriority::High => Priority::High,
+        IssuePriority::Urgent => Priority::Urgent,
     }
 }

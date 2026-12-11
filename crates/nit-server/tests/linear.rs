@@ -214,3 +214,95 @@ async fn a_spawn_on_an_issue_not_started_yet_moves_it_to_started_and_one_in_revi
     let kept = server.ok("issue_get", json!({ "issue": "KRO-13" })).await;
     assert_eq!(kept["state"], "started");
 }
+
+#[tokio::test]
+async fn one_call_cancels_an_issue_and_changes_nothing_else() {
+    let server = connected().await;
+    let canceled = server
+        .ok(
+            "issue_set",
+            json!({ "issue": "KRO-13", "state": "canceled" }),
+        )
+        .await;
+    assert_eq!(canceled["state"], "canceled", "{canceled}");
+    assert_eq!(canceled["title"], "Rename dialog flickers");
+    assert_eq!(canceled["labels"], json!(["bot"]));
+    assert_eq!(canceled["priority"], 2);
+    let read = server.ok("issue_get", json!({ "issue": "KRO-13" })).await;
+    assert_eq!(read["state"], "canceled");
+}
+
+#[tokio::test]
+async fn one_call_assigns_an_issue_to_me_and_adds_a_label_leaving_its_others() {
+    let server = connected().await;
+    let changed = server
+        .ok(
+            "issue_set",
+            json!({ "issue": "KRO-13", "assignee": "me", "add_labels": ["DOCS"],
+                    "priority": "urgent", "title": "Rename dialog flickers on open" }),
+        )
+        .await;
+    assert_eq!(changed["assignee"], "Ada", "{changed}");
+    assert_eq!(changed["labels"], json!(["bot", "docs"]));
+    assert_eq!(changed["priority"], 1, "urgent");
+    assert_eq!(changed["title"], "Rename dialog flickers on open");
+    assert_eq!(changed["state"], "unstarted");
+
+    // Taken off again, and unassigned.
+    let changed = server
+        .ok(
+            "issue_set",
+            json!({ "issue": "KRO-13", "assignee": "none", "remove_labels": ["bot"] }),
+        )
+        .await;
+    assert!(changed["assignee"].is_null(), "{changed}");
+    assert_eq!(changed["labels"], json!(["docs"]));
+}
+
+#[tokio::test]
+async fn a_wrong_assignee_label_or_state_is_refused_naming_it_and_the_issue_is_unchanged() {
+    let server = connected().await;
+    let before = server.ok("issue_get", json!({ "issue": "KRO-13" })).await;
+    for (wrong, names) in [
+        (
+            json!({ "assignee": "nobody@example.com", "state": "canceled" }),
+            "`nobody@example.com`",
+        ),
+        (
+            json!({ "assignee": "sam", "add_labels": ["docs"] }),
+            "`sam` is more than one",
+        ),
+        (
+            json!({ "add_labels": ["docs", "nonesuch"], "state": "canceled" }),
+            "`nonesuch`",
+        ),
+        (
+            json!({ "remove_labels": ["gone"], "title": "New" }),
+            "`gone`",
+        ),
+        (
+            json!({ "state": "triage", "add_labels": ["docs"] }),
+            "`triage`",
+        ),
+        (json!({ "state": "closed" }), "`closed`"),
+        (json!({}), "nothing to change"),
+    ] {
+        let mut call = wrong.clone();
+        call["issue"] = json!("KRO-13");
+        let refused = server.call("issue_set", call).await;
+        assert!(refused.to_string().contains(names), "{wrong}: {refused}");
+    }
+    let after = server.ok("issue_get", json!({ "issue": "KRO-13" })).await;
+    assert_eq!(after, before);
+
+    let missing = server
+        .call(
+            "issue_set",
+            json!({ "issue": "KRO-99", "state": "canceled" }),
+        )
+        .await;
+    assert!(
+        missing.to_string().contains("no issue `KRO-99`"),
+        "{missing}"
+    );
+}

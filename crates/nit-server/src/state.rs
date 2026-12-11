@@ -34,6 +34,7 @@ pub const MCP_CATALOGUE: &[&str] = &[
     linear::issue_get::NAME,
     linear::issue_ls::NAME,
     linear::issue_new::NAME,
+    linear::issue_set::NAME,
     server::info::NAME,
     repos::ls::NAME,
     repos::issues::NAME,

@@ -35,6 +35,7 @@ Agents reach nit through its MCP server, which `nit config agent setup` adds to 
 | `thread_close` | resolve (what it did, and the commit) or ignore (why) |
 | `issue_get`, `issue_ls` | read Linear issues and their documents |
 | `issue_new` | file an issue, for a pickup rule or none |
+| `issue_set` | change an issue: state, title, description, assignee, labels, priority |
 | `repo_issues` | a repo's open issues and its pickup rules |
 | `repo_ls`, `worktree_ls`, `agent_ls`, `server_info` | what is there |
 

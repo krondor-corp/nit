@@ -295,6 +295,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<linear::issue_get::IssueGet>()
         .with::<linear::issue_ls::IssueLs>()
         .with::<linear::issue_new::IssueNew>()
+        .with::<linear::issue_set::IssueSet>()
         .with::<pickup::ls::PickupLs>()
         .with::<repos::add::RepoAdd>()
         .with::<repos::issues::RepoIssues>()

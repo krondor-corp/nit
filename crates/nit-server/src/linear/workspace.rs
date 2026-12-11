@@ -11,10 +11,10 @@ use nit_core::names::{IssueId, TeamKey};
 
 use super::client::mutations::create_issue::CreateIssue;
 use super::client::mutations::create_label::CreateLabel;
-use super::client::mutations::update_issue_status::UpdateIssueStatus;
+use super::client::mutations::update_issue::UpdateIssue;
 use super::client::queries::documents::Documents;
 use super::client::queries::find_user::FindUser;
-use super::client::queries::labels::ListLabels;
+use super::client::queries::labels::{ListLabels, RawLabel};
 use super::client::queries::list_issues::ListIssues;
 use super::client::queries::project_by_name::ProjectByName;
 use super::client::queries::team_by_key::TeamByKey;
@@ -62,6 +62,24 @@ pub struct NewIssue {
     /// Linear's id for who it is assigned to: see [`Linear::user`].
     pub assignee: Option<String>,
     pub priority: Priority,
+}
+
+/// What to change of an issue: what is `None` (or empty) stays as it
+/// is.
+#[derive(Debug, Clone, Default)]
+pub struct IssueChange {
+    /// It moves to the team's first state of this type.
+    pub state: Option<IssueState>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    /// Linear's id for who it is assigned to (see [`Linear::user`]);
+    /// `Some(None)` is nobody.
+    pub assignee: Option<Option<String>>,
+    pub priority: Option<Priority>,
+    /// Labels to add and to take off, by name, whatever their case:
+    /// Linear must have each, or nothing changes.
+    pub add_labels: Vec<String>,
+    pub remove_labels: Vec<String>,
 }
 
 /// An issue filed.
@@ -152,9 +170,10 @@ impl Linear {
     pub async fn start(&self, issue: &Issue) -> Result<(), LinearError> {
         let state_id = self.state_id(&issue.team, IssueState::Started).await?;
         self.0
-            .execute(UpdateIssueStatus {
+            .execute(UpdateIssue {
                 issue_id: issue.uuid.clone(),
-                state_id,
+                state_id: Some(state_id),
+                ..UpdateIssue::default()
             })
             .await?;
         Ok(())
@@ -259,23 +278,10 @@ impl Linear {
                 names.push(name);
             }
         }
-        let found = match names.is_empty() {
-            true => Vec::new(),
-            false => {
-                self.0
-                    .execute(ListLabels {
-                        names: names.iter().map(|name| name.to_string()).collect(),
-                    })
-                    .await?
-            }
-        };
-        // The team's own, else the workspace's.
-        let usable = |name: &str| {
-            found.iter().find(|label| {
-                label.name.eq_ignore_ascii_case(name)
-                    && label.team.as_ref().is_none_or(|t| t.id == team)
-            })
-        };
+        let found = self
+            .usable_labels(&team, names.iter().map(|name| name.as_str()))
+            .await?;
+        let usable = |name: &str| find_label(&found, name);
         let unknown: Vec<String> = new
             .labels
             .iter()
@@ -328,6 +334,81 @@ impl Linear {
         })
     }
 
+    /// Change `issue` as `change` says, in one call: a state its team
+    /// hasn't got, or a label Linear hasn't, fails it before anything
+    /// changes.
+    pub async fn change(&self, issue: &Issue, change: &IssueChange) -> Result<(), LinearError> {
+        let state_id = match change.state {
+            Some(state) => Some(self.state_id(&issue.team, state).await?),
+            None => None,
+        };
+        let mut added_label_ids = Vec::new();
+        let mut removed_label_ids = Vec::new();
+        if !change.add_labels.is_empty() || !change.remove_labels.is_empty() {
+            let team = self
+                .0
+                .execute(TeamByKey {
+                    key: issue.team.to_string(),
+                })
+                .await?
+                .ok_or_else(|| LinearError::Other(format!("Linear has no team {}", issue.team)))?;
+            let named = change.add_labels.iter().chain(&change.remove_labels);
+            let found = self
+                .usable_labels(&team, named.clone().map(String::as_str))
+                .await?;
+            let unknown: Vec<String> = named
+                .filter(|name| find_label(&found, name).is_none())
+                .map(|name| format!("`{name}`"))
+                .collect();
+            if !unknown.is_empty() {
+                return Err(LinearError::Other(format!(
+                    "Linear has no label {} in the team {}",
+                    unknown.join(", "),
+                    issue.team
+                )));
+            }
+            let ids = |names: &[String]| -> Vec<String> {
+                names
+                    .iter()
+                    .filter_map(|name| find_label(&found, name))
+                    .map(|label| label.id.clone())
+                    .collect()
+            };
+            added_label_ids = ids(&change.add_labels);
+            removed_label_ids = ids(&change.remove_labels);
+        }
+        self.0
+            .execute(UpdateIssue {
+                issue_id: issue.uuid.clone(),
+                state_id,
+                title: change.title.clone(),
+                description: change.description.clone(),
+                assignee_id: change.assignee.clone(),
+                priority: change.priority.map(Priority::to_linear),
+                added_label_ids,
+                removed_label_ids,
+            })
+            .await
+    }
+
+    /// Of the labels `names` names, whatever their case, those the team
+    /// `team_id`'s issues can have: its own and the workspace's.
+    async fn usable_labels<'a>(
+        &self,
+        team_id: &str,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Vec<RawLabel>, LinearError> {
+        let names: Vec<String> = names.into_iter().map(str::to_string).collect();
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self.0.execute(ListLabels { names }).await?;
+        Ok(found
+            .into_iter()
+            .filter(|label| label.team.as_ref().is_none_or(|t| t.id == team_id))
+            .collect())
+    }
+
     /// These documents, with their text. Ones the key can't read are
     /// simply not there.
     pub async fn documents(&self, slugs: &[DocumentSlug]) -> Result<Vec<Document>, LinearError> {
@@ -338,4 +419,11 @@ impl Linear {
         let raw = self.0.execute(Documents::by_slug_ids(&ids)).await?;
         Ok(raw.into_iter().map(Document::from).collect())
     }
+}
+
+/// The label of `labels` called `name`, whatever its case.
+fn find_label<'a>(labels: &'a [RawLabel], name: &str) -> Option<&'a RawLabel> {
+    labels
+        .iter()
+        .find(|label| label.name.eq_ignore_ascii_case(name))
 }

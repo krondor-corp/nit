@@ -4,10 +4,11 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::linear::{IssueNewOutput, IssuePriority, IssueState};
+use nit_api::linear::{IssueNewOutput, IssueState};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
 use nit_core::names::RepoName;
 
+use super::from_wire;
 use crate::linear::NewIssue;
 use crate::repos::Repo;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
@@ -165,16 +166,5 @@ impl Procedure for IssueNew {
             rule: taken.as_ref().map(|(n, _)| *n),
             agent: taken.map(|(_, rule)| rule.agent.to_string()),
         })
-    }
-}
-
-/// The config's word for a priority off the wire.
-fn from_wire(priority: IssuePriority) -> Priority {
-    match priority {
-        IssuePriority::None => Priority::None,
-        IssuePriority::Low => Priority::Low,
-        IssuePriority::Medium => Priority::Medium,
-        IssuePriority::High => Priority::High,
-        IssuePriority::Urgent => Priority::Urgent,
     }
 }

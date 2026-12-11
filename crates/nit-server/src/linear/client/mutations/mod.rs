@@ -2,4 +2,4 @@
 
 pub mod create_issue;
 pub mod create_label;
-pub mod update_issue_status;
+pub mod update_issue;

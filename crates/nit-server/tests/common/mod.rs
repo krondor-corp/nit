@@ -410,15 +410,17 @@ pub const LINEAR_KEY: &str = "lin_api_good";
 /// A stand-in for Linear's API, holding these issues and documents (as
 /// Linear would answer them). Its URL. It answers `viewer`, `issues` (by
 /// number and by kind of state), `documents` (by slug id) and
-/// `workflowStates`, moves an issue on `issueUpdate`, and refuses any
+/// `workflowStates`, changes an issue on `issueUpdate`, and refuses any
 /// key but [`LINEAR_KEY`]. Filing: the team `KRO`, the project `app`,
-/// the workspace label `bot` (others made on `issueLabelCreate`), the
+/// the workspace labels `bot` and `docs` (others made on
+/// `issueLabelCreate`), the
 /// users of [`linear_users`], and `issueCreate` adding an issue it then
 /// lists.
 pub async fn linear(issues: Value, documents: Value) -> String {
     let issues = Arc::new(std::sync::Mutex::new(issues.as_array().cloned().unwrap()));
     let labels = Arc::new(std::sync::Mutex::new(vec![
         json!({ "id": "label-bot", "name": "bot", "team": null }),
+        json!({ "id": "label-docs", "name": "docs", "team": null }),
     ]));
     let answer = move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
         let issues = issues.clone();
@@ -534,12 +536,47 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                     })
                     .collect();
                 json!({ "workflowStates": { "nodes": nodes } })
-            } else if query.contains("mutation UpdateIssueStatus") {
-                let state = linear_state(&variables["stateId"]);
+            } else if query.contains("mutation UpdateIssue") {
+                let input = &variables["input"];
                 for issue in issues.lock().unwrap().iter_mut() {
-                    if issue["id"] == variables["issueId"] {
-                        issue["state"] = state.clone();
+                    if issue["id"] != variables["issueId"] {
+                        continue;
                     }
+                    if input.get("stateId").is_some() {
+                        issue["state"] = linear_state(&input["stateId"]);
+                    }
+                    for field in ["title", "description", "priority"] {
+                        if let Some(value) = input.get(field) {
+                            issue[field] = value.clone();
+                        }
+                    }
+                    if let Some(id) = input.get("assigneeId") {
+                        issue["assignee"] = linear_users()
+                            .into_iter()
+                            .find(|user| user["id"] == *id)
+                            .unwrap_or(Value::Null);
+                    }
+                    let name = |id: &Value| {
+                        id.as_str()
+                            .unwrap()
+                            .trim_start_matches("label-")
+                            .to_string()
+                    };
+                    let mut names: Vec<String> = issue["labels"]["nodes"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|l| l["name"].as_str().unwrap().to_string())
+                        .collect();
+                    for id in input["removedLabelIds"].as_array().into_iter().flatten() {
+                        names.retain(|had| *had != name(id));
+                    }
+                    for id in input["addedLabelIds"].as_array().into_iter().flatten() {
+                        if !names.contains(&name(id)) {
+                            names.push(name(id));
+                        }
+                    }
+                    issue["labels"] = json!({ "nodes": names.iter().map(|n| json!({ "name": n })).collect::<Vec<_>>() });
                 }
                 json!({ "issueUpdate": { "success": true } })
             } else {
@@ -568,13 +605,15 @@ pub async fn linear(issues: Value, documents: Value) -> String {
 
 /// An issue as Linear answers it.
 /// The stand-in team's states, in no particular order: two of the
-/// `started` type, In Progress first.
+/// `started` type, In Progress first; none of the `triage` type.
 fn linear_states() -> Vec<Value> {
     vec![
         json!({ "id": "state-review", "name": "In Review", "type": "started", "position": 2.0 }),
         json!({ "id": "state-backlog", "name": "Backlog", "type": "backlog", "position": 1.0 }),
         json!({ "id": "state-progress", "name": "In Progress", "type": "started", "position": 1.0 }),
         json!({ "id": "state-todo", "name": "Todo", "type": "unstarted", "position": 1.0 }),
+        json!({ "id": "state-done", "name": "Done", "type": "completed", "position": 1.0 }),
+        json!({ "id": "state-canceled", "name": "Canceled", "type": "canceled", "position": 1.0 }),
     ]
 }
 
