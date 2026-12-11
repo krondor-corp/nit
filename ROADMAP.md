@@ -294,7 +294,10 @@ an integration branch; whether a coordinator is a worker like any other
   that run elsewhere). Changing one is built (2026-12-11): `issue_set`
   (agents over MCP, `nit issue set`) sets its state, title,
   description, assignee and priority, and adds and takes off labels, in
-  one `issueUpdate`. Still to do:
+  one `issueUpdate`. What blocks an issue is written too (2026-12-11):
+  `blocked_by` on `issue_new`, `blocked_by` and `unblocked_by` on
+  `issue_set`, as Linear relations, so pickup keeps to the order issues
+  were filed in. Still to do:
   - **Keys:** a read-only Linear key is refused outright (at connect,
     not at first write): nit writes progress back to Linear.
   - **Held from pickup:** one switch, in nit's data model, that keeps an

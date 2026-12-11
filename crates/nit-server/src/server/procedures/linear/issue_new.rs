@@ -8,7 +8,7 @@ use nit_api::linear::{IssueNewOutput, IssueState};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
 use nit_core::names::RepoName;
 
-use super::from_wire;
+use super::{blockers, from_wire};
 use crate::linear::NewIssue;
 use crate::repos::Repo;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
@@ -27,7 +27,9 @@ impl Procedure for IssueNew {
          them) and it is filed with what that rule takes (its labels, assignee and priority; \
          a label of the rule's that Linear hasn't got is made), so the rule's agent starts on \
          it: pickup looks at once. `labels` add to the rule's; `assignee` and `priority` \
-         replace its own. Leave `rule` out for an issue no rule is asked to take."
+         replace its own. Leave `rule` out for an issue no rule is asked to take. \
+         `blocked_by` names the issues that block it (`KRO-12`): each must be one Linear has, \
+         or nothing is filed; pickup leaves it until they are all done."
     }
 
     fn input_schema() -> Value {
@@ -93,6 +95,7 @@ impl Procedure for IssueNew {
         };
         let priority = self.priority.map_or(rule.priority, from_wire);
         let linear = ctx.state.linear().await?;
+        let blocked_by = blockers("blocked_by", &self.blocked_by, None, &linear).await?;
         let me = linear.viewer().await?;
         let assignee = match assign {
             Assign::Nobody => None,
@@ -151,6 +154,7 @@ impl Procedure for IssueNew {
                 rule_labels: rule.labels,
                 assignee: assignee.map(|person| person.id),
                 priority,
+                blocked_by: blocked_by.into_iter().map(|issue| issue.uuid).collect(),
             })
             .await?;
         if taken.is_some() {

@@ -36,6 +36,19 @@ pub struct UpdateIssue {
 #[derive(Debug, Deserialize)]
 pub struct UpdateIssueResponse {}
 
+impl UpdateIssue {
+    /// Whether it leaves the issue as it is.
+    pub fn changes_nothing(&self) -> bool {
+        self.state_id.is_none()
+            && self.title.is_none()
+            && self.description.is_none()
+            && self.assignee_id.is_none()
+            && self.priority.is_none()
+            && self.added_label_ids.is_empty()
+            && self.removed_label_ids.is_empty()
+    }
+}
+
 impl LinearRequest for UpdateIssue {
     type Response = UpdateIssueResponse;
     type Output = ();

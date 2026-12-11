@@ -55,6 +55,10 @@ pub struct New {
     /// Pickup takes only an unstarted issue
     #[arg(long)]
     pub state: Option<IssueState>,
+    /// An issue that blocks it: KRO-12; repeat it for more. Pickup leaves
+    /// it until they are all done
+    #[arg(long = "blocked-by")]
+    pub blocked_by: Vec<String>,
 }
 
 impl Op for New {
@@ -81,6 +85,7 @@ impl Op for New {
             priority: self.priority,
             alternative: self.alternative,
             state: self.state,
+            blocked_by: self.blocked_by.clone(),
         })?))
     }
 }

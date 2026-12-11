@@ -9,7 +9,7 @@ const QUERY: &str = r#"
 mutation CreateIssue($input: IssueCreateInput!) {
   issueCreate(input: $input) {
     success
-    issue { identifier url }
+    issue { id identifier url }
   }
 }
 "#;
@@ -39,6 +39,8 @@ pub struct Created {
 
 #[derive(Debug, Deserialize)]
 pub struct RawIssue {
+    /// Linear's own id for it.
+    pub id: String,
     pub identifier: String,
     pub url: String,
 }

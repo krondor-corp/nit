@@ -76,6 +76,8 @@ pub struct RawIssueRef {
 /// relates to) the one that was asked for.
 #[derive(Debug, Deserialize)]
 pub struct RawRelation {
+    /// Linear's id for the relation, which taking it off takes.
+    pub id: String,
     #[serde(rename = "type")]
     pub relation_type: String,
     pub issue: RawIssueRef,

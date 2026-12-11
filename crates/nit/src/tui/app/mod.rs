@@ -1119,6 +1119,7 @@ impl App {
                     labels: Vec::new(),
                     priority: None,
                     alternative: None,
+                    blocked_by: Vec::new(),
                 })?;
                 self.say(match (filed.rule, filed.agent) {
                     (Some(rule), Some(agent)) => format!(

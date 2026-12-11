@@ -398,6 +398,8 @@ nit issue new "Add a thing" -d "So that." --rule 2   # file one, for the repo's 
 nit issue new "Add a thing" --assignee me --label bot --priority high   # or say what it is filed with
 nit issue set KRO-12 --state canceled                  # change one: only what is named changes
 nit issue set KRO-12 --assignee me --label bot --unlabel docs
+nit issue new "Then this" --rule 2 --blocked-by KRO-12   # picked up once KRO-12 is done
+nit issue set KRO-13 --blocked-by KRO-12 --unblocked-by KRO-9
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
 ```
 
@@ -410,15 +412,19 @@ it first. `--assignee` (`me`, the daemon's Linear key, or one user's
 email or name, bot users included), `--label` (repeatable; each one
 Linear has) and `--priority` file it with those, with or without a
 rule: labels add to the rule's, an assignee or priority replaces its
-own. One that is wrong is refused, and nothing is filed. Agents file
+own. `--blocked-by` (repeatable) names the issues that block it, and
+pickup leaves it until they are all done. One that is wrong is
+refused, and nothing is filed. Agents file
 the same way, with nit's `issue_new` tool, and see the rules with
 `repo_issues`.
 
 `nit issue set` (and `issue_set`) changes an issue after it is filed:
 its `--state` (the team's first state of that type), `--title`,
 `--description`, `--assignee` (as for `new`, or `none`), `--priority`,
-and labels added (`--label`) or taken off (`--unlabel`), its others
-left. Only what is named changes, in one call to Linear; one that is
+labels added (`--label`) or taken off (`--unlabel`), its others left,
+and issues that block it added (`--blocked-by`) or taken off
+(`--unblocked-by`), its others left. Only what is named changes; one
+that is
 wrong is refused, naming it, and the issue is left as it was. It
 prints the issue as it now stands.
 

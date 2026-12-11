@@ -11,6 +11,8 @@ use nit_core::names::{IssueId, TeamKey};
 
 use super::client::mutations::create_issue::CreateIssue;
 use super::client::mutations::create_label::CreateLabel;
+use super::client::mutations::create_relation::CreateRelation;
+use super::client::mutations::delete_relation::DeleteRelation;
 use super::client::mutations::update_issue::UpdateIssue;
 use super::client::queries::documents::Documents;
 use super::client::queries::find_user::FindUser;
@@ -62,6 +64,8 @@ pub struct NewIssue {
     /// Linear's id for who it is assigned to: see [`Linear::user`].
     pub assignee: Option<String>,
     pub priority: Priority,
+    /// Linear's own ids for the issues that block it.
+    pub blocked_by: Vec<String>,
 }
 
 /// What to change of an issue: what is `None` (or empty) stays as it
@@ -80,6 +84,11 @@ pub struct IssueChange {
     /// Linear must have each, or nothing changes.
     pub add_labels: Vec<String>,
     pub remove_labels: Vec<String>,
+    /// Linear's own ids for issues that are to block it.
+    pub blocked_by: Vec<String>,
+    /// Linear's own ids for the relations to take off: see
+    /// [`Blocker::relation`](super::issue::Blocker::relation).
+    pub unblocked: Vec<String>,
 }
 
 /// An issue filed.
@@ -251,7 +260,7 @@ impl Linear {
     /// (Todo, usually) unless it says, which is what pickup looks at.
     /// A label it names that Linear hasn't got fails it, before anything
     /// is made; a rule's label is made in the team, and one that can't
-    /// be fails it, saying so.
+    /// be fails it, saying so. What blocks it is said once it is filed.
     pub async fn file(&self, new: &NewIssue) -> Result<Filed, LinearError> {
         let missing = |what: String| LinearError::Other(what);
         let team = self
@@ -328,15 +337,23 @@ impl Linear {
                 priority: new.priority.to_linear(),
             })
             .await?;
+        for blocker in &new.blocked_by {
+            self.block(blocker, &made.id).await.map_err(|e| {
+                LinearError::Other(format!(
+                    "{} was filed, but what blocks it couldn't be said: {e}",
+                    made.identifier
+                ))
+            })?;
+        }
         Ok(Filed {
             identifier: made.identifier,
             url: made.url,
         })
     }
 
-    /// Change `issue` as `change` says, in one call: a state its team
-    /// hasn't got, or a label Linear hasn't, fails it before anything
-    /// changes.
+    /// Change `issue` as `change` says, in one call, then what blocks
+    /// it: a state its team hasn't got, or a label Linear hasn't, fails
+    /// it before anything changes.
     pub async fn change(&self, issue: &Issue, change: &IssueChange) -> Result<(), LinearError> {
         let state_id = match change.state {
             Some(state) => Some(self.state_id(&issue.team, state).await?),
@@ -377,16 +394,38 @@ impl Linear {
             added_label_ids = ids(&change.add_labels);
             removed_label_ids = ids(&change.remove_labels);
         }
+        let update = UpdateIssue {
+            issue_id: issue.uuid.clone(),
+            state_id,
+            title: change.title.clone(),
+            description: change.description.clone(),
+            assignee_id: change.assignee.clone(),
+            priority: change.priority.map(Priority::to_linear),
+            added_label_ids,
+            removed_label_ids,
+        };
+        if !update.changes_nothing() {
+            self.0.execute(update).await?;
+        }
+        for blocker in &change.blocked_by {
+            self.block(blocker, &issue.uuid).await?;
+        }
+        for relation in &change.unblocked {
+            self.0
+                .execute(DeleteRelation {
+                    id: relation.clone(),
+                })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// `blocker` blocks `blocked`, both by Linear's own ids.
+    async fn block(&self, blocker: &str, blocked: &str) -> Result<(), LinearError> {
         self.0
-            .execute(UpdateIssue {
-                issue_id: issue.uuid.clone(),
-                state_id,
-                title: change.title.clone(),
-                description: change.description.clone(),
-                assignee_id: change.assignee.clone(),
-                priority: change.priority.map(Priority::to_linear),
-                added_label_ids,
-                removed_label_ids,
+            .execute(CreateRelation {
+                blocker: blocker.to_string(),
+                blocked: blocked.to_string(),
             })
             .await
     }

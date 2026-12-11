@@ -36,6 +36,13 @@ pub struct IssueSet {
     pub remove_labels: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<IssuePriority>,
+    /// Issues to add as blocking it: `KRO-12`. Each must be an issue
+    /// Linear has, and not this one. What else blocks it stays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked_by: Vec<String>,
+    /// Issues to take off as blocking it: each must be one that does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unblocked_by: Vec<String>,
 }
 
 impl IssueSet {
@@ -48,6 +55,8 @@ impl IssueSet {
             && self.add_labels.is_empty()
             && self.remove_labels.is_empty()
             && self.priority.is_none()
+            && self.blocked_by.is_empty()
+            && self.unblocked_by.is_empty()
     }
 }
 
