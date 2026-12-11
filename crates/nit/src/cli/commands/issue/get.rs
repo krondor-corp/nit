@@ -36,6 +36,9 @@ impl Render for IssueInfo {
         if let Some(project) = &self.project {
             write!(f, " · {project}")?;
         }
+        if let Some(assignee) = &self.assignee {
+            write!(f, " · {assignee}")?;
+        }
         if !self.labels.is_empty() {
             write!(f, " · {}", self.labels.join(", "))?;
         }

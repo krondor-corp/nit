@@ -5,6 +5,7 @@ pub mod issue_get;
 pub mod issue_ls;
 pub mod issue_new;
 pub mod issue_priority;
+pub mod issue_set;
 pub mod issue_state;
 
 use schemars::JsonSchema;
@@ -14,6 +15,7 @@ pub use issue_get::IssueGet;
 pub use issue_ls::{IssueLs, IssueLsOutput};
 pub use issue_new::{IssueNew, IssueNewOutput};
 pub use issue_priority::{IssuePriority, IssuePriorityParseError};
+pub use issue_set::IssueSet;
 pub use issue_state::{IssueState, IssueStateParseError};
 
 /// An issue that blocks another.
@@ -52,6 +54,9 @@ pub struct IssueInfo {
     pub team: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Who it is assigned to, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
     /// Its parent issue, as `KRO-3 Title`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,

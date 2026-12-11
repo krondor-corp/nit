@@ -5,6 +5,7 @@ pub mod get;
 pub mod ls;
 pub mod new;
 pub mod pickup;
+pub mod set;
 
 use clap::Args;
 
@@ -26,6 +27,8 @@ crate::command_enum! {
     (Get, get::Get),
     /// File an issue, for one of the repo's pickup rules or none
     (New, new::New),
+    /// Change an issue: its state, title, description, assignee, labels or priority
+    (Set, set::Set),
     /// Show what the pickup rules would do with each unstarted issue across all repos (see `nit repo issues` for one repo's open issues)
     (Pickup, pickup::Pickup),
 }

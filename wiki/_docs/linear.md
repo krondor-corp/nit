@@ -73,3 +73,13 @@ nit issue new "Add a thing" --assignee nit-bot --label bot --priority high
 `--assignee`, `--label` (repeatable) and `--priority` file it with those, rule or none, so a daemon with no rules can file for rules that run elsewhere. The assignee is `me` (whoever the daemon's Linear key is) or one user's email or name, bot users included; each label must be one Linear has. A wrong one is refused, naming it, and nothing is filed. With `--rule`, labels add to the rule's, and an assignee or priority replaces its own.
 
 Agents file the same way, with nit's `issue_new` tool, and are told to file work outside their task rather than do it. In the terminal UI, new work (`S`) has an **issue** line that walks through status and rule, then opens your editor.
+
+## Changing issues
+
+```bash
+nit issue set KRO-12 --state canceled
+nit issue set KRO-12 --assignee me --label bot --unlabel docs --priority high
+nit issue set KRO-12 --title "Sync loses edits made offline"
+```
+
+`nit issue set` changes an issue after it is filed. `--state` is backlog, unstarted, started, completed or canceled, and moves it to its team's first state of that type. `--assignee` is as for `new`, or `none`; `--label` adds a label and `--unlabel` takes one off, and its other labels stay. Only what is named changes, in one call to Linear. A wrong assignee, label or state is refused, naming it, and the issue is left as it was. It prints the issue as it now stands. Agents do the same with nit's `issue_set` tool.
