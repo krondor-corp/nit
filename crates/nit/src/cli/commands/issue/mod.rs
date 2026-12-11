@@ -1,10 +1,10 @@
 //! `nit issue …` — Linear issues, and the documents they link to. Also
 //! what an agent in a worker's session runs to read its issue again.
 
+pub mod get;
 pub mod ls;
 pub mod new;
 pub mod pickup;
-pub mod show;
 
 use clap::Args;
 
@@ -23,10 +23,10 @@ crate::command_enum! {
     #[command(visible_alias = "list")]
     (Ls, ls::Ls),
     /// Print an issue and the documents it links to
-    (Show, show::Show),
+    (Get, get::Get),
     /// File an issue, for one of the repo's pickup rules or none
     (New, new::New),
-    /// Show what the pickup rules would do with each unstarted issue
+    /// Show what the pickup rules would do with each unstarted issue across all repos (see `nit repo issues` for one repo's open issues)
     (Pickup, pickup::Pickup),
 }
 

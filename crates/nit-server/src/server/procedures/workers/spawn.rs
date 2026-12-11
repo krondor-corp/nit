@@ -268,7 +268,7 @@ fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
         ));
     }
     text.push_str(&format!(
-        "\n`nit issue show {}` prints the issue and its documents again.\n",
+        "\n`nit issue get {}` prints the issue and its documents again.\n",
         issue.id
     ));
     if let Some(extra) = extra {
@@ -315,7 +315,7 @@ mod tests {
             "Edits made offline vanish.",
             "--- Linked document: Sync plan",
             "Use a log.",
-            "nit issue show KRO-12",
+            "nit issue get KRO-12",
             "Start with a failing test.",
         ];
         let mut from = 0;

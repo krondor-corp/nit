@@ -37,7 +37,7 @@ async fn issue_here(ctx: &Ctx<'_>, path: &str) -> Result<IssueId, ProcedureError
     IssueId::in_branch(&branch).ok_or_else(|| {
         ProcedureError::Failed(format!(
             "the branch `{branch}` does not name a Linear issue: say which, as in \
-             `nit issue show KRO-12`"
+             `nit issue get KRO-12`"
         ))
     })
 }
