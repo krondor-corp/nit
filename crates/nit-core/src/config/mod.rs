@@ -40,6 +40,8 @@
 //! team = "KRO"
 //!
 //! [repos.zim]
+//! origin = "krondor-corp/zim"         # with `path`: the daemon clones it there
+//! path = "~/code/zim"                 #   if nothing is, and registers it
 //! profile = "krondor"                 # the only profile, if left out
 //! team = "KRO"                        # the profile's, if left out
 //! pickup = ["bot"]
@@ -67,7 +69,7 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
-use crate::names::{AgentName, HarnessName, ProfileName, RepoName, RuleName, TeamKey};
+use crate::names::{AgentName, HarnessName, Origin, ProfileName, RepoName, RuleName, TeamKey};
 use crate::sh;
 
 pub use agent::{Agent, Effort};
@@ -351,6 +353,31 @@ impl Config {
         let profiles = read_profiles(file.linear_key_file.as_deref(), &file.profiles, &invalid)?;
         let mut repos = BTreeMap::new();
         for (repo, mut rules) in file.repos {
+            match (&rules.origin, rules.path.take()) {
+                (Some(_), Some(path)) => {
+                    let path = home_resolved(&path)
+                        .ok_or_else(|| invalid(format!("repos.{repo}.path: `~` needs HOME set")))?;
+                    if !path.is_absolute() {
+                        return Err(invalid(format!(
+                            "repos.{repo}.path: `{}` is not absolute: give the checkout's path \
+                             in full",
+                            path.display()
+                        )));
+                    }
+                    rules.path = Some(path);
+                }
+                (None, None) => {}
+                (Some(_), None) => {
+                    return Err(invalid(format!(
+                        "repos.{repo}: `origin` needs the `path` its checkout is at"
+                    )))
+                }
+                (None, Some(_)) => {
+                    return Err(invalid(format!(
+                        "repos.{repo}: `path` needs the `origin` it is a checkout of"
+                    )))
+                }
+            }
             // Its profile must be there, and say whose its Linear
             // settings are; its team falls back to the profile's.
             let profile = match &rules.profile {
@@ -523,6 +550,15 @@ impl Config {
     /// `repo`'s settings: its section, or the defaults without one.
     pub fn repo(&self, repo: &RepoName) -> RepoConfig {
         self.pickup.repos.get(repo).cloned().unwrap_or_default()
+    }
+
+    /// The repos the config declares: each one's name, origin and
+    /// checkout's path.
+    pub fn declared(&self) -> impl Iterator<Item = (&RepoName, &Origin, &Path)> {
+        self.pickup
+            .repos
+            .iter()
+            .filter_map(|(name, repo)| repo.declared().map(|(origin, path)| (name, origin, path)))
     }
 
     /// The repos' pickup rules, and the cap on what they start.
@@ -900,6 +936,38 @@ mod tests {
         assert!(number.contains("not a number"), "{number}");
         let typo = said("[rules.bot]\nagent = \"claude\"\nlabel = [\"x\"]\n");
         assert!(typo.contains("label"), "{typo}");
+    }
+
+    #[test]
+    fn a_repo_declared_by_origin_and_path_is_where_the_config_says() {
+        let config = parse(
+            "[repos.nit]\norigin = \"krondor-corp/nit\"\npath = \"/code/k-corp/nit\"\n\
+             base = \"origin/main\"\n\
+             [repos.nit-two]\norigin = \"krondor-corp/nit\"\npath = \"/code/nit-two\"\n\
+             [repos.zim]\nbase = \"origin/main\"\n",
+        )
+        .unwrap();
+        let declared: Vec<_> = config
+            .declared()
+            .map(|(name, origin, path)| (name.as_str(), origin.as_str(), path))
+            .collect();
+        assert_eq!(
+            declared,
+            [
+                ("nit", "krondor-corp/nit", Path::new("/code/k-corp/nit")),
+                ("nit-two", "krondor-corp/nit", Path::new("/code/nit-two")),
+            ]
+        );
+
+        let said = |text: &str| parse(text).unwrap_err().to_string();
+        let no_path = said("[repos.nit]\norigin = \"krondor-corp/nit\"\n");
+        assert!(no_path.contains("needs the `path`"), "{no_path}");
+        let no_origin = said("[repos.nit]\npath = \"/code/nit\"\n");
+        assert!(no_origin.contains("needs the `origin`"), "{no_origin}");
+        let relative = said("[repos.nit]\norigin = \"a/b\"\npath = \"code/nit\"\n");
+        assert!(relative.contains("not absolute"), "{relative}");
+        let bad = said("[repos.nit]\norigin = \"nit\"\npath = \"/code/nit\"\n");
+        assert!(bad.contains("not an origin"), "{bad}");
     }
 
     #[test]

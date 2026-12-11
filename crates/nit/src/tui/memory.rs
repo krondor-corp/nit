@@ -92,6 +92,8 @@ mod tests {
             name: name.to_string(),
             path: path.to_string_lossy().to_string(),
             created_at: String::new(),
+            origin: None,
+            trouble: None,
         }
     }
 

@@ -18,6 +18,7 @@ use crate::database::Database;
 use crate::environment::Environment;
 use crate::linear::{Linear, ProfileError};
 use crate::mux::Multiplexer;
+use crate::repos::Declarations;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
 use crate::tasks::TaskProducer;
@@ -58,6 +59,8 @@ pub struct AppState {
     pub stop: Arc<Notify>,
     /// Enqueues background jobs.
     pub tasks: TaskProducer,
+    /// How each repo the config declares stands.
+    pub declared: Declarations,
     /// Every procedure, served raw over `/rpc`.
     pub procedures: ProcedureRegistry,
     /// The same procedures, the catalogued ones, as MCP tools over `/mcp`.
@@ -82,6 +85,7 @@ impl AppState {
             run: Uuid::new_v4(),
             mux,
             stop: Arc::new(Notify::new()),
+            declared: Declarations::default(),
             procedures,
             mcp,
         }

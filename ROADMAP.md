@@ -64,7 +64,8 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   threads, the task itself. The agent must answer every thread it is
   given, through nit.
 - **Everything the user sets is under `nit config`**: `config.toml`
-  (harnesses, agents, repos and their pickup rules) and the system
+  (harnesses, agents, repos (which checkouts this machine has, by
+  origin and path, 2026-12-11) and their pickup rules) and the system
   prompt. Nothing is read from a repo (no `nit.toml`, 2026-11-30).
   Secrets are not config: the Linear key is a file the config names, or
   the daemon's environment; GitHub's is `gh`'s.
@@ -105,7 +106,13 @@ deliveries, moving an issue, pickup, PR watching, mirroring, pruning the
 queue), finished by the next daemon if one stops mid-job. A client
 refuses a daemon serving another `API_VERSION`.
 
-**Repos and worktrees.** Repos registered by name (`nit repo`);
+**Repos and worktrees.** Repos registered by name: declared in the
+config by `origin` and `path` (2026-12-11), which the daemon reconciles
+when it starts and when the config changes (registered if the path is a
+checkout of that origin, cloned there if nothing is, refused and left
+alone if something else is; forgotten when the entry goes, deleting
+nothing, unless it has worktrees), or added by `nit repo add` until
+KRO-350 removes it;
 worktrees under `.nit/` in the repo, made from an existing, remote or
 new branch; each repo's `base`, `copy`, `on_create` and `agent` in its
 section of the config; a failed setup kept with its output. Snapshots

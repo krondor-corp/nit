@@ -22,6 +22,8 @@ impl From<&Repo> for RepoInfo {
             name: repo.name().to_string(),
             path: repo.path().to_string_lossy().to_string(),
             created_at: timestamp(repo.created_at()),
+            origin: None,
+            trouble: None,
         }
     }
 }

@@ -3,9 +3,10 @@
 //! It takes its lock ([`Lock`]) before anything else, and holds it until
 //! everything has stopped: a second daemon on the same data finds it
 //! held and stops, and whoever waits for a daemon to be gone waits on
-//! it. Then it binds the user's socket, and three services run until it
-//! is told to stop: the socket, the job workers, and the scheduler that
-//! enqueues the periodic jobs. A job still running when it stops is run
+//! it. Then it binds the user's socket, and four services run until it
+//! is told to stop: the socket, the job workers, the reconciler of the
+//! repos the config declares, and the scheduler that enqueues the
+//! periodic jobs. A job still running when it stops is run
 //! again by the next daemon.
 
 use std::fs::{File, OpenOptions, TryLockError};
@@ -19,6 +20,7 @@ use nit_core::paths::AppPaths;
 use crate::database::{Database, DatabaseSetupError};
 use crate::environment::Environment;
 use crate::mux::{self, MuxError};
+use crate::repos::Reconciler;
 use crate::runtime::{Service, ShutdownHandle};
 use crate::scheduler::Scheduler;
 use crate::server::{bind_socket, SocketError, SocketServer};
@@ -151,6 +153,7 @@ pub async fn run(paths: AppPaths, environment: Environment) -> Result<(), Daemon
         )),
     ));
     handle.push(TaskWorker::spawn(state.clone(), shutdown_rx.clone()));
+    handle.push(Reconciler::spawn(state.clone(), shutdown_rx.clone()));
     handle.push(Scheduler::spawn(state, shutdown_rx));
     handle.wait(&stop).await;
     Ok(())

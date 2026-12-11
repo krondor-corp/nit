@@ -3,7 +3,7 @@
 use std::fmt;
 
 use clap::Args;
-use nit_api::repos::{RepoLs, RepoLsOutput};
+use nit_api::repos::{RepoLs, RepoLsOutput, Standing};
 
 use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
@@ -14,17 +14,41 @@ pub struct Ls {}
 
 impl Render for RepoLsOutput {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.repos.is_empty() {
-            return write!(f, "no repos: add one with `nit repo add <name> <path>`");
+        if self.repos.is_empty() && self.declared.is_empty() {
+            return write!(
+                f,
+                "no repos: declare one in the config (`origin` and `path` under \
+                 [repos.<name>]), or add one with `nit repo add <name> <path>`"
+            );
         }
-        let width = self.repos.iter().map(|r| r.name.len()).max().unwrap_or(0);
-        for (i, repo) in self.repos.iter().enumerate() {
-            if i > 0 {
-                writeln!(f)?;
+        let names = self.repos.iter().map(|r| r.name.len());
+        let width = names
+            .chain(self.declared.iter().map(|r| r.name.len()))
+            .max()
+            .unwrap_or(0);
+        let mut lines = Vec::new();
+        for repo in &self.repos {
+            let mut line = format!("{:<width$}  {}", repo.name, repo.path);
+            if let Some(origin) = &repo.origin {
+                line.push_str(&format!("  ({origin})"));
             }
-            write!(f, "{:<width$}  {}", repo.name, repo.path)?;
+            if let Some(trouble) = &repo.trouble {
+                line.push_str(&format!("\n{:width$}  {trouble}", ""));
+            }
+            lines.push(line);
         }
-        Ok(())
+        for repo in &self.declared {
+            let standing = match &repo.standing {
+                Standing::Waiting => "not looked at yet".to_string(),
+                Standing::Cloning => format!("cloning {}", repo.origin),
+                Standing::Refused { why } => format!("refused: {why}"),
+            };
+            lines.push(format!(
+                "{:<width$}  {}  ({})\n{:width$}  {standing}",
+                repo.name, repo.path, repo.origin, ""
+            ));
+        }
+        write!(f, "{}", lines.join("\n"))
     }
 }
 

@@ -70,6 +70,8 @@ harness = "claude"
 # ]
 #
 # [repos.app]                       # a repo's name, as in `nit repo ls`
+# origin = "acme/app"               # with `path`: the daemon clones it there if
+# path = "~/code/app"               #   nothing is, and registers it
 # base = "origin/main"              # what new branches fork from
 # copy = [".env"]                   # untracked files copied into a new worktree
 # on_create = "npm install"         # run in a new worktree, after the copy
