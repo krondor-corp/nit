@@ -12,6 +12,10 @@ use crate::context::{AppCtx, Ctx};
 pub struct Set {
     /// The issue: KRO-12, or a branch name with one in it
     pub issue: String,
+    /// The Linear profile it is in: needed only where more than one has
+    /// a team of its key
+    #[arg(long)]
+    pub profile: Option<String>,
     /// Its state: backlog, unstarted, started, completed or canceled. It
     /// moves to its team's first state of that type
     #[arg(long)]
@@ -22,8 +26,9 @@ pub struct Set {
     /// What it says, in Markdown: all of it
     #[arg(long, short)]
     pub description: Option<String>,
-    /// Who it is assigned to: `me` (whoever the daemon's Linear key is),
-    /// `none`, or one user's email or name, bot users included
+    /// Who it is assigned to: `me` (whoever the key of its Linear
+    /// profile is), `none`, or one user's email or name, bot users
+    /// included
     #[arg(long)]
     pub assignee: Option<String>,
     /// A label Linear has, by name, to add; repeat it for more. Its
@@ -57,6 +62,7 @@ impl Op for Set {
     fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
         Ok(Output(ctx.client.call(&IssueSet {
             issue: self.issue.clone(),
+            profile: self.profile.clone(),
             state: self.state,
             title: self.title.clone(),
             description: self.description.clone(),

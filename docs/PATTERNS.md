@@ -197,7 +197,10 @@ Linear specifically (`linear/`): no provider layer.
 - **The client is jig's, ported** (`linear/client/`): one file per
   operation, each a `LinearRequest`.
 - **One query reads issues** (`ListIssues`, marked canonical).
-- **A `Connection` is a key by name**, and opens a `Linear`.
+- **A key is a profile's** (`nit_core::config::Profile`): a call on a
+  repo takes its profile's (`AppState::linear_for_repo`), one naming
+  only an issue finds it by team (`AppState::linear_for_team`), and is
+  refused where two profiles could be meant.
 - **Rules go by a state's kind** (`unstarted`, `started`), not its name.
 - **An issue's documents** are the ones attached to it and the ones its
   description links to (`DocumentSlug::linked_in`).

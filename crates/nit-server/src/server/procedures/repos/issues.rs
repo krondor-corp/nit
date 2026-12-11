@@ -38,9 +38,10 @@ impl Procedure for RepoIssues {
         let rules = rule_infos(repo);
         // What a new issue can be filed in; none when Linear can't say.
         let mut states = Vec::new();
-        if let (Some(team), Ok(linear)) =
-            (repo.and_then(|r| r.team.clone()), ctx.state.linear().await)
-        {
+        if let (Some(team), Ok(linear)) = (
+            repo.and_then(|r| r.team.clone()),
+            ctx.state.linear_for_repo(&name).await,
+        ) {
             if let Ok(found) = linear.states(&team).await {
                 states = found;
             }

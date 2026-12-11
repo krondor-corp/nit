@@ -19,7 +19,7 @@ nit config prompt show | edit | reset     # what every worker's agent is told fi
 ```toml
 default = "opus"                 # the agent a spawn gets if it names none
 max_workers = 3                  # the most picked-up workers at once
-linear_key_file = "~/.config/nit/linear-key"
+linear_key_file = "~/.config/nit/linear-key"   # or a key per workspace: [profiles]
 mux = "tmux"                     # where workers' sessions go: rex (if left out) or tmux
 
 [harnesses.claude]

@@ -17,6 +17,10 @@ pub struct Get {
     /// The issue: KRO-12, or a branch name with one in it. Left out, it
     /// is the issue this directory's branch is for
     pub issue: Option<String>,
+    /// The Linear profile it is in: needed only where more than one has
+    /// a team of its key
+    #[arg(long)]
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -88,6 +92,7 @@ impl Op for Get {
         Ok(Output(ctx.client.call(&IssueGet {
             issue: self.issue.clone(),
             path,
+            profile: self.profile.clone(),
         })?))
     }
 }

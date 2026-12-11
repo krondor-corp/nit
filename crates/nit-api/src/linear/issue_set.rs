@@ -13,6 +13,10 @@ pub const NAME: &str = "issue_set";
 pub struct IssueSet {
     /// The issue: `KRO-12`, or a branch name with one in it.
     pub issue: String,
+    /// The Linear profile it is in. Needed only where more than one
+    /// profile has a team of its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// Its state: it moves to the team's first state of that type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<IssueState>,
@@ -21,7 +25,7 @@ pub struct IssueSet {
     /// Markdown. It replaces the whole of what it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Who it is assigned to: `me` is whoever the daemon's Linear key
+    /// Who it is assigned to: `me` is whoever the key of its Linear profile
     /// is; `none` is nobody; else a user's email, name or display name,
     /// bot users included, which must be exactly one user.
     #[serde(default, skip_serializing_if = "Option::is_none")]

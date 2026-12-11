@@ -12,6 +12,7 @@
 //! default = "opus"                    # the agent a spawn gets if it names none
 //! max_workers = 3                     # the most picked-up workers at once
 //! linear_key_file = "~/.config/nit/linear-key"   # the Linear API key, read at each use
+//!                                     # (or, for several workspaces, `profiles`)
 //! mux = "tmux"                        # where workers' sessions go: rex (if left out) or tmux
 //!
 //! [harnesses.work]
@@ -34,8 +35,13 @@
 //! agent = "opus"
 //! labels = ["bot"]
 //!
-//! [repos.zim]
+//! [profiles.krondor]                  # see `profile`: one Linear workspace
+//! key_file = "~/.config/nit/linear-krondor"
 //! team = "KRO"
+//!
+//! [repos.zim]
+//! profile = "krondor"                 # the only profile, if left out
+//! team = "KRO"                        # the profile's, if left out
 //! pickup = ["bot"]
 //! ```
 //!
@@ -47,6 +53,7 @@ mod harness;
 mod hooks;
 mod mcp;
 mod pickup;
+mod profile;
 mod system_prompt;
 mod template;
 
@@ -60,7 +67,7 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
-use crate::names::{AgentName, HarnessName, RepoName, RuleName};
+use crate::names::{AgentName, HarnessName, ProfileName, RepoName, RuleName, TeamKey};
 use crate::sh;
 
 pub use agent::{Agent, Effort};
@@ -71,6 +78,8 @@ pub use pickup::{
     Assign, Attach, Attached, Candidate, Conditions, Meets, Person, Pickup, Priority, RepoConfig,
     Rule, DEFAULT_MAX_WORKERS,
 };
+pub use profile::Profile;
+use profile::ProfileEntry;
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
 
@@ -97,6 +106,18 @@ pub enum ConfigError {
         known: String,
         path: PathBuf,
     },
+    #[error("there is no Linear profile `{name}`: there is {known} ({path})")]
+    NoProfile {
+        name: ProfileName,
+        known: String,
+        path: PathBuf,
+    },
+    #[error("repos.{repo} names no Linear `profile`, and there are {known}: say which ({path})")]
+    Unplaced {
+        repo: RepoName,
+        known: String,
+        path: PathBuf,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +140,7 @@ struct File {
     agents: BTreeMap<AgentName, Agent>,
     max_workers: Option<u32>,
     linear_key_file: Option<PathBuf>,
+    profiles: BTreeMap<ProfileName, ProfileEntry>,
     mux: Option<MuxKind>,
     rules: BTreeMap<RuleName, Rule>,
     repos: BTreeMap<RepoName, RepoConfig<Attach>>,
@@ -173,7 +195,9 @@ pub struct Config {
     harnesses: BTreeMap<HarnessName, Harness>,
     agents: BTreeMap<AgentName, Agent>,
     pickup: Pickup,
-    linear_key_file: Option<PathBuf>,
+    /// The Linear workspaces: those under `[profiles]`, else one,
+    /// unnamed.
+    profiles: Vec<Profile>,
     mux: Option<MuxKind>,
 }
 
@@ -324,8 +348,42 @@ impl Config {
                 )));
             }
         }
+        let profiles = read_profiles(file.linear_key_file.as_deref(), &file.profiles, &invalid)?;
         let mut repos = BTreeMap::new();
-        for (repo, rules) in file.repos {
+        for (repo, mut rules) in file.repos {
+            // Its profile must be there, and say whose its Linear
+            // settings are; its team falls back to the profile's.
+            let profile = match &rules.profile {
+                Some(name) if file.profiles.is_empty() => {
+                    return Err(invalid(format!(
+                        "repos.{repo}: `profile = \"{name}\"` names a Linear profile, and none \
+                         is defined: add [profiles.{name}], or leave it out"
+                    )))
+                }
+                Some(name) => Some(
+                    profiles
+                        .iter()
+                        .find(|p| p.name() == Some(name))
+                        .ok_or_else(|| {
+                            invalid(format!("repos.{repo}: there is no profile `{name}`"))
+                        })?,
+                ),
+                None if profiles.len() == 1 => profiles.first(),
+                None => {
+                    let in_linear =
+                        rules.team.is_some() || rules.project.is_some() || !rules.pickup.is_empty();
+                    if in_linear {
+                        return Err(invalid(format!(
+                            "repos.{repo}: there is more than one Linear profile: say which \
+                             with `profile`"
+                        )));
+                    }
+                    None
+                }
+            };
+            if rules.team.is_none() {
+                rules.team = profile.and_then(|p| p.team().cloned());
+            }
             // Copied from the repo's root into a worktree: a path that is
             // absolute, or climbs out, would be copied onto itself or
             // written somewhere else.
@@ -370,20 +428,13 @@ impl Config {
             max_workers: file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
             repos,
         };
-        let linear_key_file = match file.linear_key_file {
-            Some(file) => Some(
-                home_resolved(&file)
-                    .ok_or_else(|| invalid("linear_key_file: `~` needs HOME set".to_string()))?,
-            ),
-            None => None,
-        };
         Ok(Self {
             path: path.to_path_buf(),
             default,
             harnesses,
             agents,
             pickup,
-            linear_key_file,
+            profiles,
             mux: file.mux,
         })
     }
@@ -405,9 +456,62 @@ impl Config {
         Ok(agents)
     }
 
-    /// The file holding the Linear API key, when the config names one.
-    pub fn linear_key_file(&self) -> Option<&Path> {
-        self.linear_key_file.as_deref()
+    /// Every Linear profile: those under `[profiles]`, else the one,
+    /// unnamed.
+    pub fn profiles(&self) -> &[Profile] {
+        &self.profiles
+    }
+
+    /// The profile called `name`.
+    pub fn profile(&self, name: &ProfileName) -> Result<&Profile, ConfigError> {
+        self.profiles
+            .iter()
+            .find(|p| p.name() == Some(name))
+            .ok_or_else(|| ConfigError::NoProfile {
+                name: name.clone(),
+                known: self.known_profiles(),
+                path: self.path.clone(),
+            })
+    }
+
+    /// The profile `repo`'s issues are in: the one it names, else the
+    /// only one.
+    pub fn profile_of(&self, repo: &RepoName) -> Result<&Profile, ConfigError> {
+        match self.pickup.repos.get(repo).and_then(|r| r.profile.as_ref()) {
+            Some(name) => self.profile(name),
+            None => match self.profiles.as_slice() {
+                [only] => Ok(only),
+                _ => Err(ConfigError::Unplaced {
+                    repo: repo.clone(),
+                    known: self.known_profiles(),
+                    path: self.path.clone(),
+                }),
+            },
+        }
+    }
+
+    /// The profiles the config places a team of key `team` in: as its
+    /// default team, or a repo's in it. A workspace may have teams the
+    /// config never mentions: this is only what it says.
+    pub fn profiles_with_team(&self, team: &TeamKey) -> Vec<&Profile> {
+        self.profiles
+            .iter()
+            .filter(|profile| {
+                profile.team() == Some(team)
+                    || self.pickup.repos.iter().any(|(repo, rules)| {
+                        rules.team.as_ref() == Some(team)
+                            && self.profile_of(repo).ok() == Some(*profile)
+                    })
+            })
+            .collect()
+    }
+
+    fn known_profiles(&self) -> String {
+        self.profiles
+            .iter()
+            .map(Profile::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// The multiplexer workers' sessions go in, if the file says. Read
@@ -495,6 +599,51 @@ impl Config {
         words.extend(agent.args.iter().map(|arg| sh::quote(arg)));
         words.join(" ")
     }
+}
+
+/// The Linear profiles `entries` define, else one, unnamed, whose key is
+/// `linear_key_file` (or the daemon's environment's).
+fn read_profiles(
+    linear_key_file: Option<&Path>,
+    entries: &BTreeMap<ProfileName, ProfileEntry>,
+    invalid: &dyn Fn(String) -> ConfigError,
+) -> Result<Vec<Profile>, ConfigError> {
+    if entries.is_empty() {
+        let key_file = match linear_key_file {
+            Some(file) => Some(
+                home_resolved(file)
+                    .ok_or_else(|| invalid("linear_key_file: `~` needs HOME set".to_string()))?,
+            ),
+            None => None,
+        };
+        return Ok(vec![Profile {
+            name: None,
+            key_file,
+            team: None,
+        }]);
+    }
+    if linear_key_file.is_some() {
+        return Err(invalid(
+            "linear_key_file: with [profiles], each profile has its own `key_file`: move it \
+             into one"
+                .to_string(),
+        ));
+    }
+    entries
+        .iter()
+        .map(|(name, entry)| {
+            let key_file = home_resolved(&entry.key_file).ok_or_else(|| {
+                invalid(format!(
+                    "profiles.{name}: `key_file` starts with ~ and HOME is not set"
+                ))
+            })?;
+            Ok(Profile {
+                name: Some(name.clone()),
+                key_file: Some(key_file),
+                team: entry.team.clone(),
+            })
+        })
+        .collect()
 }
 
 fn is_variable(raw: &str) -> bool {
@@ -633,6 +782,96 @@ mod tests {
         assert!(no_agent.contains("no agent `gpt`"), "{no_agent}");
         let typo = "[repos.app]\nteam = \"KRO\"\n[[repos.app.pickup]]\nagent = \"claude\"\nlabel = [\"x\"]\n";
         assert!(parse(typo).is_err());
+    }
+
+    const PROFILES: &str = r#"
+        [profiles.krondor]
+        key_file = "/keys/krondor"
+        team = "KRO"
+
+        [profiles.work]
+        key_file = "/keys/work"
+        team = "WEB"
+
+        [repos.nit]
+        profile = "krondor"
+
+        [repos.app]
+        profile = "work"
+        team = "APP"
+    "#;
+
+    fn repo(name: &str) -> RepoName {
+        RepoName::parse(name).unwrap()
+    }
+
+    #[test]
+    fn a_config_with_no_profiles_is_one_unnamed_profile_every_repo_is_in() {
+        let config =
+            parse("linear_key_file = \"/keys/linear\"\n[repos.app]\nteam = \"KRO\"\n").unwrap();
+        let [only] = config.profiles() else {
+            panic!("{:?}", config.profiles());
+        };
+        assert_eq!(only.name(), None);
+        assert_eq!(only.key_file(), Some(Path::new("/keys/linear")));
+        assert_eq!(config.profile_of(&repo("app")).unwrap(), only);
+        assert_eq!(config.profile_of(&repo("unlisted")).unwrap(), only);
+        let team = config.repo(&repo("app")).team.unwrap();
+        assert_eq!(team.as_str(), "KRO");
+        // Its key may be the daemon's environment's.
+        assert_eq!(parse("").unwrap().profiles()[0].key_file(), None);
+    }
+
+    #[test]
+    fn a_repo_is_in_the_profile_it_names_and_takes_its_team_unless_it_has_its_own() {
+        let config = parse(PROFILES).unwrap();
+        let nit = config.profile_of(&repo("nit")).unwrap();
+        assert_eq!(nit.name().unwrap().as_str(), "krondor");
+        assert_eq!(nit.key_file(), Some(Path::new("/keys/krondor")));
+        assert_eq!(config.repo(&repo("nit")).team.unwrap().as_str(), "KRO");
+        assert_eq!(config.repo(&repo("app")).team.unwrap().as_str(), "APP");
+        let unplaced = config.profile_of(&repo("other")).unwrap_err().to_string();
+        assert!(unplaced.contains("`krondor`, `work`"), "{unplaced}");
+        // Pickup rules may lean on the profile's team.
+        let rules = "[profiles.k]\nkey_file = \"/k\"\nteam = \"KRO\"\n\
+                     [[repos.nit.pickup]]\nagent = \"claude\"\n";
+        assert!(parse(rules).unwrap().pickup().is_on());
+    }
+
+    #[test]
+    fn a_team_key_is_placed_in_every_profile_the_config_puts_it_in() {
+        let config = parse(PROFILES).unwrap();
+        let names = |team: &str| -> Vec<String> {
+            config
+                .profiles_with_team(&TeamKey::parse(team).unwrap())
+                .iter()
+                .map(|p| p.to_string())
+                .collect()
+        };
+        assert_eq!(names("KRO"), ["`krondor`"]);
+        assert_eq!(names("APP"), ["`work`"]);
+        assert!(names("ZIM").is_empty());
+        let both = format!("{PROFILES}\n[repos.other]\nprofile = \"work\"\nteam = \"KRO\"\n");
+        let config = parse(&both).unwrap();
+        let both = config.profiles_with_team(&TeamKey::parse("KRO").unwrap());
+        assert_eq!(both.len(), 2);
+    }
+
+    #[test]
+    fn a_profile_that_isn_t_there_or_can_t_be_told_apart_is_refused() {
+        let said = |text: &str| parse(text).unwrap_err().to_string();
+        let none = said("[repos.app]\nprofile = \"krondor\"\n");
+        assert!(none.contains("none is defined"), "{none}");
+        let unknown = said(&format!("{PROFILES}[repos.zim]\nprofile = \"home\"\n"));
+        assert!(unknown.contains("no profile `home`"), "{unknown}");
+        let which = said(&format!("{PROFILES}[repos.zim]\nteam = \"ZIM\"\n"));
+        assert!(which.contains("say which with `profile`"), "{which}");
+        let old = said(&format!("linear_key_file = \"/k\"\n{PROFILES}"));
+        assert!(old.contains("each profile has its own `key_file`"), "{old}");
+        let keyless = said("[profiles.k]\nteam = \"KRO\"\n");
+        assert!(keyless.contains("key_file"), "{keyless}");
+        // A repo with nothing in Linear needn't say.
+        assert!(parse(&format!("{PROFILES}[repos.zim]\ncopy = [\".env\"]\n")).is_ok());
     }
 
     #[test]

@@ -34,9 +34,9 @@ pub struct IssueNew {
     /// so a rule needs one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<IssueState>,
-    /// Who it is assigned to: `me` is whoever the daemon's Linear key is;
-    /// else a user's email, name or display name, bot users included,
-    /// which must be exactly one user.
+    /// Who it is assigned to: `me` is whoever the key of the repo's
+    /// Linear profile is; else a user's email, name or display name, bot
+    /// users included, which must be exactly one user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
     /// Labels, by name, whatever their case: each must be one Linear has.

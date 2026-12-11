@@ -32,8 +32,9 @@ pub struct New {
     /// The repo it is for; else the one you are in
     #[arg(long)]
     pub repo: Option<String>,
-    /// Who it is assigned to: `me` (whoever the daemon's Linear key is),
-    /// or one user's email or name, bot users included
+    /// Who it is assigned to: `me` (whoever the key of the repo's
+    /// Linear profile is), or one user's email or name, bot users
+    /// included
     #[arg(long)]
     pub assignee: Option<String>,
     /// A label Linear has, by name; repeat it for more
