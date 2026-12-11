@@ -62,6 +62,13 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   away, not failed. Issue procedures take a `project`; a `repo` still
   works where it has one project. A repo's own Linear settings are read
   as a project of its name until KRO-350.
+- **A worker keeps to its own profile** (2026-12-11, KRO-354): its
+  project is its repo's (the one in its issue's team, where the repo
+  has several). It files there when it names no project, may name
+  another of the same profile, and is refused a project, issue or team
+  of another. A guard against mistakes, not a boundary: a worker says
+  who it is. Any other caller is as before, and with several profiles
+  must name where it files: there is no default profile.
 - **Linear, specifically.** No issue-provider layer. Issues and the
   Linear documents they link to are given to agents; nit is not a place
   to write documents. An issue's state is one enum, `IssueState`:
