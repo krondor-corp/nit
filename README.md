@@ -392,8 +392,8 @@ environment of the shell that started it.
 
 ```bash
 nit issue ls --team KRO --project zim --state unstarted --label bot
-nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
-nit issue show                 # the same, for the issue this directory's branch is for
+nit issue get KRO-12           # the issue, what blocks it, and its linked documents in full
+nit issue get                  # the same, for the issue this directory's branch is for
 nit issue new "Add a thing" -d "So that." --rule 2   # file one, for the repo's pickup rule 2
 nit issue new "Add a thing" --assignee me --label bot --priority high   # or say what it is filed with
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
@@ -415,7 +415,7 @@ the same way, with nit's `issue_new` tool, and see the rules with
 A spawn on an issue gives the agent the issue and the text of every
 Linear document attached to it or linked from its description, then
 anything added with `-p`. The worktree records the issue, and an issue
-is worked in one worktree. `nit issue show` with no id works out the issue from where it is run:
+is worked in one worktree. `nit issue get` with no id works out the issue from where it is run:
 the one nit recorded for the worktree, else the one the branch's name
 contains (`al/kro-12-fix`). That is how an agent reads its own.
 
@@ -461,7 +461,8 @@ the order they sit on the Linear board. A worker you spawn by hand is
 never counted.
 
 ```bash
-nit issue pickup   # the rules, and what they would do with each unstarted issue; changes nothing
+nit repo issues [REPO]   # one repo's open issues and pickup rules; changes nothing
+nit issue pickup         # all repos' pickup rules, and what they would do with each unstarted issue
 ```
 
 The daemon is what picks up: it looks once a minute.

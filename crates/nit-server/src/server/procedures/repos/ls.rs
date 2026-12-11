@@ -14,7 +14,7 @@ pub use nit_api::repos::RepoLs;
 impl Procedure for RepoLs {
     fn description() -> &'static str {
         "Lists the registered repos: each one's name and where its checkout is on the server's \
-         machine. A repo's name is what worker_spawn and worker_ls take."
+         machine. A repo's name is what repo_issues, issue_new and worktree_ls take."
     }
 
     fn input_schema() -> Value {

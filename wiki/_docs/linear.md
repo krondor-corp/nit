@@ -16,8 +16,8 @@ A daemon started with `LINEAR_API_KEY` in its environment uses that instead.
 
 ```bash
 nit issue ls --team KRO --project zim --state unstarted --label bot
-nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
-nit issue show                 # the same, for the issue this directory's branch is for
+nit issue get KRO-12           # the issue, what blocks it, and its linked documents in full
+nit issue get                  # the same, for the issue this directory's branch is for
 nit spawn zim --issue KRO-12   # an agent on the issue
 ```
 

@@ -1,4 +1,4 @@
-//! `nit issue show [KRO-12]` — with no issue named, the one the current
+//! `nit issue get [KRO-12]` — with no issue named, the one the current
 //! branch is for.
 
 use std::env;
@@ -13,14 +13,14 @@ use crate::cli::op::{Op, Output, Render};
 use crate::context::{AppCtx, ContextError, Ctx};
 
 #[derive(Args, Debug, Clone)]
-pub struct Show {
+pub struct Get {
     /// The issue: KRO-12, or a branch name with one in it. Left out, it
     /// is the issue this directory's branch is for
     pub issue: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum ShowError {
+pub enum GetError {
     #[error(transparent)]
     Context(#[from] ContextError),
     #[error(transparent)]
@@ -63,22 +63,22 @@ impl Render for IssueInfo {
     }
 }
 
-impl Op for Show {
+impl Op for Get {
     type Context = Ctx;
-    type Error = ShowError;
+    type Error = GetError;
     type Output = Output<IssueInfo>;
 
-    fn build_context(&self, app: AppCtx) -> Result<Ctx, ShowError> {
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, GetError> {
         Ok(Ctx::connect(app)?)
     }
 
-    fn run(&self, ctx: Ctx) -> Result<Self::Output, ShowError> {
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, GetError> {
         // With no issue named, the daemon works it out from where this
         // was run.
         let path = match &self.issue {
             Some(_) => None,
             None => {
-                let cwd = env::current_dir().map_err(ShowError::Cwd)?;
+                let cwd = env::current_dir().map_err(GetError::Cwd)?;
                 Some(cwd.to_string_lossy().to_string())
             }
         };
