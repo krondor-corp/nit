@@ -27,8 +27,9 @@ impl Procedure for ConfigSet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentLsOutput, ProcedureError> {
-        let path = ctx.state.paths.config_file();
+        let paths = ctx.state.paths.clone();
         ProcedureError::blocking(move || {
+            let path = paths.config_file();
             if let Some(expected) = &self.expect_revision {
                 let on_disk = fs::read_to_string(&path).unwrap_or_default();
                 if !Revision::of(&on_disk).is(expected) {
@@ -39,7 +40,7 @@ impl Procedure for ConfigSet {
                 }
             }
             let agents = Config::save(&path, &self.toml).map_err(ProcedureError::failed)?;
-            listing(&agents)
+            listing(&agents, &paths)
         })
         .await
     }

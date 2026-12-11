@@ -123,6 +123,50 @@ impl World {
         fs::write(file, text).unwrap();
     }
 
+    /// MCP messages through the `nit` server entry installed by `nit
+    /// config agent setup` in the harness's config, run with none of
+    /// nit's variables in the calling shell (as a session started by
+    /// hand would): only the entry's own `env` reaches the daemon.
+    pub fn mcp_from_installed_config(&self, messages: &[Value]) -> Vec<Value> {
+        let text = fs::read_to_string(self.root.join("cc/.claude.json")).unwrap();
+        let config: Value = serde_json::from_str(&text).unwrap();
+        let entry = &config["mcpServers"]["nit"];
+        let args: Vec<&str> = entry["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        let mut cmd = Command::new(&self.nit);
+        cmd.args(&args)
+            .env_remove("NIT_CONFIG_DIR")
+            .env_remove("NIT_DATA_DIR")
+            .env_remove("NIT_SOCKET")
+            .env_remove("NIT_WORKER")
+            // Never start the account's own default daemon if the entry
+            // failed to bind to this one.
+            .env("NIT_NO_AUTOSTART", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if let Some(env) = entry["env"].as_object() {
+            for (k, v) in env {
+                cmd.env(k, v.as_str().unwrap());
+            }
+        }
+        let mut child = cmd.spawn().unwrap();
+        {
+            let mut stdin = child.stdin.take().unwrap();
+            for message in messages {
+                writeln!(stdin, "{message}").unwrap();
+            }
+        }
+        let out = child.wait_with_output().unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
     /// MCP messages through `nit mcp serve` run outside any worker's
     /// session, as a Claude you started yourself would: the answers.
     pub fn mcp_outside_a_worker(&self, messages: &[Value]) -> Vec<Value> {

@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use super::harness::{Harness, MCP_SERVER};
 use super::hooks::Installed;
+use crate::paths::AppPaths;
 
 #[derive(Debug, thiserror::Error)]
 pub enum McpError {
@@ -44,33 +45,44 @@ pub enum McpError {
 }
 
 /// nit's MCP server in one harness's config, as it is now.
+///
+/// When a daemon is not at the account's default paths, its entry
+/// carries the environment that reaches it (`AppPaths::env`), and
+/// `installed` expects that same environment. Where two daemons share a
+/// harness's MCP config (such as Antigravity's single account-wide
+/// file), the last one to run `install` wins and the other reports the
+/// entry as `outdated`.
 #[derive(Debug, Clone)]
 pub struct Mcp {
     harness: Harness,
     path: PathBuf,
+    /// What this daemon expects under nit's name.
+    expected: Value,
     /// What is installed under nit's name, if anything.
     installed: Option<Value>,
 }
 
 impl Mcp {
-    pub fn load(harness: &Harness) -> Result<Self, McpError> {
+    pub fn load(harness: &Harness, paths: &AppPaths) -> Result<Self, McpError> {
         let provider = harness.provider();
         let path = provider
             .mcp_file(harness.config_dir())
             .ok_or(McpError::NoFile)?;
+        let expected = provider.mcp_server(&paths.env());
         let installed = Self::read(&path)?;
         Ok(Self {
             harness: harness.clone(),
             path,
+            expected,
             installed,
         })
     }
 
-    /// That nit's MCP server is installed in `harness` as this nit
+    /// That nit's MCP server is installed in `harness` as this daemon
     /// installs it: what a worker needs of a harness that cannot be
     /// given it for one session.
-    pub fn require_current(harness: &Harness) -> Result<(), McpError> {
-        let mcp = Self::load(harness)?;
+    pub fn require_current(harness: &Harness, paths: &AppPaths) -> Result<(), McpError> {
+        let mcp = Self::load(harness, paths)?;
         match mcp.installed() {
             Installed::Current => Ok(()),
             other => Err(McpError::NotCurrent {
@@ -88,13 +100,13 @@ impl Mcp {
     pub fn installed(&self) -> Installed {
         match &self.installed {
             None => Installed::Missing,
-            Some(server) if *server == self.harness.provider().mcp_server() => Installed::Current,
+            Some(server) if *server == self.expected => Installed::Current,
             Some(_) => Installed::Outdated,
         }
     }
 
-    /// Install it, replacing one an older nit installed. Whether
-    /// anything changed.
+    /// Install it, replacing one an older nit or another daemon
+    /// installed. Whether anything changed.
     pub fn install(&mut self) -> Result<bool, McpError> {
         if self.installed() == Installed::Current {
             return Ok(false);
@@ -103,7 +115,7 @@ impl Mcp {
         if self.installed.is_some() {
             self.run(provider.mcp_remove_args(MCP_SERVER))?;
         }
-        self.run(provider.mcp_add_args(MCP_SERVER, &provider.mcp_server()))?;
+        self.run(provider.mcp_add_args(MCP_SERVER, &self.expected))?;
         self.installed = Self::read(&self.path)?;
         Ok(true)
     }
@@ -170,7 +182,11 @@ impl Mcp {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::config::Provider;
+    use crate::paths::{CONFIG_ENV, DATA_ENV};
 
     #[test]
     fn a_missing_or_empty_file_lists_nothing_and_a_broken_one_is_said() {
@@ -180,12 +196,99 @@ mod tests {
         fs::write(&file, "").unwrap();
         assert_eq!(Mcp::read(&file).unwrap(), None);
         fs::write(&file, r#"{"mcpServers":{"nit":{"command":"nit"}}}"#).unwrap();
-        assert_eq!(
-            Mcp::read(&file).unwrap(),
-            Some(serde_json::json!({ "command": "nit" }))
-        );
+        assert_eq!(Mcp::read(&file).unwrap(), Some(json!({ "command": "nit" })));
         fs::write(&file, "{").unwrap();
         let error = Mcp::read(&file).unwrap_err().to_string();
         assert!(error.contains("mcp_config.json"), "{error}");
+    }
+
+    #[test]
+    fn a_non_default_daemon_rejects_a_bare_or_other_daemon_entry_until_bound_to_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let claude_dir = dir.path().join("claude");
+        fs::create_dir_all(&claude_dir).unwrap();
+        let file = claude_dir.join(".claude.json");
+
+        let paths = AppPaths::under(&dir.path().join("cfg"), &dir.path().join("data"));
+        let other = AppPaths::under(
+            &dir.path().join("other-cfg"),
+            &dir.path().join("other-data"),
+        );
+        let harness = Harness::new(
+            Provider::ClaudeCode,
+            "claude".into(),
+            Some(claude_dir),
+            None,
+        );
+
+        // Bare entry: outdated for a non-default daemon.
+        fs::write(
+            &file,
+            json!({
+                "mcpServers": {
+                    "nit": { "type": "stdio", "command": "nit", "args": ["mcp", "serve"] }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            Mcp::load(&harness, &paths).unwrap().installed(),
+            Installed::Outdated
+        );
+        assert!(Mcp::require_current(&harness, &paths).is_err());
+
+        // Bound to another daemon: outdated for this one, current for the other.
+        fs::write(
+            &file,
+            json!({
+                "mcpServers": {
+                    "nit": {
+                        "type": "stdio",
+                        "command": "nit",
+                        "args": ["mcp", "serve"],
+                        "env": {
+                            CONFIG_ENV: other.config_dir().to_string_lossy(),
+                            DATA_ENV: other.data_dir().to_string_lossy(),
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            Mcp::load(&harness, &paths).unwrap().installed(),
+            Installed::Outdated
+        );
+        assert_eq!(
+            Mcp::load(&harness, &other).unwrap().installed(),
+            Installed::Current
+        );
+
+        // Bound to this daemon: current.
+        fs::write(
+            &file,
+            json!({
+                "mcpServers": {
+                    "nit": {
+                        "type": "stdio",
+                        "command": "nit",
+                        "args": ["mcp", "serve"],
+                        "env": {
+                            CONFIG_ENV: paths.config_dir().to_string_lossy(),
+                            DATA_ENV: paths.data_dir().to_string_lossy(),
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            Mcp::load(&harness, &paths).unwrap().installed(),
+            Installed::Current
+        );
+        assert!(Mcp::require_current(&harness, &paths).is_ok());
     }
 }

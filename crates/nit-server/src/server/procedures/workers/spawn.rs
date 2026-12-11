@@ -94,11 +94,11 @@ impl Procedure for WorkerSpawn {
         let tracked = Worktree::find_by_branch(repo.name(), &branch, db).await?;
         // What would start is checked before anything changes: no worker
         // starts in a harness without nit's hooks.
-        let config = ctx.state.paths.config_file();
+        let paths = ctx.state.paths.clone();
         let name = repo.name().clone();
         let run = tracked.as_ref().and_then(Worktree::run);
         let named = agent.clone();
-        spawn_blocking(move || check_start(&config, &name, run.as_ref(), named.as_ref()))
+        spawn_blocking(move || check_start(&paths, &name, run.as_ref(), named.as_ref()))
             .await
             .map_err(ProcedureError::internal)?
             .map_err(ProcedureError::Failed)?;

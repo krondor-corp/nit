@@ -95,6 +95,7 @@ tests![
     a_spawn_cannot_give_a_worker_another_agent,
     no_worker_starts_or_resumes_without_nit_s_hooks,
     a_session_nit_did_not_start_can_read_threads_but_not_answer_them,
+    a_manual_session_reaches_the_non_default_daemon_that_ran_setup,
     comments_in_a_review_are_held_until_it_is_sent_then_given_together,
     a_permission_prompt_is_waiting_on_you_until_a_tool_runs,
     an_agent_cannot_answer_another_worker_s_thread,
@@ -481,6 +482,27 @@ fn no_worker_starts_or_resumes_without_nit_s_hooks() {
             .contains("nit's hooks are missing"),
         "{worker}"
     );
+}
+
+fn a_manual_session_reaches_the_non_default_daemon_that_ran_setup() {
+    let world = World::new();
+    let answers = world.mcp_from_installed_config(&[
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-03-26", "capabilities": {},
+            "clientInfo": { "name": "hand", "version": "0" },
+        } }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "repo_ls", "arguments": {},
+        } }),
+    ]);
+    let listed = answers.iter().find(|a| a["id"] == 2).unwrap();
+    assert!(
+        listed["result"]["isError"] != true,
+        "repo_ls failed: {listed}"
+    );
+    let text = listed["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"app\""), "{text}");
 }
 
 fn a_session_nit_did_not_start_can_read_threads_but_not_answer_them() {

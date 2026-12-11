@@ -133,12 +133,18 @@ async fn hooks_and_the_mcp_server_are_put_in_a_harness_s_config_and_taken_out_ag
     let written: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(written["model"], "opus");
     assert!(written["hooks"]["Stop"].is_array());
-    // The harness installed nit's server itself, as `nit mcp serve`.
+    // The harness installed nit's server itself, bound to this non-default
+    // daemon's paths.
     assert_eq!(set["files"][0]["mcp"], "current");
     let listed: Value = serde_json::from_str(&fs::read_to_string(&servers).unwrap()).unwrap();
     assert_eq!(
         listed["mcpServers"]["nit"],
-        json!({ "type": "stdio", "command": "nit", "args": ["mcp", "serve"] })
+        json!({
+            "type": "stdio",
+            "command": "nit",
+            "args": ["mcp", "serve"],
+            "env": server.state.paths.env(),
+        })
     );
 
     let status = server
@@ -154,4 +160,61 @@ async fn hooks_and_the_mcp_server_are_put_in_a_harness_s_config_and_taken_out_ag
     let written: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(written, json!({ "model": "opus" }));
     assert!(!servers.exists());
+}
+
+#[tokio::test]
+async fn a_non_default_daemon_reports_a_bare_or_other_daemon_mcp_entry_as_outdated_and_replaces_it()
+{
+    let server = Server::new().await;
+    let servers = Path::new(&server.claude_dir()).join(".claude.json");
+    fs::create_dir_all(servers.parent().unwrap()).unwrap();
+
+    // A bare entry (as a default daemon writes) is reported as outdated.
+    fs::write(
+        &servers,
+        json!({
+            "mcpServers": {
+                "nit": { "type": "stdio", "command": "nit", "args": ["mcp", "serve"] }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let listed = server.call("agent_ls", json!({})).await["result"].clone();
+    assert_eq!(harness(&listed, "agent")["mcp"], "outdated");
+
+    // Setup replaces it with one bound to this daemon.
+    let set = server
+        .call("agent_hooks", json!({ "action": "setup" }))
+        .await["result"]
+        .clone();
+    assert_eq!(set["files"][0]["changed"], true);
+    assert_eq!(set["files"][0]["mcp"], "current");
+    let listed = server.call("agent_ls", json!({})).await["result"].clone();
+    assert_eq!(harness(&listed, "agent")["mcp"], "current");
+
+    // An entry bound to another daemon is also outdated, and setup takes it over.
+    fs::write(
+        &servers,
+        json!({
+            "mcpServers": {
+                "nit": {
+                    "type": "stdio",
+                    "command": "nit",
+                    "args": ["mcp", "serve"],
+                    "env": { "NIT_SOCKET": "/some/other/nit.sock" },
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let listed = server.call("agent_ls", json!({})).await["result"].clone();
+    assert_eq!(harness(&listed, "agent")["mcp"], "outdated");
+    let set = server
+        .call("agent_hooks", json!({ "action": "setup" }))
+        .await["result"]
+        .clone();
+    assert_eq!(set["files"][0]["changed"], true);
+    assert_eq!(set["files"][0]["mcp"], "current");
 }

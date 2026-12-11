@@ -5,6 +5,7 @@
 //! and where its config is. A [`Harness`] is one install of a provider
 //! on this machine: the program, and a pointer to its config.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fmt;
 use std::fs;
@@ -171,9 +172,11 @@ impl Provider {
 
     /// How a session runs nit's MCP server: the `nit mcp serve` bridge
     /// to the daemon's socket, by name on the PATH as the hooks are, so
-    /// upgrading nit needs nothing reinstalled.
-    pub fn mcp_server(self) -> Value {
-        match self {
+    /// upgrading nit needs nothing reinstalled. When `env` is non-empty
+    /// (a daemon not at the account's default paths), it is included so
+    /// a session started by hand reaches that daemon.
+    pub fn mcp_server(self, env: &BTreeMap<&'static str, String>) -> Value {
+        let mut server = match self {
             Provider::ClaudeCode => json!({
                 "type": "stdio",
                 "command": NIT,
@@ -185,7 +188,11 @@ impl Provider {
                 "args": ["mcp", "serve"],
                 "disabled": false,
             }),
+        };
+        if !env.is_empty() {
+            server["env"] = json!(env);
         }
+        server
     }
 
     /// The `sh` words that run a worker's agent in its session: a new
@@ -244,7 +251,8 @@ impl Provider {
     pub fn mcp_words(self) -> Option<String> {
         match self {
             Provider::ClaudeCode => {
-                let config = json!({ "mcpServers": { MCP_SERVER: self.mcp_server() } });
+                let config =
+                    json!({ "mcpServers": { MCP_SERVER: self.mcp_server(&BTreeMap::new()) } });
                 Some(format!("--mcp-config {}", sh::quote(&config.to_string())))
             }
             Provider::Antigravity => None,
@@ -305,20 +313,28 @@ impl Provider {
                 .map(str::to_string)
                 .chain([server.to_string()])
                 .collect(),
-            // `agy mcp add <name> <command> [args...]`, for every session:
-            // it has no other scope.
-            Provider::Antigravity => ["mcp", "add", name]
-                .into_iter()
-                .chain(server["command"].as_str())
-                .chain(
-                    server["args"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str),
-                )
-                .map(str::to_string)
-                .collect(),
+            // `agy mcp add [--env K=V ...] <name> <command> [args...]`,
+            // for every session: it has no other scope, and flags must
+            // come before `<name>`.
+            Provider::Antigravity => {
+                let mut args = vec!["mcp".to_string(), "add".to_string()];
+                if let Some(env) = server["env"].as_object() {
+                    for (key, value) in env {
+                        if let Some(value) = value.as_str() {
+                            args.push("--env".to_string());
+                            args.push(format!("{key}={value}"));
+                        }
+                    }
+                }
+                args.push(name.to_string());
+                if let Some(command) = server["command"].as_str() {
+                    args.push(command.to_string());
+                }
+                if let Some(list) = server["args"].as_array() {
+                    args.extend(list.iter().filter_map(Value::as_str).map(str::to_string));
+                }
+                args
+            }
         }
     }
 
@@ -644,10 +660,62 @@ mod tests {
     fn antigravity_installs_nit_s_server_by_its_command_and_arguments() {
         let agy = Provider::Antigravity;
         assert_eq!(
-            agy.mcp_add_args("nit", &agy.mcp_server()),
+            agy.mcp_add_args("nit", &agy.mcp_server(&BTreeMap::new())),
             ["mcp", "add", "nit", "nit", "mcp", "serve"]
         );
+        let bound = agy.mcp_server(&BTreeMap::from([
+            ("NIT_CONFIG_DIR", "/c".to_string()),
+            ("NIT_DATA_DIR", "/d".to_string()),
+        ]));
+        assert_eq!(
+            agy.mcp_add_args("nit", &bound),
+            [
+                "mcp",
+                "add",
+                "--env",
+                "NIT_CONFIG_DIR=/c",
+                "--env",
+                "NIT_DATA_DIR=/d",
+                "nit",
+                "nit",
+                "mcp",
+                "serve",
+            ]
+        );
         assert_eq!(agy.mcp_remove_args("nit"), ["mcp", "remove", "nit"]);
+    }
+
+    #[test]
+    fn mcp_server_omits_env_when_empty_and_includes_it_when_non_default() {
+        let empty = BTreeMap::new();
+        assert_eq!(
+            Provider::ClaudeCode.mcp_server(&empty),
+            json!({ "type": "stdio", "command": "nit", "args": ["mcp", "serve"] })
+        );
+        assert_eq!(
+            Provider::Antigravity.mcp_server(&empty),
+            json!({ "command": "nit", "args": ["mcp", "serve"], "disabled": false })
+        );
+
+        let env = BTreeMap::from([("NIT_SOCKET", "/tmp/other.sock".to_string())]);
+        assert_eq!(
+            Provider::ClaudeCode.mcp_server(&env),
+            json!({
+                "type": "stdio",
+                "command": "nit",
+                "args": ["mcp", "serve"],
+                "env": { "NIT_SOCKET": "/tmp/other.sock" },
+            })
+        );
+        assert_eq!(
+            Provider::Antigravity.mcp_server(&env),
+            json!({
+                "command": "nit",
+                "args": ["mcp", "serve"],
+                "disabled": false,
+                "env": { "NIT_SOCKET": "/tmp/other.sock" },
+            })
+        );
     }
 
     #[test]
