@@ -45,8 +45,8 @@ use serde_json::{json, Map, Value};
 pub use nit_api::Method;
 
 use nit_core::names::{
-    AgentNameError, BranchError, CommitIdError, IssueIdError, ProfileNameError, RepoNameError,
-    RuleNameError, TeamKeyError,
+    AgentNameError, BranchError, CommitIdError, IssueIdError, ProfileNameError, ProjectNameError,
+    RepoNameError, RuleNameError, TeamKeyError,
 };
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
@@ -143,6 +143,7 @@ caller_s_mistake!(
     CommitIdError,
     IssueIdError,
     ProfileNameError,
+    ProjectNameError,
     RepoNameError,
     RuleNameError,
     TeamKeyError,

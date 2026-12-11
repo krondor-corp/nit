@@ -1,16 +1,15 @@
-//! `issue_new` — file a Linear issue for a repo, for one of its pickup
-//! rules or none.
+//! `issue_new` — file a Linear issue for a project, for one of its
+//! pickup rules or none. Its repo need not be on this machine.
 
 use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::linear::{IssueNewOutput, IssueState};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
-use nit_core::names::{RepoName, RuleName};
+use nit_core::names::RuleName;
 
-use super::{blockers, from_wire};
+use super::{blockers, from_wire, project_of};
 use crate::linear::NewIssue;
-use crate::repos::Repo;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::tasks::PickUp;
 
@@ -19,11 +18,13 @@ pub use nit_api::linear::IssueNew;
 #[async_trait]
 impl Procedure for IssueNew {
     fn description() -> &'static str {
-        "Files a Linear issue for a repo, in the team and project its config names, unstarted. \
-         `assignee` is `me` (whoever the key of the repo's Linear profile is) or one user's email or name, \
+        "Files a Linear issue for a project, in the team and Linear project its config names, \
+         unstarted: the `project` named, or the one project of the `repo` named (a repo with \
+         several says to name one). The project's repo need not be on this machine. \
+         `assignee` is `me` (whoever the key of the project's Linear profile is) or one user's email or name, \
          bot users included; `labels` must each be one Linear has; `priority` is none, low, \
          medium, high or urgent. A wrong one is refused and nothing is filed. \
-         Name one of the repo's pickup rules (`rule`, by the name repo_issues lists it by) \
+         Name one of the project's pickup rules (`rule`, by the name repo_issues lists it by) \
          and it is filed with what that rule takes (its labels, assignee and priority; \
          a label of the rule's that Linear hasn't got is made), so the rule's agent starts on \
          it: pickup looks at once. `labels` add to the rule's; `assignee` and `priority` \
@@ -37,29 +38,19 @@ impl Procedure for IssueNew {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<IssueNewOutput, ProcedureError> {
-        let name = RepoName::parse(&self.repo)?;
-        Repo::named(&name, &ctx.state.db).await?;
         if self.title.trim().is_empty() {
             return Err(ProcedureError::InvalidParams(
                 "title: it has none".to_string(),
             ));
         }
         let config = ctx.state.config().await.map_err(ProcedureError::failed)?;
-        let Some(repo) = config.pickup().repos.get(&name).cloned() else {
-            return Err(ProcedureError::failed(format!(
-                "repos.{name} in the config names no Linear team: `nit config edit`"
-            )));
-        };
-        let Some(team) = repo.team.clone() else {
-            return Err(ProcedureError::failed(format!(
-                "repos.{name} has no Linear `team`"
-            )));
-        };
+        let project = project_of(&config, self.project.as_deref(), self.repo.as_deref())?;
+        let name = &project.name;
         let wanted = self.rule.as_deref().map(RuleName::parse).transpose()?;
         let rule = match &wanted {
             Some(n) => {
-                let attached = repo.rule(n).ok_or_else(|| {
-                    let names: Vec<&str> = repo.pickup.iter().map(|a| a.name.as_str()).collect();
+                let attached = project.rule(n).ok_or_else(|| {
+                    let names: Vec<&str> = project.pickup.iter().map(|a| a.name.as_str()).collect();
                     ProcedureError::InvalidParams(match names.is_empty() {
                         true => format!("rule: {name} has no pickup rules"),
                         false => format!(
@@ -99,7 +90,7 @@ impl Procedure for IssueNew {
             Some(who) => Assign::Person(who.to_string()),
         };
         let priority = self.priority.map_or(rule.priority, from_wire);
-        let linear = ctx.state.linear_for_repo(&name).await?;
+        let linear = ctx.state.linear(&project.profile).await?;
         let blocked_by = blockers("blocked_by", &self.blocked_by, None, &linear).await?;
         let me = linear.viewer().await?;
         let assignee = match assign {
@@ -132,7 +123,7 @@ impl Procedure for IssueNew {
                 "rule {n}: pickup only takes an unstarted issue, and `{state}` isn't unstarted"
             )));
         }
-        let taken = repo.rule_for(&candidate).filter(|_| unstarted);
+        let taken = project.rule_for(&candidate).filter(|_| unstarted);
         match (&wanted, taken) {
             (Some(wanted), Some(first)) if &first.name != wanted => {
                 return Err(ProcedureError::failed(format!(
@@ -151,8 +142,8 @@ impl Procedure for IssueNew {
         }
         let filed = linear
             .file(&NewIssue {
-                team,
-                project: repo.project.clone(),
+                team: project.team.clone(),
+                project: project.linear_project.clone(),
                 title: self.title.trim().to_string(),
                 description: self.description,
                 state: self.state,

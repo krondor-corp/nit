@@ -82,7 +82,7 @@ impl Procedure for IssueGet {
         };
         // A worktree nit made is in a repo, and so in its profile.
         let linear = match (&repo, &profile) {
-            (Some(repo), None) => ctx.state.linear_for_repo(repo).await?,
+            (Some(repo), None) => ctx.state.linear_in_repo(repo, id.team()).await?,
             _ => {
                 ctx.state
                     .linear_for_team(id.team(), profile.as_ref())

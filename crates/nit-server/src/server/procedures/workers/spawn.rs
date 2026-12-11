@@ -59,8 +59,9 @@ impl Procedure for WorkerSpawn {
         let mut issue_id = None;
         let mut prompt = self.prompt.clone();
         if let Some(asked) = &self.issue {
-            let linear = ctx.state.linear_for_repo(repo.name()).await?;
-            let (issue, documents) = Found::find(&linear, &IssueId::parse(asked)?).await?;
+            let id = IssueId::parse(asked)?;
+            let linear = ctx.state.linear_in_repo(repo.name(), id.team()).await?;
+            let (issue, documents) = Found::find(&linear, &id).await?;
             // It is worked in one place: the worktree it already has.
             if let Some(tracked) = Worktree::find_by_issue(&issue.id, db).await? {
                 let same = tracked.repo() == repo.name()

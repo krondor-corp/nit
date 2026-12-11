@@ -3,7 +3,7 @@
 //! of its issues.
 
 use nit_api::linear::IssueState;
-use nit_api::pickup::{PickupDecision, PickupIssue, PickupRepo};
+use nit_api::pickup::{PickupDecision, PickupIssue, PickupProject};
 
 /// A line of the new-work screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub enum Pick<'a> {
 pub struct NewWork {
     pub repo: String,
     /// The repo's open issues, and what pickup would do with each.
-    pub board: PickupRepo,
+    pub board: PickupProject,
     /// The cursor: 0 is the task, 1 a new issue, then the issues.
     pub at: usize,
     /// Every agent there is, by name, to choose from.
@@ -72,7 +72,7 @@ pub enum Done {
 }
 
 impl NewWork {
-    pub fn new(repo: String, board: PickupRepo, agents: Vec<String>) -> Self {
+    pub fn new(repo: String, board: PickupProject, agents: Vec<String>) -> Self {
         Self {
             repo,
             board,
@@ -272,8 +272,10 @@ mod tests {
     }
 
     fn new_work() -> NewWork {
-        let board = PickupRepo {
-            repo: "app".to_string(),
+        let board = PickupProject {
+            project: "app".to_string(),
+            repo: Some("app".to_string()),
+            away: None,
             error: None,
             issues: vec![issue("KRO-1", Some("opus")), issue("KRO-2", None)],
             rules: vec![RuleInfo {

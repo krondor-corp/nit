@@ -43,10 +43,20 @@ pub enum PickupDecision {
     NotUnstarted,
 }
 
+/// A project's issues, and what pickup would do with each.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickupRepo {
-    pub repo: String,
-    /// Why the repo could not be looked at, if it couldn't.
+pub struct PickupProject {
+    pub project: String,
+    /// The repo its issues are worked in, if it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// Why its issues are not worked on this machine, if they aren't: it
+    /// names no repo, or one that is not registered here. Pickup passes
+    /// over it, and nothing is spawned for it; its issues are still
+    /// filed and changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away: Option<String>,
+    /// Why the project could not be looked at, if it couldn't.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// In the order Linear has them on the board, which is the order
@@ -64,8 +74,8 @@ pub struct PickupRepo {
 /// A pickup rule, in brief.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RuleInfo {
-    /// Its name under `[rules]`; one written in place in the repo's
-    /// list goes by its number there, counting from 1.
+    /// Its name under `[rules]`; one written in place in a repo's list
+    /// goes by its number there, counting from 1.
     pub rule: String,
     pub agent: String,
     /// Its workers open their PRs as drafts.
@@ -82,6 +92,6 @@ pub struct PickupLsOutput {
     pub max_workers: u32,
     /// How many are starting or running now.
     pub active: u32,
-    /// The repos that have rules.
-    pub repos: Vec<PickupRepo>,
+    /// The projects that have rules.
+    pub projects: Vec<PickupProject>,
 }

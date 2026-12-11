@@ -113,10 +113,31 @@ impl AppState {
         Ok(Linear::new(&self.environment.linear_url, key))
     }
 
-    /// Linear as `repo`'s profile sees it.
-    pub async fn linear_for_repo(&self, repo: &RepoName) -> Result<Linear, ProfileError> {
+    /// Linear for an issue of `team` worked in `repo`: the profile of
+    /// the repo's projects (those in `team` first, where they are in more
+    /// than one), else as for an issue of `team` alone.
+    pub async fn linear_in_repo(
+        &self,
+        repo: &RepoName,
+        team: &TeamKey,
+    ) -> Result<Linear, ProfileError> {
         let config = self.config().await?;
-        self.linear(config.profile_of(repo)?).await
+        let projects = config.projects_in(repo);
+        let in_team: Vec<_> = projects.iter().filter(|p| &p.team == team).collect();
+        let candidates: Vec<&Profile> = match in_team.is_empty() {
+            true => projects.iter().map(|p| &p.profile).collect(),
+            false => in_team.iter().map(|p| &p.profile).collect(),
+        };
+        let mut profiles: Vec<&Profile> = Vec::new();
+        for profile in candidates {
+            if !profiles.contains(&profile) {
+                profiles.push(profile);
+            }
+        }
+        match profiles.as_slice() {
+            [one] => self.linear(one).await,
+            _ => self.linear_for_team(team, None).await,
+        }
     }
 
     /// Linear for an issue of `team`, which names no repo: the profile

@@ -3,9 +3,9 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::pickup::{PickupDecision, PickupIssue, PickupLsOutput, PickupRepo};
+use nit_api::pickup::{PickupDecision, PickupIssue, PickupLsOutput};
 
-use super::rule_infos;
+use super::board;
 use crate::pickup::{Considered, Decision, Survey};
 use crate::server::procedures::{no_input, Ctx, Procedure, ProcedureError};
 
@@ -39,10 +39,11 @@ impl From<Considered> for PickupIssue {
 #[async_trait]
 impl Procedure for PickupLs {
     fn description() -> &'static str {
-        "Shows what pickup would do, without doing it: for each repo that has pickup rules, its \
-         unstarted Linear issues in board order, and for each whether a rule takes it (which \
+        "Shows what pickup would do, without doing it: for each project that has pickup rules, \
+         its unstarted Linear issues in board order, and for each whether a rule takes it (which \
          rule, for which agent), it is blocked, nit already tracks a worktree for it, or no \
-         rule matches. Also the cap on picked-up workers and how many are running."
+         rule matches. A project whose repo is not on this machine is passed over, and says so \
+         in `away`. Also the cap on picked-up workers and how many are running."
     }
 
     fn input_schema() -> Value {
@@ -57,19 +58,14 @@ impl Procedure for PickupLs {
         Ok(PickupLsOutput {
             max_workers: survey.max_workers,
             active: survey.active,
-            repos: survey
-                .repos
+            projects: survey
+                .projects
                 .into_iter()
-                .map(|repo| PickupRepo {
-                    states: Vec::new(),
-                    rules: rule_infos(
-                        config
-                            .as_ref()
-                            .and_then(|c| c.pickup().repos.get(&repo.repo)),
-                    ),
-                    repo: repo.repo.to_string(),
-                    error: repo.error,
-                    issues: repo.issues.into_iter().map(PickupIssue::from).collect(),
+                .map(|surveyed| {
+                    let project = config
+                        .as_ref()
+                        .and_then(|c| c.project(&surveyed.project).ok());
+                    board(surveyed, project)
                 })
                 .collect(),
         })

@@ -7,6 +7,7 @@ use std::fmt;
 use clap::Args;
 use nit_api::pickup::{PickupDecision, PickupLs, PickupLsOutput};
 
+use crate::cli::commands::repo::issues::heading;
 use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
 use crate::context::{AppCtx, Ctx};
@@ -18,14 +19,15 @@ impl Render for PickupLsOutput {
             "{} of {} picked-up workers running",
             self.active, self.max_workers
         )?;
-        if self.repos.is_empty() {
+        if self.projects.is_empty() {
             return write!(
                 f,
-                "\nno repo has pickup rules: add some with `nit config edit`"
+                "\nno project has pickup rules: add some with `nit config edit`"
             );
         }
-        for repo in &self.repos {
-            write!(f, "\n{}", repo.repo)?;
+        for repo in &self.projects {
+            f.write_str("\n")?;
+            heading(repo, f)?;
             if let Some(error) = &repo.error {
                 write!(f, "\n  ✗ {error}")?;
             }
@@ -37,7 +39,7 @@ impl Render for PickupLsOutput {
                     rule.rule, rule.agent, rule.says
                 )?;
             }
-            if repo.error.is_none() && repo.issues.is_empty() {
+            if repo.error.is_none() && repo.away.is_none() && repo.issues.is_empty() {
                 write!(f, "\n  no unstarted issues")?;
             }
             let width = repo.issues.iter().map(|i| i.identifier.len()).max();

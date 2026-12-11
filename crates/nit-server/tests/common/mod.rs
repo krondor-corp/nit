@@ -438,7 +438,8 @@ impl Default for Workspace {
 /// `workflowStates`, changes an issue on `issueUpdate`, adds and takes
 /// off what blocks one (a blocker it holds is listed in the state it is
 /// in now), and refuses any
-/// key but [`LINEAR_KEY`]. Filing: the team `KRO`, the project `app`,
+/// key but [`LINEAR_KEY`]. Issues are listed by project, where asked.
+/// Filing: the team `KRO`, the projects `app` and `web`,
 /// the workspace labels `bot` and `docs` (others made on
 /// `issueLabelCreate`), the
 /// users of [`linear_users`], and `issueCreate` adding an issue it then
@@ -472,6 +473,7 @@ pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) ->
             } else if query.contains("query ListIssues") {
                 let number = filter["number"]["eq"].as_i64();
                 let kinds = filter["state"]["type"]["in"].as_array().cloned();
+                let projects = filter["project"]["name"]["in"].as_array().cloned();
                 let nodes: Vec<Value> = issues
                     .lock()
                     .unwrap()
@@ -479,6 +481,9 @@ pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) ->
                     .filter(|issue| {
                         let id = issue["identifier"].as_str().unwrap();
                         number.is_none_or(|n| id.ends_with(&format!("-{n}")))
+                            && projects
+                                .as_ref()
+                                .is_none_or(|names| names.contains(&issue["project"]["name"]))
                             && kinds
                                 .as_ref()
                                 .is_none_or(|kinds| kinds.contains(&issue["state"]["type"]))
@@ -505,8 +510,10 @@ pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) ->
                 let id = format!("team-{}", key.to_lowercase());
                 json!({ "teams": { "nodes": if found { json!([{ "id": id }]) } else { json!([]) } } })
             } else if query.contains("query ProjectByName") {
-                let found = variables["name"] == "app";
-                json!({ "projects": { "nodes": if found { json!([{ "id": "project-app" }]) } else { json!([]) } } })
+                let name = variables["name"].as_str().unwrap_or_default();
+                let found = ["app", "web"].contains(&name);
+                let id = format!("project-{name}");
+                json!({ "projects": { "nodes": if found { json!([{ "id": id }]) } else { json!([]) } } })
             } else if query.contains("query ListLabels") {
                 let names: Vec<String> = filter["or"]
                     .as_array()
@@ -566,6 +573,10 @@ pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) ->
                 issue["state"] = linear_state(&input["stateId"]);
                 issue["assignee"] = assignee;
                 issue["inverseRelations"] = json!({ "nodes": [] });
+                issue["project"] = match input["projectId"].as_str() {
+                    Some(id) => json!({ "name": id.trim_start_matches("project-") }),
+                    None => Value::Null,
+                };
                 issue["filed"] = input.clone();
                 issues.push(issue);
                 json!({ "issueCreate": { "success": true, "issue": {
