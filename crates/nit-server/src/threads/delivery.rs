@@ -67,6 +67,10 @@ impl Delivery {
         state: &AppState,
     ) -> Result<Option<String>, DeliveryError> {
         let db = &state.db;
+        // What is waiting is read first: one given meanwhile by another
+        // delivery (typed in as the agent stopped) is unanswered by the
+        // time that is read, so neither list misses it.
+        let mut waiting = Thread::ls_deliverable(worktree.id(), db).await?;
         let unanswered = Thread::ls_unanswered(worktree.id(), db).await?;
         if !unanswered.is_empty() {
             if worktree.stops_held() < MAX_HELD {
@@ -80,15 +84,17 @@ impl Delivery {
             }
             let note = format!("nit: the agent stopped {MAX_HELD} times without answering this.");
             for mut thread in unanswered {
+                waiting.retain(|w| w.id() != thread.id());
                 thread.hand_back(&note, db).await?;
             }
         }
         worktree.release_stops(db).await?;
-        let given = Thread::claim_deliverable(worktree.id(), db).await?;
-        if given.is_empty() {
+        if waiting.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Self::notice(&given)))
+        // Each is the agent's now, whichever delivery marks it so.
+        Thread::given(&waiting, db).await?;
+        Ok(Some(Self::notice(&waiting)))
     }
 
     /// Deliver whatever is waiting for a worker, as its agent can take it

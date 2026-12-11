@@ -414,17 +414,6 @@ impl Thread {
         .await
     }
 
-    /// Take every thread waiting to be delivered to a worker: they are
-    /// the agent's now. For a delivery that cannot fail once they are
-    /// taken (the Stop hook's answer).
-    pub async fn claim_deliverable(
-        worktree: Uuid,
-        db: &Database,
-    ) -> Result<Vec<Self>, sqlx::Error> {
-        let waiting = Self::ls_deliverable(worktree, db).await?;
-        Self::given(&waiting, db).await
-    }
-
     /// `threads` reached the agent: they are its now. A thread is taken
     /// once, however many deliveries race for it, so what comes back is
     /// those this delivery took (the ones still waiting).
