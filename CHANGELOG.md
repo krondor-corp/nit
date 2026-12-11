@@ -3,6 +3,17 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.2.1 (2026-12-11)
+
+### Added
+
+- **issue**: Say what blocks an issue when filing or changing it (KRO-351) (#28)
+- **pickup**: Pickup rules are defined once, by name (KRO-348) (#29)
+- **linear**: One daemon holds several Linear profiles (KRO-347) (#30)
+- **repos**: Repos are declared in the config (KRO-352) (#32)
+- **issue**: Projects, where issues are, apart from where the checkout is (KRO-349) (#33)
+- **issue**: A worker files in its own project, and stays in its profile (KRO-354) (#34)
+
 ## 0.2.0 (2026-12-11)
 
 ### Added
