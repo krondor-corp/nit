@@ -338,6 +338,19 @@ impl Worktree {
         if self.state() == WorktreeState::Starting && !force {
             return Err(RemoveError::Starting(self.branch().to_string()));
         }
+        // Held while it comes down, so that nothing resumes an agent in
+        // it between its session ending and its row going (a thread
+        // delivered at that moment would).
+        self.hold_for_removal(&state.db).await?;
+        let kept = self.clone();
+        let removed = self.take_down(force, state).await;
+        if removed.is_err() {
+            kept.release_from_removal(&state.db).await?;
+        }
+        removed
+    }
+
+    async fn take_down(self, force: bool, state: &AppState) -> Result<(), RemoveError> {
         if let Some(session) = self.session() {
             if self.mux() == Some(state.mux.name()) {
                 state

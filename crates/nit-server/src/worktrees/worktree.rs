@@ -480,6 +480,42 @@ impl Worktree {
         self.reload(db).await
     }
 
+    /// It is being taken down: `starting`, at the worktree phase, which no
+    /// request for an agent can take. A worktree already starting stays so.
+    pub async fn hold_for_removal(&self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE worktrees SET state = ?, phase = ?, updated_at = ? WHERE id = ? AND state != ?",
+        )
+        .bind(WorktreeState::Starting.as_str())
+        .bind(Phase::Worktree.as_str())
+        .bind(Utc::now())
+        .bind(self.id)
+        .bind(WorktreeState::Starting.as_str())
+        .execute(&**db)
+        .await?;
+        Ok(())
+    }
+
+    /// Its removal was refused: it is as it was, but for its session,
+    /// which has ended if it had one.
+    pub async fn release_from_removal(&self, db: &Database) -> Result<(), sqlx::Error> {
+        if self.state() == WorktreeState::Starting {
+            return Ok(());
+        }
+        let was = match self.state() {
+            WorktreeState::Running => WorktreeState::Exited,
+            other => other,
+        };
+        sqlx::query("UPDATE worktrees SET state = ?, phase = ?, updated_at = ? WHERE id = ?")
+            .bind(was.as_str())
+            .bind(self.phase().map(Phase::as_str))
+            .bind(Utc::now())
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        Ok(())
+    }
+
     /// It is made, and has no agent.
     pub async fn ready(&mut self, db: &Database) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE worktrees SET state = ?, phase = NULL, updated_at = ? WHERE id = ?")
