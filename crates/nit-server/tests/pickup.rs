@@ -376,7 +376,7 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
             json!({ "repo": "app", "title": "Second", "rule": 2, "blocked_by": [first] }),
         )
         .await;
-    assert_eq!(second["rule"], 2, "{second}");
+    assert_eq!(second["rule"], "2", "{second}");
     let second = second["identifier"].as_str().unwrap().to_string();
     let issue = server.ok("issue_get", json!({ "issue": second })).await;
     assert_eq!(
@@ -387,7 +387,7 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
 
     let listed = server.ok("pickup_ls", json!({})).await;
     assert!(
-        decisions(&listed).contains(&(second.clone(), "blocked".to_string())),
+        decisions(&listed["repos"][0]).contains(&(second.clone(), "blocked".to_string())),
         "{listed}"
     );
     let ran = pick_up(&server).await;
@@ -398,7 +398,7 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
         .await;
     let listed = server.ok("pickup_ls", json!({})).await;
     assert!(
-        decisions(&listed).contains(&(second.clone(), "rule 2 sonnet".to_string())),
+        decisions(&listed["repos"][0]).contains(&(second.clone(), "rule 2 sonnet".to_string())),
         "{listed}"
     );
     let ran = pick_up(&server).await;
