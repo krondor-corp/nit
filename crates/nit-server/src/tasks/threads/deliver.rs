@@ -2,8 +2,9 @@
 //! it, as its agent can take them now (see [`crate::threads::delivery`]).
 //!
 //! Queued when a thread is started, followed up or sent in a review. A
-//! failure to reach the session is tried again; an agent that is working
-//! is not a failure: it is given them when it stops.
+//! failure to reach the session is tried again, and the threads stay
+//! waiting meanwhile, with nothing in their history; an agent that is
+//! working is not a failure: it is given them when it stops.
 
 use apalis::prelude::{BoxDynError, Data, Monitor, WorkerBuilder};
 use apalis_sqlite::SqliteStorage;

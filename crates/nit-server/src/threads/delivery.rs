@@ -93,26 +93,28 @@ impl Delivery {
 
     /// Deliver whatever is waiting for a worker, as its agent can take it
     /// now: typed if it is idle, by resuming its session if that has
-    /// ended. A working agent is given it when it stops.
+    /// ended. A working agent is given it when it stops; until then the
+    /// threads wait, and nothing is recorded.
     pub async fn now(worktree: Uuid, state: &AppState) -> Result<(), DeliveryError> {
         let db = &state.db;
         let Some(mut worktree) = Worktree::find_by_id(worktree, db).await? else {
             return Ok(());
         };
-        if !Thread::any_deliverable(worktree.id(), db).await? {
+        let waiting = Thread::ls_deliverable(worktree.id(), db).await?;
+        if waiting.is_empty() {
             return Ok(());
         }
         worktree.observe(state.mux.as_ref(), db).await;
         match (worktree.state(), worktree.phase()) {
             (WorktreeState::Running, _) => {
                 if worktree.activity() == Some(Activity::Idle) {
-                    Self::type_in(&worktree, state).await?;
+                    Self::type_in(&worktree, &waiting, state).await?;
                 }
                 Ok(())
             }
             (WorktreeState::Exited | WorktreeState::Ready, _)
             | (WorktreeState::Failed, Some(Phase::Session)) => {
-                Self::resume(&mut worktree, state).await
+                Self::resume(&mut worktree, &waiting, state).await
             }
             // Being set up, or its worktree failed to be made: it is
             // given them when an agent there stops.
@@ -120,33 +122,31 @@ impl Delivery {
         }
     }
 
-    async fn type_in(worktree: &Worktree, state: &AppState) -> Result<(), DeliveryError> {
+    /// Type the line into the idle agent's session. The threads are its
+    /// once it is typed: if it can't be, they wait, as they were.
+    async fn type_in(
+        worktree: &Worktree,
+        waiting: &[Thread],
+        state: &AppState,
+    ) -> Result<(), DeliveryError> {
         let Some(session) = worktree.session() else {
             return Ok(());
         };
-        let mut given = Thread::claim_deliverable(worktree.id(), &state.db).await?;
-        if given.is_empty() {
-            return Ok(());
-        }
-        if let Err(e) = state.mux.send(session, &Self::notice(&given)).await {
-            for thread in &mut given {
-                thread.undeliver(&state.db).await?;
-            }
-            return Err(e.into());
-        }
+        state.mux.send(session, &Self::notice(waiting)).await?;
+        Thread::given(waiting, &state.db).await?;
         Ok(())
     }
 
     /// The worker's session, resumed in the harness it was started in,
     /// with the line as its prompt. (A worktree with no worker yet gets
-    /// one, started as a spawn would.)
-    async fn resume(worktree: &mut Worktree, state: &AppState) -> Result<(), DeliveryError> {
+    /// one, started as a spawn would.) The threads are its once that is
+    /// queued.
+    async fn resume(
+        worktree: &mut Worktree,
+        waiting: &[Thread],
+        state: &AppState,
+    ) -> Result<(), DeliveryError> {
         let db = &state.db;
-        let mut given = Thread::claim_deliverable(worktree.id(), db).await?;
-        if given.is_empty() {
-            return Ok(());
-        }
-        let notice = Self::notice(&given);
         let parent = match worktree.parent() {
             Some(branch) => Worktree::find_by_branch(worktree.repo(), branch, db).await?,
             None => None,
@@ -157,21 +157,18 @@ impl Delivery {
             pr_mode: None,
             agent: agent.as_ref(),
         };
-        if let Err(e) = worktree.want_agent(&wanted, Phase::Session, db).await {
+        match worktree.want_agent(&wanted, Phase::Session, db).await {
+            Ok(()) => {}
             // Something else is starting an agent there: it is given them
             // when that agent stops.
-            for thread in &mut given {
-                thread.undeliver(db).await?;
-            }
-            return match e {
-                WorktreeError::Busy { .. } => Ok(()),
-                e => Err(e.into()),
-            };
+            Err(WorktreeError::Busy { .. }) => return Ok(()),
+            Err(e) => return Err(e.into()),
         }
         let want = Want::Agent {
-            prompt: Some(notice),
+            prompt: Some(Self::notice(waiting)),
         };
         worktree.queue_set_up(want, state).await?;
+        Thread::given(waiting, db).await?;
         Ok(())
     }
 }
