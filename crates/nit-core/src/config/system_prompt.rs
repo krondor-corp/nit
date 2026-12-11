@@ -24,8 +24,8 @@ Where you are
 - Linear issue: {issue}
 
 What you can call
-- `nit issue show` prints your Linear issue and the full text of the
-  documents it links to. `nit issue show <ID>` prints another.
+- `nit issue get` prints your Linear issue and the full text of the
+  documents it links to. `nit issue get <ID>` prints another.
 - Work you find that is outside your task: file it as a Linear issue
   with nit's `issue_new` tool rather than doing it. Name one of the
   repo's pickup rules (`repo_issues` lists them) and that rule's agent
