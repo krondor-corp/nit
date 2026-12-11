@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 pub use add::RepoAdd;
 pub use issues::RepoIssues;
-pub use ls::{RepoLs, RepoLsOutput};
+pub use ls::{DeclaredRepo, RepoLs, RepoLsOutput, Standing};
 pub use prune::{RepoPrune, RepoPruneOutput};
 pub use rm::{RepoRm, RepoRmOutput};
 
@@ -25,4 +25,12 @@ pub struct RepoInfo {
     pub path: String,
     /// RFC 3339.
     pub created_at: String,
+    /// The repo on its host, when the config declares it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// What is wrong between it and the config, if anything: it is
+    /// declared at another path, or it is out of the config but kept
+    /// while nit tracks worktrees in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<String>,
 }

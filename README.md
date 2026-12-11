@@ -38,9 +38,8 @@ It needs, on the `PATH` of whatever starts the daemon:
 Then, once:
 
 ```bash
-nit config edit                 # agents, `mux`, each repo's Linear team and pickup rules
+nit config edit                 # agents, `mux`, repos, their Linear teams and pickup rules
 nit config agent setup          # nit's hooks and MCP server, into Claude Code's config
-nit repo add app ~/code/app     # a repo to work in
 nit                             # the terminal UI
 ```
 
@@ -224,11 +223,23 @@ itself:
 
 ```toml
 [repos.app]
+origin = "acme/app"        # the repo on its host: `owner/name` on GitHub, or a URL
+path = "~/code/app"        # where its checkout is on this machine, in full
 base = "origin/main"       # what new branches fork from
 copy = [".env"]            # untracked files to copy into a new worktree
 on_create = "npm install"  # run in a new worktree, after the copy
 agent = "opus"             # which agent works on this repo
 ```
+
+With `origin` and `path`, the config declares the repo, and the daemon
+sees to it when it starts and whenever the config changes: a checkout of
+that origin at the path is registered; where nothing is, the repo is
+cloned there (with `gh` for GitHub) and registered; anything else there
+is refused and left alone. `nit repo ls` shows how each stands. Taking
+the entry out makes nit forget the repo, deleting nothing, though not
+while it tracks worktrees in it. A section without them is the settings
+of a repo added with `nit repo add`; a name added by command and
+declared at another path is refused, naming both.
 
 ## The web app
 

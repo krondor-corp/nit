@@ -1,5 +1,6 @@
 //! [`Repo`] — a registered checkout, and its queries.
 
+use std::fs;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
@@ -15,6 +16,8 @@ pub struct Repo {
     name: DbText<RepoName>,
     path: String,
     created_at: DateTime<Utc>,
+    /// The config declares it, rather than `nit repo add`.
+    declared: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -23,6 +26,18 @@ pub enum RepoError {
     NameTaken(RepoName),
     #[error("{path} is already registered, as `{name}`")]
     PathTaken { path: String, name: RepoName },
+    #[error(
+        "repos.{name}: the config says its checkout is at {declared}, but nit has `{name}` at \
+         {registered}: give that path, or have nit forget it first (`nit repo rm {name}` if it \
+         was added by command, else take its entry out of the config)"
+    )]
+    Elsewhere {
+        name: RepoName,
+        declared: String,
+        registered: String,
+    },
+    #[error("`{0}` is declared in the config: take it out of the config to forget it")]
+    Declared(RepoName),
     #[error("no repo `{0}`: see `nit repo ls`")]
     NotFound(RepoName),
     #[error("nit tracks {worktrees} worktree(s) in `{name}`: remove them first (`nit wt ls --repo {name}`)")]
@@ -47,6 +62,11 @@ impl Repo {
 
     pub fn created_at(&self) -> &DateTime<Utc> {
         &self.created_at
+    }
+
+    /// Whether the config declares it, rather than `nit repo add`.
+    pub fn is_declared(&self) -> bool {
+        self.declared
     }
 
     /// Register the checkout at `root` as `name`. `root` is taken as
@@ -74,6 +94,33 @@ impl Repo {
         .bind(Utc::now())
         .fetch_one(&**db)
         .await?)
+    }
+
+    /// Register the checkout at `root` as `name`, which the config
+    /// declares there. A repo already registered as `name` at `root`
+    /// (added by command, say) is the same one, and is declared from now
+    /// on; one at another path is refused, naming both.
+    pub async fn declare(name: &RepoName, root: &Path, db: &Database) -> Result<Self, RepoError> {
+        let repo = match Self::find_by_name(name, db).await? {
+            Some(there) if same_place(there.path(), root) => there,
+            Some(there) => {
+                return Err(RepoError::Elsewhere {
+                    name: name.clone(),
+                    declared: root.display().to_string(),
+                    registered: there.path.clone(),
+                })
+            }
+            None => Self::create(name, root, db).await?,
+        };
+        if repo.declared {
+            return Ok(repo);
+        }
+        Ok(
+            sqlx::query_as("UPDATE repos SET declared = 1 WHERE id = ? RETURNING *")
+                .bind(repo.id)
+                .fetch_one(&**db)
+                .await?,
+        )
     }
 
     pub async fn find_by_name(name: &RepoName, db: &Database) -> Result<Option<Self>, sqlx::Error> {
@@ -105,6 +152,15 @@ impl Repo {
             .await
     }
 
+    /// Forget the repo, as `nit repo rm` asks: refused for one the config
+    /// declares, which only taking it out of the config forgets.
+    pub async fn remove(self, db: &Database) -> Result<(), RepoError> {
+        if self.declared {
+            return Err(RepoError::Declared(self.name.into_inner()));
+        }
+        self.delete(db).await
+    }
+
     /// Forget the repo. Nothing on disk is touched. Refused while nit
     /// tracks worktrees in it: they live inside it.
     pub async fn delete(self, db: &Database) -> Result<(), RepoError> {
@@ -124,6 +180,16 @@ impl Repo {
             .await?;
         Ok(())
     }
+}
+
+/// Whether two paths are one directory, however each is spelled: the
+/// config's may go through a link that git's does not.
+pub fn same_place(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (fs::canonicalize(a), fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
 }
 
 #[cfg(test)]

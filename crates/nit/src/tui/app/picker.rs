@@ -56,6 +56,8 @@ mod tests {
                 name: name.to_string(),
                 path: format!("/code/{name}"),
                 created_at: String::new(),
+                origin: None,
+                trouble: None,
             })
             .collect()
     }

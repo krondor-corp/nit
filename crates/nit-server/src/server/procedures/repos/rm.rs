@@ -16,7 +16,7 @@ pub use nit_api::repos::RepoRm;
 impl Procedure for RepoRm {
     fn description() -> &'static str {
         "Forgets a registered repo. Nothing on disk is touched. Refused while the repo has \
-         workers."
+         workers, and for a repo the config declares: taking it out of the config forgets it."
     }
 
     fn input_schema() -> Value {
@@ -26,7 +26,7 @@ impl Procedure for RepoRm {
     async fn run(self, ctx: &Ctx<'_>) -> Result<RepoRmOutput, ProcedureError> {
         let db = &ctx.state.db;
         let name = RepoName::parse(&self.name)?;
-        Repo::named(&name, db).await?.delete(db).await?;
+        Repo::named(&name, db).await?.remove(db).await?;
         Ok(RepoRmOutput { name: self.name })
     }
 }
