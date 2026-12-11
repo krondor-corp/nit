@@ -42,7 +42,7 @@ use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::checkout::Setup;
-use crate::names::{AgentName, RepoName, RuleName, TeamKey};
+use crate::names::{AgentName, ProfileName, RepoName, RuleName, TeamKey};
 
 /// How many workers pickup runs at once when the config doesn't say.
 pub const DEFAULT_MAX_WORKERS: u32 = 3;
@@ -352,7 +352,9 @@ pub struct RepoConfig<P = Attached> {
     pub on_create: Option<String>,
     /// The agent its workers run when a spawn names none.
     pub agent: Option<AgentName>,
-    /// The Linear team's key: `KRO`.
+    /// The Linear profile its issues are in: the only one, if left out.
+    pub profile: Option<ProfileName>,
+    /// The Linear team's key: `KRO`. Left out, its profile's.
     pub team: Option<TeamKey>,
     /// Only this project's issues.
     pub project: Option<String>,
@@ -367,6 +369,7 @@ impl<P> Default for RepoConfig<P> {
             copy: Vec::new(),
             on_create: None,
             agent: None,
+            profile: None,
             team: None,
             project: None,
             pickup: Vec::new(),
@@ -406,6 +409,7 @@ impl RepoConfig<Attach> {
             copy: self.copy,
             on_create: self.on_create,
             agent: self.agent,
+            profile: self.profile,
             team: self.team,
             project: self.project,
             pickup,
