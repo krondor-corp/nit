@@ -27,7 +27,7 @@ use serde::{de::DeserializeOwned, Serialize};
 /// changes in a way an older client or daemon would misread (a renamed
 /// procedure or field, a changed meaning); a client refuses a daemon of
 /// another, rather than guess.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 
 /// A wire method, implemented ON its input struct: the op's params, its
 /// JSON-RPC name, and its output type are one compile-time contract. The

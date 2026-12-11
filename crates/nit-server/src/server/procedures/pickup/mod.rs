@@ -3,15 +3,15 @@
 
 pub mod ls;
 
-use nit_api::pickup::RuleInfo;
-use nit_core::config::RepoConfig;
+use nit_api::pickup::{PickupIssue, PickupProject, RuleInfo};
+use nit_core::config::Project;
 
-/// A repo's pickup rules, in brief, in the order they are tried.
-pub fn rule_infos(repo: Option<&RepoConfig>) -> Vec<RuleInfo> {
-    let Some(repo) = repo else {
-        return Vec::new();
-    };
-    repo.pickup
+use crate::pickup::Surveyed;
+
+/// A project's pickup rules, in brief, in the order they are tried.
+pub fn rule_infos(project: &Project) -> Vec<RuleInfo> {
+    project
+        .pickup
         .iter()
         .map(|attached| RuleInfo {
             rule: attached.name.to_string(),
@@ -21,4 +21,18 @@ pub fn rule_infos(repo: Option<&RepoConfig>) -> Vec<RuleInfo> {
             alternatives: attached.rule.any.len(),
         })
         .collect()
+}
+
+/// What a survey made of a project, as the wire gives it, with the
+/// project's rules.
+pub fn board(surveyed: Surveyed, project: Option<&Project>) -> PickupProject {
+    PickupProject {
+        project: surveyed.project.to_string(),
+        repo: surveyed.repo.map(|repo| repo.to_string()),
+        away: surveyed.away,
+        error: surveyed.error,
+        issues: surveyed.issues.into_iter().map(PickupIssue::from).collect(),
+        rules: project.map(rule_infos).unwrap_or_default(),
+        states: Vec::new(),
+    }
 }

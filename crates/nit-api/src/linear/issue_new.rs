@@ -8,16 +8,24 @@ use crate::Method;
 
 pub const NAME: &str = "issue_new";
 
-/// File a Linear issue for a repo, in its team and project, unstarted.
+/// File a Linear issue for a project, in its team and Linear project,
+/// unstarted.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct IssueNew {
-    pub repo: String,
+    /// The project it is for, as the config names it. Its repo need not
+    /// be on this machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// A registered repo, for its project, where it has one: what to
+    /// give instead of `project`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
     pub title: String,
     /// Markdown.
     #[serde(default)]
     pub description: String,
-    /// The repo's pickup rule it is for, by the name `repo_issues` lists
-    /// it by (a rule written in place in the repo's list goes by its
+    /// The project's pickup rule it is for, by the name `repo_issues`
+    /// lists it by (a rule written in place in a repo's list goes by its
     /// number there, counting from 1): it is filed with what that rule takes (labels,
     /// assignee, priority), so the rule's agent starts on it, and pickup
     /// looks at once; `labels` add to the rule's, and `assignee` and
@@ -34,7 +42,7 @@ pub struct IssueNew {
     /// so a rule needs one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<IssueState>,
-    /// Who it is assigned to: `me` is whoever the key of the repo's
+    /// Who it is assigned to: `me` is whoever the key of the project's
     /// Linear profile is; else a user's email, name or display name, bot
     /// users included, which must be exactly one user.
     #[serde(default, skip_serializing_if = "Option::is_none")]

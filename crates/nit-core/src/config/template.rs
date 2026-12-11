@@ -3,7 +3,7 @@
 /// The starting point `nit config edit` opens when there is no file
 /// yet: every setting, commented.
 pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and agents on this machine,
-# and which Linear issues each repo picks up by itself.
+# its repos, and the Linear projects whose issues they pick up by themselves.
 #
 # A harness is an agent command line installed here: a provider nit knows,
 # and where its config is. An agent is a harness and a model: what a
@@ -22,11 +22,12 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # mux = "tmux"                      # where workers' sessions go: rex (if left out) or tmux
 
 # Working in more than one Linear workspace: a profile for each, with its
-# own key (then no linear_key_file above). A repo names its profile, and
-# its team is the profile's unless it names one.
+# own key (then no linear_key_file above). A project names its profile,
+# and its team and rules are the profile's unless it names its own.
 # [profiles.home]
 # key_file = "~/.config/nit/linear-home"
 # team = "ENG"
+# pickup = ["bot"]                  # rules for every project in it that lists none
 
 [harnesses.claude]
 provider = "claude-code"
@@ -53,7 +54,7 @@ harness = "claude"
 # model = "gemini-4-neon-high"      # `agy models` lists them
 
 # Picking issues up. A rule is defined once, by name, and says which
-# issues it takes and which agent gets them. A repo names where its issues
+# issues it takes and which agent gets them. A project says where issues
 # are in Linear and lists the rules it uses: the first that matches an
 # issue gives it to that rule's agent. Only unstarted issues with nothing
 # open blocking them are ever picked up, and at most `max_workers` (set at
@@ -76,8 +77,12 @@ harness = "claude"
 # copy = [".env"]                   # untracked files copied into a new worktree
 # on_create = "npm install"         # run in a new worktree, after the copy
 # agent = "claude"                  # the agent its workers run
+#
+# [projects.app]                    # where issues are in Linear
 # profile = "home"                  # its Linear profile, if there are [profiles]
-# team = "ENG"
-# project = "App"
+# linear_project = "App"
+# team = "ENG"                      # the profile's, if left out
+# repo = "app"                      # where they are worked; left out, it only files
 # pickup = ["bot"]                  # its rules, by name, in the order they are tried
+#                                   # (the profile's, if left out)
 "#;

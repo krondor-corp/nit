@@ -1,10 +1,11 @@
-//! `nit repo issues [REPO]` — a repo's open Linear issues and pickup
-//! rules, and what pickup would do with each.
+//! `nit repo issues [REPO]` — a project's open Linear issues and pickup
+//! rules, and what pickup would do with each: the repo's one project, or
+//! the one named with `--project`.
 
 use std::fmt;
 
 use clap::Args;
-use nit_api::pickup::{PickupDecision, PickupRepo};
+use nit_api::pickup::{PickupDecision, PickupProject};
 use nit_api::repos::RepoIssues;
 
 use crate::cli::commands::repo::here;
@@ -12,9 +13,9 @@ use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
 use crate::context::{AppCtx, Ctx};
 
-impl Render for PickupRepo {
+impl Render for PickupProject {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.repo)?;
+        heading(self, f)?;
         if let Some(error) = &self.error {
             write!(f, "\n  ✗ {error}")?;
         }
@@ -51,26 +52,47 @@ impl Render for PickupRepo {
     }
 }
 
+/// A project's name, its repo, and why it is not worked here if it
+/// isn't.
+pub fn heading(board: &PickupProject, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "{}", board.project)?;
+    if let Some(repo) = board.repo.as_ref().filter(|repo| **repo != board.project) {
+        write!(f, " (repo {repo})")?;
+    }
+    if let Some(away) = &board.away {
+        write!(f, "\n  not on this machine: {away}")?;
+    }
+    Ok(())
+}
+
 #[derive(Args, Debug, Clone)]
 pub struct Issues {
-    /// A registered repo's name (see `nit repo ls`); else the one you are in
+    /// A registered repo's name (see `nit repo ls`), where it has one
+    /// project; else the one you are in
     pub repo: Option<String>,
+    /// A project's name, as the config has it, instead of a repo
+    #[arg(long, conflicts_with = "repo")]
+    pub project: Option<String>,
 }
 
 impl Op for Issues {
     type Context = Ctx;
     type Error = ServerError;
-    type Output = Output<PickupRepo>;
+    type Output = Output<PickupProject>;
 
     fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
         Ok(Ctx::connect(app)?)
     }
 
     fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
-        let repo = match &self.repo {
-            Some(repo) => repo.clone(),
-            None => here(&ctx, "name one")?,
+        let repo = match (&self.project, &self.repo) {
+            (Some(_), _) => None,
+            (None, Some(repo)) => Some(repo.clone()),
+            (None, None) => Some(here(&ctx, "name one, or a --project")?),
         };
-        Ok(Output(ctx.client.call(&RepoIssues { repo })?))
+        Ok(Output(ctx.client.call(&RepoIssues {
+            repo,
+            project: self.project.clone(),
+        })?))
     }
 }

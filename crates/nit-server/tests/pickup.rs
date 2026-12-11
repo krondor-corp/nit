@@ -132,7 +132,7 @@ async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
     let listed = server.ok("pickup_ls", json!({})).await;
     assert_eq!(listed["max_workers"], 5);
     assert_eq!(listed["active"], 0);
-    let said: Vec<(String, String)> = decisions(&listed["repos"][0]);
+    let said: Vec<(String, String)> = decisions(&listed["projects"][0]);
     let said: Vec<(&str, &str)> = said.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     assert_eq!(
         said,
@@ -145,7 +145,7 @@ async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
         ]
     );
     assert_eq!(
-        listed["repos"][0]["issues"][0]["blocked_by"],
+        listed["projects"][0]["issues"][0]["blocked_by"],
         json!(["KRO-9"])
     );
 
@@ -231,7 +231,7 @@ async fn a_repo_pickup_cannot_look_at_says_why() {
     let issues = vec![issue("KRO-1", &["bot"], 1.0)];
     let server = with_rules_and_key(issues, 5, TWO_RULES, None).await;
     let listed = server.ok("pickup_ls", json!({})).await;
-    let error = listed["repos"][0]["error"].as_str().unwrap();
+    let error = listed["projects"][0]["error"].as_str().unwrap();
     assert!(error.contains("LINEAR_API_KEY"), "{error}");
     let ran = pick_up(&server).await;
     assert_eq!(ran["started"], json!([]));
@@ -268,19 +268,22 @@ async fn a_repo_s_issues_are_every_open_one_and_say_which_pickup_would_take() {
 
     // Pickup itself still sees only what's unstarted.
     let listed = server.ok("pickup_ls", json!({})).await;
-    assert_eq!(listed["repos"][0]["issues"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["projects"][0]["issues"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
-async fn a_repo_with_no_linear_team_says_so_in_its_issues() {
+async fn a_repo_no_project_names_says_so_when_its_issues_are_asked_for() {
     let server = with_rules(Vec::new(), 5, TWO_RULES).await;
     let path = server.git_repo("other");
     server
         .ok("repo_add", json!({ "name": "other", "path": path }))
         .await;
-    let board = server.ok("repo_issues", json!({ "repo": "other" })).await;
-    let error = board["error"].as_str().unwrap();
-    assert!(error.contains("names no Linear team"), "{error}");
+    let reply = server.call("repo_issues", json!({ "repo": "other" })).await;
+    let error = reply["error"]["message"].as_str().unwrap();
+    assert!(
+        error.contains("no project names the repo `other`"),
+        "{error}"
+    );
 }
 
 const FILING_RULES: &str = "\
@@ -387,7 +390,7 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
 
     let listed = server.ok("pickup_ls", json!({})).await;
     assert!(
-        decisions(&listed["repos"][0]).contains(&(second.clone(), "blocked".to_string())),
+        decisions(&listed["projects"][0]).contains(&(second.clone(), "blocked".to_string())),
         "{listed}"
     );
     let ran = pick_up(&server).await;
@@ -398,7 +401,7 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
         .await;
     let listed = server.ok("pickup_ls", json!({})).await;
     assert!(
-        decisions(&listed["repos"][0]).contains(&(second.clone(), "rule 2 sonnet".to_string())),
+        decisions(&listed["projects"][0]).contains(&(second.clone(), "rule 2 sonnet".to_string())),
         "{listed}"
     );
     let ran = pick_up(&server).await;
@@ -518,8 +521,8 @@ async fn one_rule_attached_to_two_repos_takes_issues_in_both() {
 
     let listed = server.ok("pickup_ls", json!({})).await;
     let said = |repo: &str| -> Vec<String> {
-        let repos = listed["repos"].as_array().unwrap();
-        let repo = repos.iter().find(|r| r["repo"] == repo).unwrap();
+        let repos = listed["projects"].as_array().unwrap();
+        let repo = repos.iter().find(|r| r["project"] == repo).unwrap();
         decisions(repo)
             .into_iter()
             .map(|(id, what)| format!("{id}: {what}"))

@@ -1,6 +1,6 @@
 //! What keys do to the app, with no daemon: nothing here calls one.
 
-use nit_api::pickup::PickupRepo;
+use nit_api::pickup::PickupProject;
 use nit_api::worktrees::PrInfo;
 use ratatui::crossterm::event::KeyModifiers;
 use serde_json::json;
@@ -196,8 +196,10 @@ fn p_then_a_name_then_enter_moves_the_tui_to_that_repo_and_its_first_worker() {
 #[test]
 fn a_task_asks_for_its_branch_then_its_agent_then_opens_your_editor_for_what_to_do() {
     let mut app = app();
-    let board = PickupRepo {
-        repo: "app".to_string(),
+    let board = PickupProject {
+        project: "app".to_string(),
+        repo: Some("app".to_string()),
+        away: None,
         error: None,
         issues: Vec::new(),
         rules: Vec::new(),
@@ -349,8 +351,8 @@ fn a_review_is_thrown_away_only_by_x_twice_and_any_other_key_keeps_it() {
 #[test]
 fn a_new_issue_asks_its_state_and_rule_then_opens_your_editor_on_its_header() {
     let mut app = app();
-    let board: PickupRepo = serde_json::from_value(json!({
-        "repo": "app", "issues": [],
+    let board: PickupProject = serde_json::from_value(json!({
+        "project": "app", "repo": "app", "issues": [],
         "rules": [{ "rule": "1", "agent": "opus", "draft": false, "says": "bot", "alternatives": 0 }],
         "states": ["backlog", "unstarted"],
     }))
@@ -366,7 +368,12 @@ fn a_new_issue_asks_its_state_and_rule_then_opens_your_editor_on_its_header() {
     let Some(Outside::Write { compose, template }) = outside else {
         panic!("{outside:?}");
     };
-    assert_eq!(compose, Compose::FileIssue { repo: "app".into() });
+    assert_eq!(
+        compose,
+        Compose::FileIssue {
+            project: "app".into()
+        }
+    );
     assert!(
         template.starts_with("---\ntitle: \nstate: unstarted\nrule: 1\n---"),
         "{template}"
@@ -378,7 +385,8 @@ fn a_new_issue_asks_its_state_and_rule_then_opens_your_editor_on_its_header() {
 fn enter_on_an_issue_a_worker_is_on_opens_that_worker_in_its_repo() {
     let mut app = app();
     app.feed.workers[2].issue = Some("KRO-7".into());
-    let board: PickupRepo = serde_json::from_value(json!({
+    let board: PickupProject = serde_json::from_value(json!({
+        "project": "app",
         "repo": "app",
         "issues": [{ "identifier": "KRO-7", "title": "", "state": "started",
                      "decision": "tracked", "branch": "z" }],

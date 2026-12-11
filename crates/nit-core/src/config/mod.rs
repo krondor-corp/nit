@@ -2,7 +2,8 @@
 //! and changes.
 //!
 //! * [`Config`] is the config file, `config.toml`: the harnesses and
-//!   agents on this machine, and each repo's pickup rules. It is checked
+//!   agents on this machine, its repos, and the projects in Linear whose
+//!   issues are worked in them, with their pickup rules. It is checked
 //!   whole when read, so a mistake is refused there, not found at a
 //!   spawn.
 //! * [`SystemPrompt`] is what every worker's agent is told first.
@@ -38,13 +39,17 @@
 //! [profiles.krondor]                  # see `profile`: one Linear workspace
 //! key_file = "~/.config/nit/linear-krondor"
 //! team = "KRO"
+//! pickup = ["bot"]                    # its projects' rules, unless they name their own
 //!
-//! [repos.zim]
+//! [repos.zim]                         # see `repo`: a checkout
 //! origin = "krondor-corp/zim"         # with `path`: the daemon clones it there
 //! path = "~/code/zim"                 #   if nothing is, and registers it
+//! base = "origin/main"
+//!
+//! [projects.zim]                      # see `project`: where issues are in Linear
 //! profile = "krondor"                 # the only profile, if left out
-//! team = "KRO"                        # the profile's, if left out
-//! pickup = ["bot"]
+//! linear_project = "zim"
+//! repo = "zim"                        # where its issues are worked, if here
 //! ```
 //!
 //! With no harnesses listed there is one, `claude`. With no agents listed
@@ -56,6 +61,8 @@ mod hooks;
 mod mcp;
 mod pickup;
 mod profile;
+mod project;
+mod repo;
 mod system_prompt;
 mod template;
 
@@ -69,21 +76,27 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
-use crate::names::{AgentName, HarnessName, Origin, ProfileName, RepoName, RuleName, TeamKey};
+use crate::names::{
+    AgentName, HarnessName, Origin, ProfileName, ProjectName, RepoName, RuleName, TeamKey,
+};
 use crate::sh;
 
 pub use agent::{Agent, Effort};
 pub use harness::{Harness, HarnessError, Provider, ProviderError, Session, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
-pub use pickup::{
-    Assign, Attach, Attached, Candidate, Conditions, Meets, Person, Pickup, Priority, RepoConfig,
-    Rule, DEFAULT_MAX_WORKERS,
-};
+pub use pickup::{Assign, Attach, Attached, Candidate, Conditions, Meets, Person, Priority, Rule};
 pub use profile::Profile;
 use profile::ProfileEntry;
+pub use project::Project;
+use project::{Draft, ProjectEntry};
+pub use repo::RepoConfig;
+use repo::RepoEntry;
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
+
+/// How many workers pickup runs at once when the config doesn't say.
+pub const DEFAULT_MAX_WORKERS: u32 = 3;
 
 /// The harness, and so the agent, there is when none is configured.
 pub const BUILTIN: &str = "claude";
@@ -114,8 +127,19 @@ pub enum ConfigError {
         known: String,
         path: PathBuf,
     },
-    #[error("repos.{repo} names no Linear `profile`, and there are {known}: say which ({path})")]
-    Unplaced {
+    #[error("there is no project `{name}`: there is {known} ({path})")]
+    NoProject {
+        name: ProjectName,
+        known: String,
+        path: PathBuf,
+    },
+    #[error(
+        "no project names the repo `{repo}`: add one with `repo = \"{repo}\"` under \
+         [projects] ({path})"
+    )]
+    Unplaced { repo: RepoName, path: PathBuf },
+    #[error("the repo `{repo}` has more than one project ({known}): name one ({path})")]
+    SeveralProjects {
         repo: RepoName,
         known: String,
         path: PathBuf,
@@ -145,7 +169,8 @@ struct File {
     profiles: BTreeMap<ProfileName, ProfileEntry>,
     mux: Option<MuxKind>,
     rules: BTreeMap<RuleName, Rule>,
-    repos: BTreeMap<RepoName, RepoConfig<Attach>>,
+    repos: BTreeMap<RepoName, RepoEntry>,
+    projects: BTreeMap<ProjectName, ProjectEntry>,
 }
 
 /// A multiplexer nit can put workers' sessions in.
@@ -196,7 +221,13 @@ pub struct Config {
     default: AgentName,
     harnesses: BTreeMap<HarnessName, Harness>,
     agents: BTreeMap<AgentName, Agent>,
-    pickup: Pickup,
+    /// The most picked-up workers at once.
+    max_workers: u32,
+    /// Checkouts' settings, by the repo's name.
+    repos: BTreeMap<RepoName, RepoConfig>,
+    /// Where issues are in Linear: those under `[projects]`, and each
+    /// repo's own Linear settings.
+    projects: BTreeMap<ProjectName, Project>,
     /// The Linear workspaces: those under `[profiles]`, else one,
     /// unnamed.
     profiles: Vec<Profile>,
@@ -351,9 +382,15 @@ impl Config {
             }
         }
         let profiles = read_profiles(file.linear_key_file.as_deref(), &file.profiles, &invalid)?;
+        for (name, entry) in &file.profiles {
+            let names = entry.pickup.iter().cloned().map(Attach::Named).collect();
+            pickup::attach(names, &file.rules)
+                .map_err(|why| invalid(format!("profiles.{name}.pickup: {why}")))?;
+        }
+        let mut drafts: Vec<Draft> = Vec::new();
         let mut repos = BTreeMap::new();
-        for (repo, mut rules) in file.repos {
-            match (&rules.origin, rules.path.take()) {
+        for (repo, mut entry) in file.repos {
+            match (&entry.origin, entry.path.take()) {
                 (Some(_), Some(path)) => {
                     let path = home_resolved(&path)
                         .ok_or_else(|| invalid(format!("repos.{repo}.path: `~` needs HOME set")))?;
@@ -364,7 +401,7 @@ impl Config {
                             path.display()
                         )));
                     }
-                    rules.path = Some(path);
+                    entry.path = Some(path);
                 }
                 (None, None) => {}
                 (Some(_), None) => {
@@ -378,89 +415,53 @@ impl Config {
                     )))
                 }
             }
-            // Its profile must be there, and say whose its Linear
-            // settings are; its team falls back to the profile's.
-            let profile = match &rules.profile {
-                Some(name) if file.profiles.is_empty() => {
-                    return Err(invalid(format!(
-                        "repos.{repo}: `profile = \"{name}\"` names a Linear profile, and none \
-                         is defined: add [profiles.{name}], or leave it out"
-                    )))
-                }
-                Some(name) => Some(
-                    profiles
-                        .iter()
-                        .find(|p| p.name() == Some(name))
-                        .ok_or_else(|| {
-                            invalid(format!("repos.{repo}: there is no profile `{name}`"))
-                        })?,
-                ),
-                None if profiles.len() == 1 => profiles.first(),
-                None => {
-                    let in_linear =
-                        rules.team.is_some() || rules.project.is_some() || !rules.pickup.is_empty();
-                    if in_linear {
-                        return Err(invalid(format!(
-                            "repos.{repo}: there is more than one Linear profile: say which \
-                             with `profile`"
-                        )));
-                    }
-                    None
-                }
-            };
-            if rules.team.is_none() {
-                rules.team = profile.and_then(|p| p.team().cloned());
-            }
             // Copied from the repo's root into a worktree: a path that is
             // absolute, or climbs out, would be copied onto itself or
             // written somewhere else.
             let outside = |path: &&String| {
                 Path::new(path.as_str()).is_absolute() || path.split('/').any(|part| part == "..")
             };
-            if let Some(path) = rules.copy.iter().find(outside) {
+            if let Some(path) = entry.copy.iter().find(outside) {
                 return Err(invalid(format!(
                     "repos.{repo}.copy: `{path}` is not a path inside the repo"
                 )));
             }
-            if rules.project.is_some() && rules.team.is_none() {
-                return Err(invalid(format!(
-                    "repos.{repo}: `project` needs the Linear `team` it is in"
-                )));
-            }
-            if let Some(agent) = rules.agent.as_ref().filter(|a| !agents.contains_key(*a)) {
+            if let Some(agent) = entry.agent.as_ref().filter(|a| !agents.contains_key(*a)) {
                 return Err(invalid(format!(
                     "repos.{repo}: there is no agent `{agent}`"
                 )));
             }
-            let rules = rules
-                .attach(&file.rules)
-                .map_err(|why| invalid(format!("repos.{repo}.pickup: {why}")))?;
-            for attached in &rules.pickup {
-                let which = format!("repos.{repo}.pickup, rule {}", attached.name);
-                if !agents.contains_key(&attached.rule.agent) {
-                    return Err(invalid(format!(
-                        "{which}: there is no agent `{}`",
-                        attached.rule.agent
-                    )));
-                }
-                if rules.team.is_none() {
-                    return Err(invalid(format!(
-                        "repos.{repo}: rules need the Linear `team` to look in"
-                    )));
-                }
-            }
-            repos.insert(repo, rules);
+            drafts.extend(Draft::of_repo(&repo, &mut entry));
+            repos.insert(repo, entry.checkout());
         }
-        let pickup = Pickup {
-            max_workers: file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
-            repos,
-        };
+        for (name, entry) in file.projects {
+            if drafts.iter().any(|d| d.name() == &name) {
+                return Err(invalid(format!(
+                    "projects.{name}: repos.{name} says where its issues are in Linear too, \
+                     so there are two projects `{name}`: move its `profile`, `team`, \
+                     `project` and `pickup` into [projects.{name}]"
+                )));
+            }
+            drafts.push(Draft::of_project(name, entry));
+        }
+        let is_agent = |name: &AgentName| agents.contains_key(name);
+        let mut projects = BTreeMap::new();
+        for draft in drafts {
+            if let Some(project) = draft
+                .check(&profiles, &file.profiles, &file.rules, &is_agent)
+                .map_err(invalid)?
+            {
+                projects.insert(project.name.clone(), project);
+            }
+        }
         Ok(Self {
             path: path.to_path_buf(),
             default,
             harnesses,
             agents,
-            pickup,
+            max_workers: file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
+            repos,
+            projects,
             profiles,
             mux: file.mux,
         })
@@ -501,36 +502,83 @@ impl Config {
             })
     }
 
-    /// The profile `repo`'s issues are in: the one it names, else the
-    /// only one.
-    pub fn profile_of(&self, repo: &RepoName) -> Result<&Profile, ConfigError> {
-        match self.pickup.repos.get(repo).and_then(|r| r.profile.as_ref()) {
-            Some(name) => self.profile(name),
-            None => match self.profiles.as_slice() {
-                [only] => Ok(only),
-                _ => Err(ConfigError::Unplaced {
-                    repo: repo.clone(),
-                    known: self.known_profiles(),
-                    path: self.path.clone(),
-                }),
-            },
+    /// Every project, by name.
+    pub fn projects(&self) -> impl Iterator<Item = &Project> {
+        self.projects.values()
+    }
+
+    /// The project called `name`.
+    pub fn project(&self, name: &ProjectName) -> Result<&Project, ConfigError> {
+        self.projects
+            .get(name)
+            .ok_or_else(|| ConfigError::NoProject {
+                name: name.clone(),
+                known: match self.projects.is_empty() {
+                    true => "none".to_string(),
+                    false => Self::each(self.projects.keys()),
+                },
+                path: self.path.clone(),
+            })
+    }
+
+    /// The projects whose issues are worked in `repo`.
+    pub fn projects_in(&self, repo: &RepoName) -> Vec<&Project> {
+        self.projects
+            .values()
+            .filter(|project| project.repo.as_ref() == Some(repo))
+            .collect()
+    }
+
+    /// The one project whose issues are worked in `repo`: what a call
+    /// that names a repo and no project means. Refused if there is none,
+    /// or more than one.
+    pub fn project_in(&self, repo: &RepoName) -> Result<&Project, ConfigError> {
+        match self.projects_in(repo).as_slice() {
+            [one] => Ok(one),
+            [] => Err(ConfigError::Unplaced {
+                repo: repo.clone(),
+                path: self.path.clone(),
+            }),
+            several => Err(ConfigError::SeveralProjects {
+                repo: repo.clone(),
+                known: Self::each(several.iter().map(|p| &p.name)),
+                path: self.path.clone(),
+            }),
         }
     }
 
     /// The profiles the config places a team of key `team` in: as its
-    /// default team, or a repo's in it. A workspace may have teams the
+    /// default team, or a project's in it. A workspace may have teams the
     /// config never mentions: this is only what it says.
     pub fn profiles_with_team(&self, team: &TeamKey) -> Vec<&Profile> {
         self.profiles
             .iter()
             .filter(|profile| {
                 profile.team() == Some(team)
-                    || self.pickup.repos.iter().any(|(repo, rules)| {
-                        rules.team.as_ref() == Some(team)
-                            && self.profile_of(repo).ok() == Some(*profile)
-                    })
+                    || self
+                        .projects
+                        .values()
+                        .any(|project| &project.team == team && &project.profile == *profile)
             })
             .collect()
+    }
+
+    /// Whether any project has rules: if none has, pickup has nothing to
+    /// do.
+    pub fn picks_up(&self) -> bool {
+        self.projects.values().any(|p| !p.pickup.is_empty())
+    }
+
+    /// The most workers pickup runs at once.
+    pub fn max_workers(&self) -> u32 {
+        self.max_workers
+    }
+
+    fn each<T: fmt::Display>(names: impl Iterator<Item = T>) -> String {
+        names
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     fn known_profiles(&self) -> String {
@@ -547,23 +595,18 @@ impl Config {
         self.mux
     }
 
-    /// `repo`'s settings: its section, or the defaults without one.
+    /// `repo`'s settings as a checkout: its section, or the defaults
+    /// without one.
     pub fn repo(&self, repo: &RepoName) -> RepoConfig {
-        self.pickup.repos.get(repo).cloned().unwrap_or_default()
+        self.repos.get(repo).cloned().unwrap_or_default()
     }
 
     /// The repos the config declares: each one's name, origin and
     /// checkout's path.
     pub fn declared(&self) -> impl Iterator<Item = (&RepoName, &Origin, &Path)> {
-        self.pickup
-            .repos
+        self.repos
             .iter()
             .filter_map(|(name, repo)| repo.declared().map(|(origin, path)| (name, origin, path)))
-    }
-
-    /// The repos' pickup rules, and the cap on what they start.
-    pub fn pickup(&self) -> &Pickup {
-        &self.pickup
     }
 
     /// The file these came from, whether or not it exists.
@@ -806,10 +849,10 @@ mod tests {
     fn a_pickup_rule_must_name_an_agent_that_is_there_and_a_team_to_look_in() {
         let rules = "[[repos.app.pickup]]\nagent = \"claude\"\nlabels = [\"bot\"]\n";
         let fine = parse(&format!("[repos.app]\nteam = \"KRO\"\n{rules}")).unwrap();
-        assert!(fine.pickup().is_on());
-        assert_eq!(fine.pickup().max_workers, DEFAULT_MAX_WORKERS);
-        assert_eq!(parse("max_workers = 7\n").unwrap().pickup().max_workers, 7);
-        assert!(!parse("").unwrap().pickup().is_on());
+        assert!(fine.picks_up());
+        assert_eq!(fine.max_workers(), DEFAULT_MAX_WORKERS);
+        assert_eq!(parse("max_workers = 7\n").unwrap().max_workers(), 7);
+        assert!(!parse("").unwrap().picks_up());
 
         let no_team = parse(rules).unwrap_err().to_string();
         assert!(no_team.contains("need the Linear `team`"), "{no_team}");
@@ -841,8 +884,17 @@ mod tests {
         RepoName::parse(name).unwrap()
     }
 
+    fn project(name: &str) -> ProjectName {
+        ProjectName::parse(name).unwrap()
+    }
+
+    /// The names of `rules`, in the order they are tried.
+    fn names(rules: &[Attached]) -> Vec<&str> {
+        rules.iter().map(|a| a.name.as_str()).collect()
+    }
+
     #[test]
-    fn a_config_with_no_profiles_is_one_unnamed_profile_every_repo_is_in() {
+    fn a_config_with_no_profiles_is_one_unnamed_profile_every_project_is_in() {
         let config =
             parse("linear_key_file = \"/keys/linear\"\n[repos.app]\nteam = \"KRO\"\n").unwrap();
         let [only] = config.profiles() else {
@@ -850,10 +902,9 @@ mod tests {
         };
         assert_eq!(only.name(), None);
         assert_eq!(only.key_file(), Some(Path::new("/keys/linear")));
-        assert_eq!(config.profile_of(&repo("app")).unwrap(), only);
-        assert_eq!(config.profile_of(&repo("unlisted")).unwrap(), only);
-        let team = config.repo(&repo("app")).team.unwrap();
-        assert_eq!(team.as_str(), "KRO");
+        let app = config.project_in(&repo("app")).unwrap();
+        assert_eq!(&app.profile, only);
+        assert_eq!(app.team.as_str(), "KRO");
         // Its key may be the daemon's environment's.
         assert_eq!(parse("").unwrap().profiles()[0].key_file(), None);
     }
@@ -861,17 +912,23 @@ mod tests {
     #[test]
     fn a_repo_is_in_the_profile_it_names_and_takes_its_team_unless_it_has_its_own() {
         let config = parse(PROFILES).unwrap();
-        let nit = config.profile_of(&repo("nit")).unwrap();
-        assert_eq!(nit.name().unwrap().as_str(), "krondor");
-        assert_eq!(nit.key_file(), Some(Path::new("/keys/krondor")));
-        assert_eq!(config.repo(&repo("nit")).team.unwrap().as_str(), "KRO");
-        assert_eq!(config.repo(&repo("app")).team.unwrap().as_str(), "APP");
-        let unplaced = config.profile_of(&repo("other")).unwrap_err().to_string();
-        assert!(unplaced.contains("`krondor`, `work`"), "{unplaced}");
+        let nit = config.project_in(&repo("nit")).unwrap();
+        assert_eq!(nit.profile.name().unwrap().as_str(), "krondor");
+        assert_eq!(nit.profile.key_file(), Some(Path::new("/keys/krondor")));
+        assert_eq!(nit.team.as_str(), "KRO");
+        assert_eq!(
+            config.project_in(&repo("app")).unwrap().team.as_str(),
+            "APP"
+        );
+        let unplaced = config.project_in(&repo("other")).unwrap_err().to_string();
+        assert!(
+            unplaced.contains("no project names the repo `other`"),
+            "{unplaced}"
+        );
         // Pickup rules may lean on the profile's team.
         let rules = "[profiles.k]\nkey_file = \"/k\"\nteam = \"KRO\"\n\
                      [[repos.nit.pickup]]\nagent = \"claude\"\n";
-        assert!(parse(rules).unwrap().pickup().is_on());
+        assert!(parse(rules).unwrap().picks_up());
     }
 
     #[test]
@@ -919,9 +976,8 @@ mod tests {
         )
         .unwrap();
         for repo in ["app", "api"] {
-            let repo = config.repo(&RepoName::parse(repo).unwrap());
-            let names: Vec<&str> = repo.pickup.iter().map(|a| a.name.as_str()).collect();
-            assert_eq!(names, ["bot"]);
+            let project = config.project_in(&RepoName::parse(repo).unwrap()).unwrap();
+            assert_eq!(names(&project.pickup), ["bot"]);
         }
 
         let said = |text: &str| parse(text).unwrap_err().to_string();
@@ -936,6 +992,143 @@ mod tests {
         assert!(number.contains("not a number"), "{number}");
         let typo = said("[rules.bot]\nagent = \"claude\"\nlabel = [\"x\"]\n");
         assert!(typo.contains("label"), "{typo}");
+    }
+
+    const PROJECTS: &str = r#"
+        [rules.opus]
+        agent = "opus"
+        labels = ["hard"]
+
+        [rules.bot]
+        agent = "claude"
+        labels = ["bot"]
+
+        [profiles.krondor]
+        key_file = "/keys/krondor"
+        team = "KRO"
+        pickup = ["opus", "bot"]
+
+        [repos.nit]
+        base = "origin/main"
+
+        [projects.nit]
+        profile = "krondor"
+        linear_project = "nit"
+        repo = "nit"
+
+        [projects.nit-web]
+        profile = "krondor"
+        linear_project = "nit web"
+        repo = "nit"
+        pickup = ["bot"]
+
+        [projects.plans]
+        profile = "krondor"
+        team = "PLN"
+        linear_project = "Plans"
+    "#;
+
+    #[test]
+    fn two_projects_feed_one_repo_each_with_its_own_rules() {
+        let config = parse(&format!("{TWO}{PROJECTS}")).unwrap();
+        let nit = config.project(&project("nit")).unwrap();
+        let web = config.project(&project("nit-web")).unwrap();
+        assert_eq!(nit.linear_project.as_deref(), Some("nit"));
+        assert_eq!(web.linear_project.as_deref(), Some("nit web"));
+        assert_eq!(names(&web.pickup), ["bot"]);
+        let both: Vec<&str> = config
+            .projects_in(&repo("nit"))
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect();
+        assert_eq!(both, ["nit", "nit-web"]);
+        // A call that names only the repo can't say which.
+        let which = config.project_in(&repo("nit")).unwrap_err().to_string();
+        assert!(which.contains("`nit`, `nit-web`): name one"), "{which}");
+        // The repo's section is its checkout's, and nothing in Linear.
+        assert_eq!(
+            config.repo(&repo("nit")).base.as_deref(),
+            Some("origin/main")
+        );
+    }
+
+    #[test]
+    fn a_profile_s_pickup_is_every_project_s_that_names_none_and_never_merged() {
+        let config = parse(&format!("{TWO}{PROJECTS}")).unwrap();
+        let nit = config.project(&project("nit")).unwrap();
+        assert_eq!(names(&nit.pickup), ["opus", "bot"]);
+        let web = config.project(&project("nit-web")).unwrap();
+        assert_eq!(names(&web.pickup), ["bot"]);
+        // An empty list is its own: none.
+        let none = format!("{TWO}{PROJECTS}").replace("pickup = [\"bot\"]", "pickup = []");
+        let config = parse(&none).unwrap();
+        assert!(config
+            .project(&project("nit-web"))
+            .unwrap()
+            .pickup
+            .is_empty());
+    }
+
+    #[test]
+    fn a_project_needs_no_repo_and_takes_its_team_unless_it_has_its_own() {
+        let config = parse(&format!("{TWO}{PROJECTS}")).unwrap();
+        let plans = config.project(&project("plans")).unwrap();
+        assert_eq!(plans.repo, None);
+        assert_eq!(plans.team.as_str(), "PLN");
+        assert_eq!(
+            config.project(&project("nit")).unwrap().team.as_str(),
+            "KRO"
+        );
+        let both = config.profiles_with_team(&TeamKey::parse("PLN").unwrap());
+        assert_eq!(both.len(), 1);
+        let missing = config.project(&project("ghost")).unwrap_err().to_string();
+        assert!(missing.contains("`nit`, `nit-web`, `plans`"), "{missing}");
+    }
+
+    #[test]
+    fn a_project_that_can_t_be_placed_is_refused_saying_why() {
+        let said = |text: &str| parse(text).unwrap_err().to_string();
+        let keyed = "[profiles.k]\nkey_file = \"/k\"\n";
+        let no_team = said(&format!("{keyed}[projects.p]\nlinear_project = \"P\"\n"));
+        assert!(
+            no_team.contains("projects.p: there is no Linear `team`"),
+            "{no_team}"
+        );
+        let no_project = said("[projects.p]\nteam = \"KRO\"\n");
+        assert!(no_project.contains("linear_project"), "{no_project}");
+        let no_rule = said(&format!("{keyed}team = \"KRO\"\npickup = [\"ghost\"]\n"));
+        assert!(
+            no_rule.contains("profiles.k.pickup: there is no rule `ghost`"),
+            "{no_rule}"
+        );
+        let twice = said(
+            "[repos.app]\nteam = \"KRO\"\n\
+             [projects.app]\nteam = \"KRO\"\nlinear_project = \"App\"\n",
+        );
+        assert!(twice.contains("two projects `app`"), "{twice}");
+    }
+
+    #[test]
+    fn a_repo_s_own_linear_settings_are_a_project_of_its_name() {
+        let config = parse(
+            "[rules.bot]\nagent = \"claude\"\n\
+             [repos.app]\nbase = \"origin/main\"\nteam = \"KRO\"\nproject = \"App\"\n\
+             pickup = [\"bot\"]\n",
+        )
+        .unwrap();
+        let app = config.project(&project("app")).unwrap();
+        assert_eq!(app.repo, Some(repo("app")));
+        assert_eq!(app.team.as_str(), "KRO");
+        assert_eq!(app.linear_project.as_deref(), Some("App"));
+        assert_eq!(names(&app.pickup), ["bot"]);
+        assert_eq!(config.project_in(&repo("app")).unwrap(), app);
+        assert_eq!(
+            config.repo(&repo("app")).base.as_deref(),
+            Some("origin/main")
+        );
+        // A repo that says nothing about Linear is no project.
+        let plain = parse("[repos.app]\nbase = \"origin/main\"\n").unwrap();
+        assert_eq!(plain.projects().count(), 0);
     }
 
     #[test]

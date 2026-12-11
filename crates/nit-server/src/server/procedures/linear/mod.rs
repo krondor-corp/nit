@@ -7,8 +7,8 @@ pub mod issue_new;
 pub mod issue_set;
 
 use nit_api::linear::{BlockerInfo, DocumentInfo, IssueInfo, IssuePriority};
-use nit_core::config::Priority;
-use nit_core::names::IssueId;
+use nit_core::config::{Config, Priority, Project};
+use nit_core::names::{IssueId, ProjectName, RepoName};
 
 use super::ProcedureError;
 use crate::linear::client::LinearError;
@@ -24,6 +24,34 @@ impl From<LinearError> for ProcedureError {
     fn from(e: LinearError) -> Self {
         ProcedureError::Failed(format!("Linear: {e}"))
     }
+}
+
+/// The project a call means: the one it names, else the one project of
+/// the repo it names. Refused if it names neither, or a repo with no
+/// project or several, or a project and a repo that isn't its.
+pub fn project_of<'a>(
+    config: &'a Config,
+    project: Option<&str>,
+    repo: Option<&str>,
+) -> Result<&'a Project, ProcedureError> {
+    let repo = repo.map(RepoName::parse).transpose()?;
+    let found = match (project, &repo) {
+        (Some(name), _) => config.project(&ProjectName::parse(name)?),
+        (None, Some(repo)) => config.project_in(repo),
+        (None, None) => {
+            return Err(ProcedureError::InvalidParams(
+                "give `project`, or a `repo` to take it from".to_string(),
+            ))
+        }
+    }
+    .map_err(ProcedureError::failed)?;
+    if let Some(repo) = repo.filter(|repo| found.repo.as_ref() != Some(repo)) {
+        return Err(ProcedureError::InvalidParams(format!(
+            "the project `{}` is not worked in the repo `{repo}`: give one or the other",
+            found.name
+        )));
+    }
+    Ok(found)
 }
 
 /// An issue as it was found, with the documents it links to.

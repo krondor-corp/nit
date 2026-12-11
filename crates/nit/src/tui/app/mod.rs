@@ -1101,7 +1101,7 @@ impl App {
                     conversation.at = conversation.steps.len().saturating_sub(1);
                 }
             }
-            Compose::FileIssue { repo } => {
+            Compose::FileIssue { project } => {
                 let text = match IssueText::read(&body) {
                     Ok(text) => text,
                     Err(why) => {
@@ -1110,7 +1110,8 @@ impl App {
                     }
                 };
                 let filed = self.client.call(&IssueNew {
-                    repo,
+                    project: Some(project),
+                    repo: None,
                     title: text.title,
                     description: text.description,
                     state: text.state,
@@ -1403,7 +1404,10 @@ impl App {
         let Some(repo) = self.repo.clone() else {
             return self.say("no repos");
         };
-        let board = match self.client.call(&RepoIssues { repo: repo.clone() }) {
+        let board = match self.client.call(&RepoIssues {
+            repo: Some(repo.clone()),
+            project: None,
+        }) {
             Ok(board) => board,
             Err(error) => return self.fail(error.to_string()),
         };
@@ -1527,7 +1531,7 @@ impl App {
                 &can_be,
             ),
             compose: Compose::FileIssue {
-                repo: work.repo.clone(),
+                project: work.board.project.clone(),
             },
         }
     }

@@ -27,9 +27,9 @@ pub enum Compose {
         thread: String,
         quote: Option<(Anchor, String)>,
     },
-    /// A new Linear issue for `repo`: a header (its title, state and
+    /// A new Linear issue for `project`: a header (its title, state and
     /// rule), then its description ([`IssueText`]).
-    FileIssue { repo: String },
+    FileIssue { project: String },
     /// The prompt for a new worker on `branch`.
     Spawn {
         repo: String,

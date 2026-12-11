@@ -346,7 +346,7 @@ fn the_picker_lists_the_repos_that_match_what_was_typed_and_what_each_has_waitin
 fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_would_start() {
     let mut app = app();
     let board = serde_json::from_value(json!({
-        "repo": "app",
+        "project": "app", "repo": "app",
         "issues": [
             { "identifier": "KRO-1", "title": "add multiply", "state": "unstarted",
               "decision": "take", "rule": "1", "agent": "opus" },
@@ -381,7 +381,7 @@ fn new_work_shows_which_issues_are_in_progress_and_what_their_workers_are_doing(
     let mut app = app();
     app.feed.workers[0].issue = Some("KRO-4".into());
     let board = serde_json::from_value(json!({
-        "repo": "app",
+        "project": "app", "repo": "app",
         "issues": [
             { "identifier": "KRO-4", "title": "being worked on", "state": "started",
               "decision": "tracked", "branch": "a" },
@@ -440,7 +440,7 @@ fn a_worker_s_reviews_say_how_many_comments_and_where_they_are_and_open_to_their
 fn a_new_issue_s_wizard_shows_the_team_s_states_then_the_rules_and_none() {
     let mut app = app();
     let board = serde_json::from_value(json!({
-        "repo": "app", "issues": [],
+        "project": "app", "repo": "app", "issues": [],
         "rules": [{ "rule": "1", "agent": "opus", "draft": false, "says": "any issue", "alternatives": 0 }],
         "states": ["backlog", "unstarted"],
     }))
@@ -467,7 +467,8 @@ fn a_new_issue_s_wizard_shows_the_team_s_states_then_the_rules_and_none() {
 #[test]
 fn a_task_s_wizard_shows_the_agents_with_their_models_and_the_default() {
     let mut app = app();
-    let board = serde_json::from_value(json!({ "repo": "app", "issues": [] })).unwrap();
+    let board =
+        serde_json::from_value(json!({ "project": "app", "repo": "app", "issues": [] })).unwrap();
     let mut work = NewWork::new("app".into(), board, vec!["opus".into(), "haiku".into()]);
     work.models = vec![("opus".into(), "claude-opus-5-5".into())];
     work.default_agent = Some("haiku".into());

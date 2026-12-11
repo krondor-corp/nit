@@ -36,10 +36,10 @@ pub async fn handler(_task: PickUp, state: Data<AppState>) -> Result<(), BoxDynE
     Ok(())
 }
 
-/// Nothing is asked of Linear when no repo has rules.
+/// Nothing is asked of Linear when no project has rules.
 async fn look(state: &AppState) -> Result<(), String> {
     let config = state.config().await.map_err(|e| e.to_string())?;
-    if !config.pickup().is_on() {
+    if !config.picks_up() {
         return Ok(());
     }
     let acted = Survey::take(state).await?.act(state).await;

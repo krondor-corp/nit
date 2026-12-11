@@ -1,8 +1,10 @@
 //! Pickup: taking issues on without being asked.
 //!
-//! A [`Survey`] looks at each repo that has rules, reads its unstarted
-//! issues from Linear in the order they sit on the board, and decides
-//! what would happen to each. [`Survey::act`] does it: it spawns the
+//! A [`Survey`] looks at each project that has rules, reads its
+//! unstarted issues from Linear in the order they sit on the board, and
+//! decides what would happen to each. A project whose issues are not
+//! worked on this machine (it names no repo, or one not registered here)
+//! is passed over, and said to be away, not failed. [`Survey::act`] does it: it spawns the
 //! issues a rule takes, up to the cap, and queues moving each to started
 //! in Linear. The [`PickUp`](crate::tasks::PickUp) job takes a survey and
 //! acts on it, and the scheduler enqueues one on a timer.
@@ -16,8 +18,8 @@ use uuid::Uuid;
 
 use nit_api::linear::IssueState;
 use nit_api::workers::{PrMode, WorkerSpawn};
-use nit_core::config::{Candidate, Priority, RepoConfig};
-use nit_core::names::{AgentName, Branch, IssueId, RepoName, RuleName};
+use nit_core::config::{Candidate, Priority, Project};
+use nit_core::names::{AgentName, Branch, IssueId, ProjectName, RepoName, RuleName};
 
 use crate::linear::{Issue, IssueFilter};
 use crate::repos::Repo;
@@ -53,68 +55,82 @@ pub struct Considered {
     pub decision: Decision,
 }
 
-/// One repo's part of a survey.
+/// One project's part of a survey.
 #[derive(Debug, Clone)]
 pub struct Surveyed {
-    pub repo: RepoName,
-    /// Why the repo could not be looked at, if it couldn't.
+    pub project: ProjectName,
+    /// The repo its issues are worked in, if it names one.
+    pub repo: Option<RepoName>,
+    /// Why its issues are not worked on this machine, if they aren't.
+    pub away: Option<String>,
+    /// Why the project could not be looked at, if it couldn't.
     pub error: Option<String>,
     /// In the order Linear has them on the board.
     pub issues: Vec<Considered>,
 }
 
 impl Surveyed {
-    /// Every open issue of `repo` (triage to started), in board order,
-    /// and what pickup would do with each: what a person picks from.
-    pub async fn board(repo: &RepoName, state: &AppState) -> Self {
-        let config = match state.config().await {
-            Ok(config) => config,
-            Err(e) => return Self::failed(repo, e.to_string()),
+    /// Every open issue of `project` (triage to started), in board
+    /// order, and what pickup would do with each: what a person picks
+    /// from.
+    pub async fn board(project: &Project, state: &AppState) -> Self {
+        let away = match Self::away(project, state).await {
+            Ok(away) => away,
+            Err(error) => return Self::failed(project, None, error),
         };
-        let Some(rules) = config.pickup().repos.get(repo) else {
-            return Self::failed(
-                repo,
-                format!("repos.{repo} in the config names no Linear team: `nit config edit`"),
-            );
-        };
-        match Self::of(repo, rules, &IssueState::OPEN, state).await {
+        match Self::of(project, &IssueState::OPEN, state).await {
             Ok(issues) => Self {
-                repo: repo.clone(),
+                project: project.name.clone(),
+                repo: project.repo.clone(),
+                away,
                 error: None,
                 issues,
             },
-            Err(error) => Self::failed(repo, error),
+            Err(error) => Self::failed(project, away, error),
         }
     }
 
-    fn failed(repo: &RepoName, error: String) -> Self {
+    fn failed(project: &Project, away: Option<String>, error: String) -> Self {
         Self {
-            repo: repo.clone(),
+            project: project.name.clone(),
+            repo: project.repo.clone(),
+            away,
             error: Some(error),
             issues: Vec::new(),
         }
     }
 
-    /// Look at `repo`: its issues in these `states`, in board
-    /// order, and what its `rules` make of each.
+    /// Why `project`'s issues are not worked on this machine, if they
+    /// aren't.
+    async fn away(project: &Project, state: &AppState) -> Result<Option<String>, String> {
+        let Some(repo) = &project.repo else {
+            return Ok(Some(
+                "it names no repo, so its issues are not worked here".to_string(),
+            ));
+        };
+        let found = Repo::find_by_name(repo, &state.db)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(found
+            .is_none()
+            .then(|| format!("its repo `{repo}` is not on this machine (`nit repo add`)")))
+    }
+
+    /// Look at `project`: its issues in these `states`, in board order,
+    /// and what its rules make of each.
     async fn of(
-        repo: &RepoName,
-        rules: &RepoConfig,
+        project: &Project,
         states: &[IssueState],
         state: &AppState,
     ) -> Result<Vec<Considered>, String> {
         let db = &state.db;
         let said = |e: &dyn std::fmt::Display| e.to_string();
-        Repo::named(repo, db).await.map_err(|e| said(&e))?;
-        let Some(team) = rules.team.clone() else {
-            return Err(format!("repos.{repo} has no Linear `team`"));
-        };
-        let linear = state.linear_for_repo(repo).await.map_err(|e| said(&e))?;
+        let linear = state.linear(&project.profile).await.map_err(|e| said(&e))?;
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
-            projects: rules.project.iter().cloned().collect(),
+            projects: project.linear_project.iter().cloned().collect(),
             states: states.to_vec(),
-            ..IssueFilter::team(team)
+            ..IssueFilter::team(project.team.clone())
         };
         let mut issues = linear.issues(&wanted).await.map_err(|e| said(&e))?;
         issues.sort_by(|a, b| a.sort_order.total_cmp(&b.sort_order));
@@ -137,7 +153,7 @@ impl Surveyed {
                     assignee: issue.assignee.as_ref(),
                     me: &me.id,
                 };
-                match rules.rule_for(&candidate) {
+                match project.rule_for(&candidate) {
                     Some(taken) => Decision::Take {
                         rule: taken.name.clone(),
                         agent: taken.rule.agent.clone(),
@@ -177,38 +193,50 @@ pub struct Survey {
     pub max_workers: u32,
     /// Picked-up workers that are starting or running now.
     pub active: u32,
-    /// The repos that have rules.
-    pub repos: Vec<Surveyed>,
+    /// The projects that have rules.
+    pub projects: Vec<Surveyed>,
 }
 
 impl Survey {
-    /// Look at every repo that has rules. Changes nothing.
+    /// Look at every project that has rules, and whose issues are
+    /// worked here. Changes nothing.
     pub async fn take(state: &AppState) -> Result<Self, String> {
         let config = state.config().await.map_err(|e| e.to_string())?;
-        let pickup = config.pickup();
         let active = Worktree::count_picked_up(&state.db)
             .await
             .map_err(|e| e.to_string())?;
-        let mut repos = Vec::new();
-        for (repo, rules) in &pickup.repos {
-            if rules.pickup.is_empty() {
+        let mut projects = Vec::new();
+        for project in config.projects() {
+            if project.pickup.is_empty() {
                 continue;
             }
-            let (issues, error) =
-                match Surveyed::of(repo, rules, &[IssueState::Unstarted], state).await {
-                    Ok(issues) => (issues, None),
-                    Err(error) => (Vec::new(), Some(error)),
-                };
-            repos.push(Surveyed {
-                repo: repo.clone(),
-                error,
-                issues,
-            });
+            let surveyed = match Surveyed::away(project, state).await {
+                // Passed over: nothing is asked of Linear for it.
+                Ok(Some(away)) => Surveyed {
+                    project: project.name.clone(),
+                    repo: project.repo.clone(),
+                    away: Some(away),
+                    error: None,
+                    issues: Vec::new(),
+                },
+                Ok(None) => match Surveyed::of(project, &[IssueState::Unstarted], state).await {
+                    Ok(issues) => Surveyed {
+                        project: project.name.clone(),
+                        repo: project.repo.clone(),
+                        away: None,
+                        error: None,
+                        issues,
+                    },
+                    Err(error) => Surveyed::failed(project, None, error),
+                },
+                Err(error) => Surveyed::failed(project, None, error),
+            };
+            projects.push(surveyed);
         }
         Ok(Self {
-            max_workers: pickup.max_workers,
+            max_workers: config.max_workers(),
             active,
-            repos,
+            projects,
         })
     }
 
@@ -217,17 +245,26 @@ impl Survey {
     pub async fn act(self, state: &AppState) -> Acted {
         let mut room = self.max_workers.saturating_sub(self.active);
         let mut acted = Acted::default();
-        for repo in &self.repos {
-            for considered in &repo.issues {
+        for project in &self.projects {
+            // Its issues are not worked here.
+            let (Some(repo), None) = (&project.repo, &project.away) else {
+                continue;
+            };
+            for considered in &project.issues {
                 let Decision::Take { agent, draft, .. } = &considered.decision else {
                     continue;
                 };
                 let issue = &considered.issue;
+                // Two projects' issues may overlap (one of them the whole
+                // team's): the first to take an issue has it.
+                if acted.started.iter().any(|s| s.issue == issue.id) {
+                    continue;
+                }
                 if room == 0 {
                     acted.waiting.push(issue.id.clone());
                     continue;
                 }
-                match Self::start(&repo.repo, issue, agent, *draft, state).await {
+                match Self::start(repo, issue, agent, *draft, state).await {
                     Ok(started) => {
                         room -= 1;
                         acted.started.push(started);

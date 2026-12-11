@@ -1,4 +1,4 @@
-//! `nit issue new` — file a Linear issue for a repo, for one of its
+//! `nit issue new` — file a Linear issue for a project, for one of its
 //! pickup rules (so the rule's agent takes it) or none. What an agent in
 //! a worker's session runs to record work for later.
 
@@ -29,10 +29,15 @@ pub struct New {
     /// What it says, in Markdown
     #[arg(long, short, default_value = "")]
     pub description: String,
-    /// The repo it is for; else the one you are in
+    /// The project it is for, as the config names it; its repo need not
+    /// be on this machine
+    #[arg(long, conflicts_with = "repo")]
+    pub project: Option<String>,
+    /// The repo it is for, where it has one project; else the one you
+    /// are in
     #[arg(long)]
     pub repo: Option<String>,
-    /// Who it is assigned to: `me` (whoever the key of the repo's
+    /// Who it is assigned to: `me` (whoever the key of the project's
     /// Linear profile is), or one user's email or name, bot users
     /// included
     #[arg(long)]
@@ -43,8 +48,8 @@ pub struct New {
     /// Its priority: none, low, medium, high or urgent
     #[arg(long)]
     pub priority: Option<IssuePriority>,
-    /// The repo's pickup rule it is for, by name (`nit repo issues` lists
-    /// them; one written in place in the repo's list goes by its number):
+    /// The project's pickup rule it is for, by name (`nit repo issues`
+    /// lists them; one written in place in a repo's list goes by its number):
     /// it is filed so that rule's agent takes it.
     /// --label adds to the rule's labels; --assignee and --priority
     /// replace its own
@@ -73,11 +78,13 @@ impl Op for New {
     }
 
     fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
-        let repo = match &self.repo {
-            Some(repo) => repo.clone(),
-            None => here(&ctx, "name one with --repo")?,
+        let repo = match (&self.project, &self.repo) {
+            (Some(_), _) => None,
+            (None, Some(repo)) => Some(repo.clone()),
+            (None, None) => Some(here(&ctx, "name one with --project or --repo")?),
         };
         Ok(Output(ctx.client.call(&IssueNew {
+            project: self.project.clone(),
             repo,
             title: self.title.clone(),
             description: self.description.clone(),
