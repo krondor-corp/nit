@@ -370,6 +370,40 @@ pub fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+/// The stand-in Linear's users: the key's own (Ada), Bob, a bot user
+/// with no email, and two people called Sam.
+pub fn linear_users() -> Vec<Value> {
+    let user = |id: &str, name: &str, email: Value| json!({ "id": id, "name": name, "displayName": name.to_lowercase(), "email": email });
+    vec![
+        user("u-me", "Ada", json!("ada@example.com")),
+        user("u-bob", "Bob", json!("bob@example.com")),
+        user("u-bot", "nit-bot", Value::Null),
+        user("u-sam1", "Sam", json!("sam@example.com")),
+        user("u-sam2", "Sam", json!("sam.two@example.com")),
+    ]
+}
+
+/// What was asked of the stand-in Linear at `url` when `identifier`
+/// was filed: the input to `issueCreate`, with Linear's ids.
+pub async fn filed_in_linear(url: &str, identifier: &str) -> Value {
+    let number: i64 = identifier.rsplit('-').next().unwrap().parse().unwrap();
+    let body = json!({
+        "query": "query ListIssues",
+        "variables": { "filter": { "number": { "eq": number } } },
+    });
+    let answer: Value = reqwest::Client::new()
+        .post(url)
+        .header(AUTHORIZATION, LINEAR_KEY)
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    answer["data"]["issues"]["nodes"][0]["filed"].clone()
+}
+
 /// The key the stand-in Linear accepts.
 pub const LINEAR_KEY: &str = "lin_api_good";
 
@@ -379,7 +413,7 @@ pub const LINEAR_KEY: &str = "lin_api_good";
 /// `workflowStates`, moves an issue on `issueUpdate`, and refuses any
 /// key but [`LINEAR_KEY`]. Filing: the team `KRO`, the project `app`,
 /// the workspace label `bot` (others made on `issueLabelCreate`), the
-/// person `bob@example.com`, and `issueCreate` adding an issue it then
+/// users of [`linear_users`], and `issueCreate` adding an issue it then
 /// lists.
 pub async fn linear(issues: Value, documents: Value) -> String {
     let issues = Arc::new(std::sync::Mutex::new(issues.as_array().cloned().unwrap()));
@@ -447,10 +481,16 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 let who = filter["or"][0]["email"]["eqIgnoreCase"]
                     .as_str()
                     .unwrap_or_default();
-                let nodes = match who.eq_ignore_ascii_case("bob@example.com") {
-                    true => json!([{ "id": "u-bob" }]),
-                    false => json!([]),
-                };
+                let nodes: Vec<Value> = linear_users()
+                    .into_iter()
+                    .filter(|user| {
+                        ["email", "name", "displayName"].iter().any(|field| {
+                            user[field]
+                                .as_str()
+                                .is_some_and(|is| is.eq_ignore_ascii_case(who))
+                        })
+                    })
+                    .collect();
                 json!({ "users": { "nodes": nodes } })
             } else if query.contains("mutation CreateIssue") {
                 let input = &variables["input"];
@@ -462,13 +502,10 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                     .iter()
                     .map(|id| json!({ "name": id.as_str().unwrap().trim_start_matches("label-") }))
                     .collect();
-                let assignee = match input["assigneeId"].as_str() {
-                    Some("u-me") => {
-                        json!({ "id": "u-me", "name": "Ada", "email": "ada@example.com" })
-                    }
-                    Some(id) => json!({ "id": id, "name": "Bob", "email": "bob@example.com" }),
-                    None => Value::Null,
-                };
+                let assignee = linear_users()
+                    .into_iter()
+                    .find(|user| user["id"] == input["assigneeId"])
+                    .unwrap_or(Value::Null);
                 let mut issue = linear_issue(
                     &identifier,
                     input["title"].as_str().unwrap(),

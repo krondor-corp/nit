@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::time::sleep;
 
-use common::{linear, linear_issue, Server, LINEAR_KEY};
+use common::{filed_in_linear, linear, linear_issue, Server, LINEAR_KEY};
 use nit_server::pickup::Survey;
 
 /// An unstarted issue with these labels, this far down the board.
@@ -35,7 +35,12 @@ async fn with_rules_and_key(
     key: Option<&str>,
 ) -> Server {
     let url = linear(json!(issues), json!([])).await;
-    let server = Server::with_linear_key(&url, key).await;
+    with_rules_at(&url, max_workers, rules, key).await
+}
+
+/// A server whose Linear is the stand-in at `url`.
+async fn with_rules_at(url: &str, max_workers: u32, rules: &str, key: Option<&str>) -> Server {
+    let server = Server::with_linear_key(url, key).await;
     let path = server.git_repo("app");
     server
         .ok("repo_add", json!({ "name": "app", "path": path }))
@@ -351,4 +356,76 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
     assert_eq!(board["issues"].as_array().unwrap().len(), 5, "{board}");
     // The open states the team has, in order: what a new issue can be in.
     assert_eq!(board["states"], json!(["backlog", "unstarted", "started"]));
+}
+
+#[tokio::test]
+async fn with_no_rules_an_issue_is_filed_with_the_assignee_labels_and_priority_named() {
+    let url = linear(json!([]), json!([])).await;
+    let server = with_rules_at(&url, 3, "", Some(LINEAR_KEY)).await;
+    let new = |assignee: &str, labels: Value| {
+        json!({ "repo": "app", "title": "Add a thing", "assignee": assignee,
+                "labels": labels, "priority": "high" })
+    };
+
+    let mine = server.ok("issue_new", new("me", json!(["BOT"]))).await;
+    assert!(mine["rule"].is_null(), "{mine}");
+    let id = mine["identifier"].as_str().unwrap();
+    let issue = server.ok("issue_get", json!({ "issue": id })).await;
+    assert_eq!(issue["labels"], json!(["bot"]), "{issue}");
+    assert_eq!(issue["priority"], 2, "high");
+    assert_eq!(filed_in_linear(&url, id).await["assigneeId"], "u-me");
+
+    // A bot user, by its name.
+    let to_bot = server.ok("issue_new", new("nit-bot", json!([]))).await;
+    let id = to_bot["identifier"].as_str().unwrap();
+    assert_eq!(filed_in_linear(&url, id).await["assigneeId"], "u-bot");
+
+    let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
+    let filed = board["issues"].as_array().unwrap().len();
+    assert_eq!(filed, 2, "{board}");
+
+    // Wrong: refused, naming it, and nothing filed.
+    for (wrong, names) in [
+        (new("nobody@example.com", json!([])), "`nobody@example.com`"),
+        (new("sam", json!([])), "`sam` is more than one"),
+        (new("me", json!(["bot", "nonesuch"])), "`nonesuch`"),
+    ] {
+        let refused = server.call("issue_new", wrong).await;
+        assert!(refused.to_string().contains(names), "{refused}");
+    }
+    let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
+    assert_eq!(board["issues"].as_array().unwrap().len(), filed, "{board}");
+}
+
+#[tokio::test]
+async fn with_a_rule_labels_named_add_to_its_and_an_assignee_or_priority_replaces_its() {
+    let url = linear(json!([]), json!([])).await;
+    let server = with_rules_at(&url, 3, FILING_RULES, Some(LINEAR_KEY)).await;
+    // Rule 2's second alternative is assigned to Bob, at any priority.
+    let filed = server
+        .ok(
+            "issue_new",
+            json!({ "repo": "app", "title": "Add a thing", "rule": 2, "alternative": 2,
+                    "labels": ["bot"], "priority": "urgent" }),
+        )
+        .await;
+    assert_eq!(filed["rule"], 2, "{filed}");
+    let id = filed["identifier"].as_str().unwrap();
+    let issue = server.ok("issue_get", json!({ "issue": id })).await;
+    assert_eq!(issue["labels"], json!(["bot"]), "{issue}");
+    assert_eq!(issue["priority"], 1, "urgent");
+    assert_eq!(filed_in_linear(&url, id).await["assigneeId"], "u-bob");
+
+    // Assigned to me instead, rule 2 wouldn't take it: refused.
+    let refused = server
+        .call(
+            "issue_new",
+            json!({ "repo": "app", "title": "Add a thing", "rule": 2, "alternative": 2,
+                    "assignee": "me" }),
+        )
+        .await;
+    assert!(
+        refused.to_string().contains("rule 2 wouldn't take it"),
+        "{refused}"
+    );
 }

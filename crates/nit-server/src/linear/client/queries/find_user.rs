@@ -1,4 +1,5 @@
-//! `users` — a person, by email or name, whatever their case.
+//! `users` — everyone whose email, name or display name this is,
+//! whatever its case: people and bot users both.
 
 use serde::Deserialize;
 
@@ -9,7 +10,7 @@ use super::super::types::NodeList;
 const QUERY: &str = r#"
 query FindUser($filter: UserFilter) {
   users(filter: $filter) {
-    nodes { id }
+    nodes { id name email }
   }
 }
 "#;
@@ -20,17 +21,19 @@ pub struct FindUser {
 
 #[derive(Debug, Deserialize)]
 pub struct FindUserResponse {
-    pub users: NodeList<RawId>,
+    pub users: NodeList<RawUser>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct RawId {
+pub struct RawUser {
     pub id: String,
+    pub name: String,
+    pub email: Option<String>,
 }
 
 impl LinearRequest for FindUser {
     type Response = FindUserResponse;
-    type Output = Option<String>;
+    type Output = Vec<RawUser>;
 
     const QUERY: &'static str = QUERY;
 
@@ -42,6 +45,6 @@ impl LinearRequest for FindUser {
     }
 
     fn extract(response: Self::Response) -> Result<Self::Output> {
-        Ok(response.users.nodes.into_iter().next().map(|user| user.id))
+        Ok(response.users.nodes)
     }
 }

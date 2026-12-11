@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::IssueState;
+use super::{IssuePriority, IssueState};
 use crate::Method;
 
 pub const NAME: &str = "issue_new";
@@ -19,7 +19,9 @@ pub struct IssueNew {
     /// The repo's pickup rule it is for, counting from 1, as `repo_issues`
     /// lists them: it is filed with what that rule takes (labels,
     /// assignee, priority), so the rule's agent starts on it, and pickup
-    /// looks at once. Left out: an issue no rule is asked to take.
+    /// looks at once; `labels` add to the rule's, and `assignee` and
+    /// `priority` replace its own. Left out: an issue no rule is asked to
+    /// take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<usize>,
     /// Its state; `unstarted` if left out. It is filed in the team's
@@ -27,6 +29,16 @@ pub struct IssueNew {
     /// so a rule needs one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<IssueState>,
+    /// Who it is assigned to: `me` is whoever the daemon's Linear key is;
+    /// else a user's email, name or display name, bot users included,
+    /// which must be exactly one user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    /// Labels, by name, whatever their case: each must be one Linear has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<IssuePriority>,
     /// Which of the rule's `any` alternatives, counting from 1; the first
     /// if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -284,7 +284,9 @@ an integration branch; whether a coordinator is a worker like any other
   lines in the PR's head since 2026-12-04.)
 - **Writing issues, the rest** (decided 2026-12-04). Filing is built:
   `issue_new` (agents over MCP, `nit issue new`, the TUI's new work),
-  for a pickup rule or none. Still to do:
+  for a pickup rule or none, with an assignee, labels and a priority of
+  its own (2026-12-11: so a daemon with no rules can file for rules
+  that run elsewhere). Still to do:
   - **Keys:** a read-only Linear key is refused outright (at connect,
     not at first write): nit writes progress back to Linear.
   - **Editing issues** that aren't picked up yet: title, description,

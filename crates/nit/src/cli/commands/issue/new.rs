@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::Path;
 
 use clap::Args;
-use nit_api::linear::{IssueNew, IssueNewOutput, IssueState};
+use nit_api::linear::{IssueNew, IssueNewOutput, IssuePriority, IssueState};
 use nit_api::repos::RepoLs;
 
 use crate::cli::commands::ServerError;
@@ -34,8 +34,20 @@ pub struct New {
     /// The repo it is for; else the one you are in
     #[arg(long)]
     pub repo: Option<String>,
+    /// Who it is assigned to: `me` (whoever the daemon's Linear key is),
+    /// or one user's email or name, bot users included
+    #[arg(long)]
+    pub assignee: Option<String>,
+    /// A label Linear has, by name; repeat it for more
+    #[arg(long = "label")]
+    pub labels: Vec<String>,
+    /// Its priority: none, low, medium, high or urgent
+    #[arg(long)]
+    pub priority: Option<IssuePriority>,
     /// The repo's pickup rule it is for, counting from 1 (`nit issue
-    /// pickup` lists them): it is filed so that rule's agent takes it
+    /// pickup` lists them): it is filed so that rule's agent takes it.
+    /// --label adds to the rule's labels; --assignee and --priority
+    /// replace its own
     #[arg(long)]
     pub rule: Option<usize>,
     /// Which of the rule's alternatives (`any`), counting from 1
@@ -66,6 +78,9 @@ impl Op for New {
             title: self.title.clone(),
             description: self.description.clone(),
             rule: self.rule,
+            assignee: self.assignee.clone(),
+            labels: self.labels.clone(),
+            priority: self.priority,
             alternative: self.alternative,
             state: self.state,
         })?))
