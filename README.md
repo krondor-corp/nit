@@ -38,7 +38,7 @@ It needs, on the `PATH` of whatever starts the daemon:
 Then, once:
 
 ```bash
-nit config edit                 # agents, `mux`, repos, their Linear teams and pickup rules
+nit config edit                 # agents, `mux`, repos, and projects' Linear teams and pickup rules
 nit config agent setup          # nit's hooks and MCP server, into Claude Code's config
 nit                             # the terminal UI
 ```
@@ -217,9 +217,9 @@ worker is a session, `nit-<repo>-<branch>`. Attach to one with the
 multiplexer itself. A setup that fails is recorded on the worker with
 what was said, and what it made is kept.
 
-A repo's settings are its section of the config (`nit config edit`),
-beside its Linear team and pickup rules; nothing is read from the repo
-itself:
+A repo's settings are its section of the config (`nit config edit`);
+where its issues are in Linear is a project's (see Linear). Nothing is
+read from the repo itself:
 
 ```toml
 [repos.app]
@@ -404,22 +404,49 @@ environment of the shell that started it.
 ### Several workspaces
 
 One daemon can work in several Linear workspaces: a profile for each,
-with its own key and the team a repo in it is in when it names none.
+with its own key, and the team and pickup rules a project in it has
+when it names none of its own.
 
 ```toml
 [profiles.krondor]
 key_file = "~/.config/nit/linear-krondor"
 team = "KRO"
+pickup = ["opus", "bot"]        # every project in it that lists none
 
 [profiles.work]
 key_file = "~/.config/nit/linear-work"
 team = "WEB"
-
-[repos.nit]
-profile = "krondor"             # the only profile, if left out
 ```
 
-A repo's issues are read, filed and changed with its profile's key, and
+### Projects
+
+A project is where issues are in Linear, apart from where they are
+worked: a profile, a team, a Linear project, and optionally a repo and
+its own pickup rules.
+
+```toml
+[projects.nit]
+profile = "krondor"             # the only profile, if left out
+linear_project = "nit"
+team = "KRO"                    # the profile's, if left out
+repo = "nit"                    # a repo nit knows; left out, it only files
+pickup = ["bot"]                # its own list: replaces the profile's whole
+
+[projects.nit-web]              # a second project, worked in the same repo
+profile = "krondor"
+linear_project = "nit web"
+repo = "nit"
+```
+
+Several projects may name one repo; a project names at most one. One
+whose repo is left out, or is not registered on this machine, files and
+changes issues, but nothing is spawned for it: pickup passes over it,
+and says it is not on this machine. `[repos.<name>]` with a `profile`,
+`team`, `project` or `pickup` is read as a project of the repo's name,
+as it was before there were projects; a name written both ways is
+refused.
+
+A project's issues are read, filed and changed with its profile's key, and
 `me` is that key's owner. A call that names only an issue (`issue get`,
 `issue set`, `issue ls --team`) finds the profile by the issue's team:
 the one the config puts that team in, else the one whose workspace has
@@ -432,7 +459,8 @@ changes.
 nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue get KRO-12           # the issue, what blocks it, and its linked documents in full
 nit issue get                  # the same, for the issue this directory's branch is for
-nit issue new "Add a thing" -d "So that." --rule bot   # file one, for the repo's pickup rule `bot`
+nit issue new "Add a thing" -d "So that." --rule bot   # file one, for its project's pickup rule `bot`
+nit issue new "Plan it" --project plans                # for a project, its repo here or not
 nit issue new "Add a thing" --assignee me --label bot --priority high   # or say what it is filed with
 nit issue set KRO-12 --state canceled                  # change one: only what is named changes
 nit issue set KRO-12 --assignee me --label bot --unlabel docs
@@ -441,20 +469,21 @@ nit issue set KRO-13 --blocked-by KRO-12 --unblocked-by KRO-9
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
 ```
 
-`nit issue new` files an issue for the repo you are in (or `--repo`),
-in its team and project, unstarted. With `--rule` it is filed with what
+`nit issue new` files an issue for a project (`--project`), else the
+project of the repo you are in (or `--repo`), where that repo has one,
+in its team and Linear project, unstarted. With `--rule` it is filed with what
 that pickup rule takes (its labels, a label Linear hasn't got made; its
 assignee; a priority in its range), so the rule's agent starts on it,
 and pickup looks at once; nit refuses when an earlier rule would take
-it first. `--assignee` (`me`, the owner of the repo's Linear key, or one user's
+it first. `--assignee` (`me`, the owner of the project's Linear key, or one user's
 email or name, bot users included), `--label` (repeatable; each one
 Linear has) and `--priority` file it with those, with or without a
 rule: labels add to the rule's, an assignee or priority replaces its
 own. `--blocked-by` (repeatable) names the issues that block it, and
 pickup leaves it until they are all done. One that is wrong is
 refused, and nothing is filed. Agents file
-the same way, with nit's `issue_new` tool, and see the rules with
-`repo_issues`.
+the same way, with nit's `issue_new` tool (`project`, or `repo`), and see
+the rules with `repo_issues`.
 
 `nit issue set` (and `issue_set`) changes an issue after it is filed:
 its `--state` (the team's first state of that type), `--title`,
@@ -475,10 +504,10 @@ contains (`al/kro-12-fix`). That is how an agent reads its own.
 
 ### Picking issues up
 
-A repo can take issues on by itself. In the config (`nit config edit`),
-rules are defined once, by name; each gives the issues it matches to an
-agent. A repo names where its issues are and lists the rules it uses,
-in the order they are tried:
+A project can take issues on by itself. In the config (`nit config
+edit`), rules are defined once, by name; each gives the issues it
+matches to an agent. A project (or its profile, for every project in it
+that lists none) lists the rules it uses, in the order they are tried:
 
 ```toml
 max_workers = 5                      # top of the file; counts only what pickup starts
@@ -499,16 +528,18 @@ any = [
   { assignee = "me" },
 ]
 
-[repos.zim]
+[projects.zim]
 team = "KRO"
-project = "zim"
+linear_project = "zim"
+repo = "zim"
 pickup = ["opus", "bot"]             # the first rule that matches takes the issue
 ```
 
-One rule can be listed by any number of repos. A name with no rule
+One rule can be listed by any number of projects. A name with no rule
 under `[rules]`, or a rule naming an agent that isn't there, is refused
-when the config is read. An entry of `pickup` may also be a rule written
-in place (`[[repos.zim.pickup]]`, as before rules had names); it goes by
+when the config is read. In a repo's own section, an entry of `pickup`
+may also be a rule written in place (`[[repos.zim.pickup]]`, as before
+rules had names); it goes by
 its place in the list, counting from 1.
 
 The conditions on a rule must all hold; `any` lists alternatives of
@@ -523,8 +554,9 @@ the order they sit on the Linear board. A worker you spawn by hand is
 never counted.
 
 ```bash
-nit repo issues [REPO]   # one repo's open issues and pickup rules; changes nothing
-nit issue pickup         # all repos' pickup rules, and what they would do with each unstarted issue
+nit repo issues [REPO]   # its project's open issues and pickup rules; changes nothing
+nit repo issues --project zim   # the same, for a project by name
+nit issue pickup         # all projects' pickup rules, and what they would do with each unstarted issue
 ```
 
 The daemon is what picks up: it looks once a minute.

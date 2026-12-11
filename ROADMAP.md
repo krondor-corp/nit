@@ -47,10 +47,20 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   is a file its harness names, or the daemon's environment, as Linear's
   is.
 - **One daemon, several Linear workspaces** (2026-12-11): a Linear
-  profile is a key and a default team, and a repo is in one. Two
+  profile is a key, a default team and default pickup rules. Two
   daemons on one account were only ever for two keys. Rules defined
-  once by name came with it (KRO-348); projects apart from repos follow
-  (KRO-349, KRO-350, pack `/nit/roadmap/profiles-projects-rules.md`).
+  once by name came with it (KRO-348); declared repos and removing the
+  old places for these settings follow (KRO-352, KRO-350, pack
+  `/nit/roadmap/profiles-projects-rules.md`).
+- **Projects, apart from repos** (2026-12-11, KRO-349): a project is
+  where issues are in Linear (a profile, a team, a Linear project, its
+  own rules or its profile's, never merged), and may name the repo they
+  are worked in, by the name nit knows it by: never found by searching
+  checkouts. Several may share a repo. One with no repo on this machine
+  files and changes issues, is never spawned for, and pickup shows it as
+  away, not failed. Issue procedures take a `project`; a `repo` still
+  works where it has one project. A repo's own Linear settings are read
+  as a project of its name until KRO-350.
 - **Linear, specifically.** No issue-provider layer. Issues and the
   Linear documents they link to are given to agents; nit is not a place
   to write documents. An issue's state is one enum, `IssueState`:
@@ -142,8 +152,9 @@ recorded in the same transaction as the state it sets: a thread's
 history, which its state reduces to (decided 2026-12-04).
 
 **Linear.** A key per workspace: Linear profiles (2026-12-11, KRO-347),
-each a key file and a default team, a repo in one (`profile`) and `me`
-its key's owner; a call naming only an issue finds the profile by its
+each a key file, a default team and default rules, a project in one
+(`profile`) and `me` its key's owner; projects (KRO-349) where issues
+are, each optionally worked in a repo; a call naming only an issue finds the profile by its
 team, refused where two have that team key until one is named
 (`--profile`). With no `[profiles]`, one unnamed profile: `linear_key_file`,
 or `LINEAR_API_KEY`. Issues
@@ -151,7 +162,7 @@ with their documents; a spawn on an issue takes Linear's branch name and
 gives the agent the issue and its documents; any spawn on an issue moves
 it to In Progress (Linear's GitHub integration moves it on from there).
 Pickup: rules defined once by name in the config (`[rules.<name>]`),
-each repo listing the ones it uses in the order they are tried (one
+each project (or its profile) listing the ones it uses in the order they are tried (one
 written in place is still read, named by its number; 2026-12-11),
 eligibility fixed at unstarted and unblocked, the first matching rule
 wins, `max_workers`, board order; `nit issue pickup` shows what the
