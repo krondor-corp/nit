@@ -3,6 +3,21 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.2.0 (2026-12-11)
+
+### Added
+
+- **issue**: Issue new takes an assignee, labels and a priority (#20)
+- **cli**: **breaking**: Align CLI command names with MCP tools (KRO-343) (#21)
+- **threads**: An agent lists its own worker's threads with thread_ls (#23)
+- **issue**: Change an issue after it is filed with `issue set` (#24)
+
+### Fixed
+
+- **config**: Bind installed MCP server to non-default daemon paths (KRO-345) (#26)
+- **worktrees**: Hold a worktree while it is removed, so a delivery cannot resume it (KRO-338) (#27)
+- **threads**: Mark a thread delivered only once it is given (KRO-323) (#25)
+
 ## 0.1.4 (2026-12-10)
 
 ### Fixed
