@@ -410,7 +410,9 @@ pub const LINEAR_KEY: &str = "lin_api_good";
 /// A stand-in for Linear's API, holding these issues and documents (as
 /// Linear would answer them). Its URL. It answers `viewer`, `issues` (by
 /// number and by kind of state), `documents` (by slug id) and
-/// `workflowStates`, changes an issue on `issueUpdate`, and refuses any
+/// `workflowStates`, changes an issue on `issueUpdate`, adds and takes
+/// off what blocks one (a blocker it holds is listed in the state it is
+/// in now), and refuses any
 /// key but [`LINEAR_KEY`]. Filing: the team `KRO`, the project `app`,
 /// the workspace labels `bot` and `docs` (others made on
 /// `issueLabelCreate`), the
@@ -451,6 +453,19 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                                 .is_none_or(|kinds| kinds.contains(&issue["state"]["type"]))
                     })
                     .cloned()
+                    .collect();
+                let all = issues.lock().unwrap().clone();
+                let nodes: Vec<Value> = nodes
+                    .into_iter()
+                    .map(|mut issue| {
+                        for relation in issue["inverseRelations"]["nodes"].as_array_mut().unwrap() {
+                            let blocker = &relation["issue"]["identifier"];
+                            if let Some(now) = all.iter().find(|i| i["identifier"] == *blocker) {
+                                relation["issue"]["state"] = now["state"].clone();
+                            }
+                        }
+                        issue
+                    })
                     .collect();
                 json!({ "issues": { "nodes": nodes } })
             } else if query.contains("query TeamByKey") {
@@ -521,6 +536,7 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 issue["filed"] = input.clone();
                 issues.push(issue);
                 json!({ "issueCreate": { "success": true, "issue": {
+                    "id": format!("uuid-{identifier}"),
                     "identifier": identifier,
                     "url": format!("https://linear.app/k/issue/{identifier}"),
                 } } })
@@ -536,6 +552,35 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                     })
                     .collect();
                 json!({ "workflowStates": { "nodes": nodes } })
+            } else if query.contains("mutation CreateRelation") {
+                let mut issues = issues.lock().unwrap();
+                let blocker = issues
+                    .iter()
+                    .find(|i| i["id"] == variables["issueId"])
+                    .map(|i| i["identifier"].clone())
+                    .unwrap();
+                let blocked = issues
+                    .iter_mut()
+                    .find(|i| i["id"] == variables["relatedIssueId"])
+                    .unwrap();
+                let id = format!(
+                    "rel-{}-{}",
+                    blocker.as_str().unwrap(),
+                    blocked["identifier"].as_str().unwrap()
+                );
+                blocked["inverseRelations"]["nodes"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({ "id": id, "type": "blocks", "issue": { "identifier": blocker, "state": null } }));
+                json!({ "issueRelationCreate": { "success": true } })
+            } else if query.contains("mutation DeleteRelation") {
+                for issue in issues.lock().unwrap().iter_mut() {
+                    issue["inverseRelations"]["nodes"]
+                        .as_array_mut()
+                        .unwrap()
+                        .retain(|relation| relation["id"] != variables["id"]);
+                }
+                json!({ "issueRelationDelete": { "success": true } })
             } else if query.contains("mutation UpdateIssue") {
                 let input = &variables["input"];
                 for issue in issues.lock().unwrap().iter_mut() {
@@ -643,7 +688,7 @@ pub fn linear_issue(identifier: &str, title: &str, description: &str) -> Value {
         "parent": null,
         "labels": { "nodes": [{ "name": "bot" }] },
         "inverseRelations": { "nodes": [
-            { "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "id": "state-done", "name": "Done", "type": "completed" } } }
+            { "id": format!("rel-KRO-1-{identifier}"), "type": "blocks", "issue": { "identifier": "KRO-1", "state": { "id": "state-done", "name": "Done", "type": "completed" } } }
         ] },
         "documents": { "nodes": [] },
     })

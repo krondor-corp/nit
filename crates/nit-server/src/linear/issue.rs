@@ -12,6 +12,8 @@ use super::document::DocumentSlug;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blocker {
     pub id: IssueId,
+    /// Linear's own id for the relation, which taking it off takes.
+    pub relation: String,
     /// Whether it is finished: completed, canceled or duplicate.
     pub done: bool,
 }
@@ -76,6 +78,7 @@ impl TryFrom<RawIssue> for Issue {
             blocked_by.push(Blocker {
                 id: IssueId::parse(&blocker.identifier)
                     .map_err(|_| unreadable("an issue id", &blocker.identifier))?,
+                relation: relation.id.clone(),
                 done: blocker
                     .state
                     .as_ref()

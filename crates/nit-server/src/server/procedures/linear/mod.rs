@@ -12,7 +12,7 @@ use nit_core::names::IssueId;
 
 use super::{Ctx, ProcedureError};
 use crate::linear::client::LinearError;
-use crate::linear::{Document, Issue, KeyError};
+use crate::linear::{Document, Issue, KeyError, Linear};
 
 impl From<KeyError> for ProcedureError {
     fn from(e: KeyError) -> Self {
@@ -87,4 +87,50 @@ fn from_wire(priority: IssuePriority) -> Priority {
         IssuePriority::High => Priority::High,
         IssuePriority::Urgent => Priority::Urgent,
     }
+}
+
+/// The ids `named` names, each once; one that isn't an id is refused,
+/// naming it, as `field`.
+fn issue_ids(field: &str, named: &[String]) -> Result<Vec<IssueId>, ProcedureError> {
+    let mut ids: Vec<IssueId> = Vec::new();
+    for name in named {
+        let id = IssueId::parse(name.trim())
+            .map_err(|e| ProcedureError::InvalidParams(format!("{field}: {e}")))?;
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+/// The issues `named` names, as Linear has them, to block `of` (an
+/// issue not filed yet, if `None`): one that isn't an issue Linear has,
+/// or is `of` itself, is refused, naming it, as `field`.
+async fn blockers(
+    field: &str,
+    named: &[String],
+    of: Option<&IssueId>,
+    linear: &Linear,
+) -> Result<Vec<Issue>, ProcedureError> {
+    let ids = issue_ids(field, named)?;
+    if let Some(of) = of.filter(|of| ids.contains(of)) {
+        return Err(ProcedureError::InvalidParams(format!(
+            "{field}: {of} can't block itself"
+        )));
+    }
+    let mut found = Vec::new();
+    let mut missing = Vec::new();
+    for id in ids {
+        match linear.issue(&id).await? {
+            Some(issue) => found.push(issue),
+            None => missing.push(format!("`{id}`")),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(ProcedureError::Failed(format!(
+            "{field}: no issue {} in Linear",
+            missing.join(", ")
+        )));
+    }
+    Ok(found)
 }

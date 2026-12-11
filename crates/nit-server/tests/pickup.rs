@@ -113,7 +113,7 @@ fn decisions(listed: &Value) -> Vec<(String, String)> {
 async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
     let mut blocked = issue("KRO-5", &["bot"], 0.5);
     blocked["inverseRelations"] = json!({ "nodes": [
-        { "type": "blocks", "issue": { "identifier": "KRO-9", "state": { "id": "state-todo", "name": "Todo", "type": "unstarted" } } }
+        { "id": "rel-9-5", "type": "blocks", "issue": { "identifier": "KRO-9", "state": { "id": "state-todo", "name": "Todo", "type": "unstarted" } } }
     ] });
     let issues = vec![
         issue("KRO-1", &["bot"], 3.0),
@@ -356,6 +356,67 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
     assert_eq!(board["issues"].as_array().unwrap().len(), 5, "{board}");
     // The open states the team has, in order: what a new issue can be in.
     assert_eq!(board["states"], json!(["backlog", "unstarted", "started"]));
+}
+
+#[tokio::test]
+async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_done() {
+    let server = with_rules(vec![], 3, FILING_RULES).await;
+    let first = server
+        .ok("issue_new", json!({ "repo": "app", "title": "First" }))
+        .await;
+    let first = first["identifier"].as_str().unwrap().to_string();
+    let second = server
+        .ok(
+            "issue_new",
+            json!({ "repo": "app", "title": "Second", "rule": 2, "blocked_by": [first] }),
+        )
+        .await;
+    assert_eq!(second["rule"], 2, "{second}");
+    let second = second["identifier"].as_str().unwrap().to_string();
+    let issue = server.ok("issue_get", json!({ "issue": second })).await;
+    assert_eq!(
+        issue["blocked_by"],
+        json!([{ "identifier": first, "done": false }]),
+        "{issue}"
+    );
+
+    let listed = server.ok("pickup_ls", json!({})).await;
+    assert!(
+        decisions(&listed).contains(&(second.clone(), "blocked".to_string())),
+        "{listed}"
+    );
+    let ran = pick_up(&server).await;
+    assert_eq!(ran["started"], json!([]), "{ran}");
+
+    server
+        .ok("issue_set", json!({ "issue": first, "state": "completed" }))
+        .await;
+    let listed = server.ok("pickup_ls", json!({})).await;
+    assert!(
+        decisions(&listed).contains(&(second.clone(), "rule 2 sonnet".to_string())),
+        "{listed}"
+    );
+    let ran = pick_up(&server).await;
+    assert_eq!(ran["started"][0]["issue"], second, "{ran}");
+}
+
+#[tokio::test]
+async fn a_blocker_that_is_not_an_issue_is_refused_naming_it_and_nothing_is_filed() {
+    let server = with_rules(vec![], 3, FILING_RULES).await;
+    for (wrong, names) in [
+        (json!(["KRO-99"]), "no issue `KRO-99`"),
+        (json!(["nope"]), "`nope`"),
+    ] {
+        let refused = server
+            .call(
+                "issue_new",
+                json!({ "repo": "app", "title": "Blocked", "blocked_by": wrong }),
+            )
+            .await;
+        assert!(refused.to_string().contains(names), "{refused}");
+    }
+    let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
+    assert_eq!(board["issues"], json!([]), "{board}");
 }
 
 #[tokio::test]

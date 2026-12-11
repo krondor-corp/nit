@@ -26,6 +26,7 @@ query ListIssues($filter: IssueFilter, $first: Int) {
       labels { nodes { name } }
       inverseRelations {
         nodes {
+          id
           type
           issue { identifier state { type } }
         }

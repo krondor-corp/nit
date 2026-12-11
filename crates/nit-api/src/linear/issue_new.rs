@@ -43,6 +43,10 @@ pub struct IssueNew {
     /// if left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternative: Option<usize>,
+    /// The issues that block it: `KRO-12`. Each must be an issue Linear
+    /// has. Pickup leaves it until they are all done.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked_by: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

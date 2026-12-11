@@ -6,7 +6,7 @@ use serde_json::Value;
 use nit_api::linear::IssueInfo;
 use nit_core::names::IssueId;
 
-use super::{from_wire, Found};
+use super::{blockers, from_wire, issue_ids, Found};
 use crate::linear::IssueChange;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -33,7 +33,9 @@ impl Procedure for IssueSet {
          type. `assignee` is `me` (whoever the daemon's Linear key is), `none`, or one user's \
          email or name, bot users included. `add_labels` and `remove_labels` must each be a \
          label Linear has; the issue's other labels stay. `priority` is none, low, medium, \
-         high or urgent. A wrong one is refused, naming it, and the issue is left as it was. \
+         high or urgent. `blocked_by` adds issues that block it (`KRO-12`), each one Linear \
+         has and not this one; `unblocked_by` takes off ones that do; what else blocks it \
+         stays. A wrong one is refused, naming it, and the issue is left as it was. \
          Returns the issue as it now stands."
     }
 
@@ -69,10 +71,36 @@ impl Procedure for IssueSet {
                 "`{both}` is both added and removed"
             )));
         }
+        let unblocked_by = issue_ids("unblocked_by", &self.unblocked_by)?;
         let linear = ctx.state.linear().await?;
         let Some(issue) = linear.issue(&id).await? else {
             return Err(ProcedureError::Failed(format!("no issue `{id}` in Linear")));
         };
+        let blocked_by = blockers("blocked_by", &self.blocked_by, Some(&id), &linear).await?;
+        if let Some(both) = blocked_by
+            .iter()
+            .find(|blocker| unblocked_by.contains(&blocker.id))
+        {
+            return Err(ProcedureError::InvalidParams(format!(
+                "{} is both added and taken off as a blocker",
+                both.id
+            )));
+        }
+        let mut unblocked = Vec::new();
+        for gone in &unblocked_by {
+            let Some(blocker) = issue.blocked_by.iter().find(|b| b.id == *gone) else {
+                return Err(ProcedureError::InvalidParams(format!(
+                    "unblocked_by: {gone} doesn't block {id}"
+                )));
+            };
+            unblocked.push(blocker.relation.clone());
+        }
+        // One that blocks it already is left as it is.
+        let blocked_by = blocked_by
+            .into_iter()
+            .filter(|blocker| !issue.blocked_by.iter().any(|b| b.id == blocker.id))
+            .map(|blocker| blocker.uuid)
+            .collect();
         let assignee = match self.assignee.as_deref().map(str::trim) {
             None => None,
             Some("") => {
@@ -92,6 +120,8 @@ impl Procedure for IssueSet {
             priority: self.priority.map(from_wire),
             add_labels,
             remove_labels,
+            blocked_by,
+            unblocked,
         };
         linear.change(&issue, &change).await?;
         let (issue, documents) = Found::find(ctx, &id).await?;

@@ -285,6 +285,23 @@ async fn a_wrong_assignee_label_or_state_is_refused_naming_it_and_the_issue_is_u
             "`triage`",
         ),
         (json!({ "state": "closed" }), "`closed`"),
+        (
+            json!({ "blocked_by": ["KRO-12", "KRO-99"], "state": "canceled" }),
+            "no issue `KRO-99`",
+        ),
+        (json!({ "blocked_by": ["nope"] }), "`nope`"),
+        (
+            json!({ "blocked_by": ["kro-13"] }),
+            "KRO-13 can't block itself",
+        ),
+        (
+            json!({ "unblocked_by": ["KRO-12"], "title": "New" }),
+            "KRO-12 doesn't block KRO-13",
+        ),
+        (
+            json!({ "blocked_by": ["KRO-12"], "unblocked_by": ["KRO-12"] }),
+            "both added and taken off",
+        ),
         (json!({}), "nothing to change"),
     ] {
         let mut call = wrong.clone();
@@ -304,5 +321,51 @@ async fn a_wrong_assignee_label_or_state_is_refused_naming_it_and_the_issue_is_u
     assert!(
         missing.to_string().contains("no issue `KRO-99`"),
         "{missing}"
+    );
+}
+
+#[tokio::test]
+async fn an_issue_set_blocked_lists_its_blocker_and_keeps_its_others_until_one_is_taken_off() {
+    let server = connected().await;
+    let blocked = server
+        .ok(
+            "issue_set",
+            json!({ "issue": "KRO-13", "blocked_by": ["KRO-12"] }),
+        )
+        .await;
+    let both = json!([
+        { "identifier": "KRO-1", "done": true },
+        { "identifier": "KRO-12", "done": false },
+    ]);
+    assert_eq!(blocked["blocked_by"], both, "{blocked}");
+    assert_eq!(blocked["labels"], json!(["bot"]));
+    let read = server.ok("issue_get", json!({ "issue": "KRO-13" })).await;
+    assert_eq!(read["blocked_by"], both);
+
+    // Said again, it is still blocked once.
+    let again = server
+        .ok(
+            "issue_set",
+            json!({ "issue": "KRO-13", "blocked_by": ["KRO-12"] }),
+        )
+        .await;
+    assert_eq!(again["blocked_by"], both, "{again}");
+
+    // Taken off: the other stays, and KRO-12 is as it was.
+    let unblocked = server
+        .ok(
+            "issue_set",
+            json!({ "issue": "KRO-13", "unblocked_by": ["KRO-12"] }),
+        )
+        .await;
+    assert_eq!(
+        unblocked["blocked_by"],
+        json!([{ "identifier": "KRO-1", "done": true }]),
+        "{unblocked}"
+    );
+    let other = server.ok("issue_get", json!({ "issue": "KRO-12" })).await;
+    assert_eq!(
+        other["blocked_by"],
+        json!([{ "identifier": "KRO-1", "done": true }])
     );
 }

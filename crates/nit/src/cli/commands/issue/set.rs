@@ -36,6 +36,13 @@ pub struct Set {
     /// Its priority: none, low, medium, high or urgent
     #[arg(long)]
     pub priority: Option<IssuePriority>,
+    /// An issue that blocks it, to add: KRO-12; repeat it for more. What
+    /// else blocks it stays
+    #[arg(long = "blocked-by")]
+    pub blocked_by: Vec<String>,
+    /// An issue that blocks it, to take off; repeat it for more
+    #[arg(long = "unblocked-by")]
+    pub unblocked_by: Vec<String>,
 }
 
 impl Op for Set {
@@ -57,6 +64,8 @@ impl Op for Set {
             add_labels: self.add_labels.clone(),
             remove_labels: self.remove_labels.clone(),
             priority: self.priority,
+            blocked_by: self.blocked_by.clone(),
+            unblocked_by: self.unblocked_by.clone(),
         })?))
     }
 }
