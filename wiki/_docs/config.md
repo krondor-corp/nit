@@ -51,8 +51,9 @@ on_create = "npm install"        # run in a new worktree, after the copy
 agent = "opus"                   # which agent works on this repo
 team = "KRO"                     # its Linear team
 project = "app"                  # and project
+pickup = ["bot"]                 # its rules, by name: see Linear and pickup
 
-[[repos.app.pickup]]             # see Linear and pickup
+[rules.bot]                      # a pickup rule, defined once
 agent = "opus"
 labels = ["bot"]
 ```

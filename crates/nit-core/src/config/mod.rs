@@ -30,8 +30,13 @@
 //! args = ["--verbose"]                # added to every start
 //! env = { FOO = "bar" }               # set for the session
 //!
-//! [repos.zim]                         # see `pickup`
+//! [rules.bot]                         # see `pickup`
+//! agent = "opus"
+//! labels = ["bot"]
+//!
+//! [repos.zim]
 //! team = "KRO"
+//! pickup = ["bot"]
 //! ```
 //!
 //! With no harnesses listed there is one, `claude`. With no agents listed
@@ -55,7 +60,7 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
-use crate::names::{AgentName, HarnessName, RepoName};
+use crate::names::{AgentName, HarnessName, RepoName, RuleName};
 use crate::sh;
 
 pub use agent::{Agent, Effort};
@@ -63,8 +68,8 @@ pub use harness::{Harness, HarnessError, Provider, ProviderError, Session, Versi
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
 pub use pickup::{
-    Assign, Candidate, Conditions, Meets, Person, Pickup, Priority, RepoConfig, Rule,
-    DEFAULT_MAX_WORKERS,
+    Assign, Attach, Attached, Candidate, Conditions, Meets, Person, Pickup, Priority, RepoConfig,
+    Rule, DEFAULT_MAX_WORKERS,
 };
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
@@ -115,7 +120,8 @@ struct File {
     max_workers: Option<u32>,
     linear_key_file: Option<PathBuf>,
     mux: Option<MuxKind>,
-    repos: BTreeMap<RepoName, RepoConfig>,
+    rules: BTreeMap<RuleName, Rule>,
+    repos: BTreeMap<RepoName, RepoConfig<Attach>>,
 }
 
 /// A multiplexer nit can put workers' sessions in.
@@ -304,7 +310,22 @@ impl Config {
                     .to_string(),
             ));
         }
-        for (repo, rules) in &file.repos {
+        for (name, rule) in &file.rules {
+            if name.is_number() {
+                return Err(invalid(format!(
+                    "rules.{name}: a rule's name is not a number: a number names a rule \
+                     written in place in a repo's `pickup`"
+                )));
+            }
+            if !agents.contains_key(&rule.agent) {
+                return Err(invalid(format!(
+                    "rules.{name}: there is no agent `{}`",
+                    rule.agent
+                )));
+            }
+        }
+        let mut repos = BTreeMap::new();
+        for (repo, rules) in file.repos {
             // Copied from the repo's root into a worktree: a path that is
             // absolute, or climbs out, would be copied onto itself or
             // written somewhere else.
@@ -326,12 +347,15 @@ impl Config {
                     "repos.{repo}: there is no agent `{agent}`"
                 )));
             }
-            for (at, rule) in rules.pickup.iter().enumerate() {
-                let which = format!("repos.{repo}.pickup, rule {}", at + 1);
-                if !agents.contains_key(&rule.agent) {
+            let rules = rules
+                .attach(&file.rules)
+                .map_err(|why| invalid(format!("repos.{repo}.pickup: {why}")))?;
+            for attached in &rules.pickup {
+                let which = format!("repos.{repo}.pickup, rule {}", attached.name);
+                if !agents.contains_key(&attached.rule.agent) {
                     return Err(invalid(format!(
                         "{which}: there is no agent `{}`",
-                        rule.agent
+                        attached.rule.agent
                     )));
                 }
                 if rules.team.is_none() {
@@ -340,10 +364,11 @@ impl Config {
                     )));
                 }
             }
+            repos.insert(repo, rules);
         }
         let pickup = Pickup {
             max_workers: file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
-            repos: file.repos,
+            repos,
         };
         let linear_key_file = match file.linear_key_file {
             Some(file) => Some(
@@ -608,6 +633,34 @@ mod tests {
         assert!(no_agent.contains("no agent `gpt`"), "{no_agent}");
         let typo = "[repos.app]\nteam = \"KRO\"\n[[repos.app.pickup]]\nagent = \"claude\"\nlabel = [\"x\"]\n";
         assert!(parse(typo).is_err());
+    }
+
+    #[test]
+    fn a_rule_defined_once_by_name_is_attached_to_any_number_of_repos() {
+        let config = parse(
+            "[rules.bot]\nagent = \"claude\"\nlabels = [\"bot\"]\n\
+             [repos.app]\nteam = \"KRO\"\npickup = [\"bot\"]\n\
+             [repos.api]\nteam = \"KRO\"\npickup = [\"bot\"]\n",
+        )
+        .unwrap();
+        for repo in ["app", "api"] {
+            let repo = config.repo(&RepoName::parse(repo).unwrap());
+            let names: Vec<&str> = repo.pickup.iter().map(|a| a.name.as_str()).collect();
+            assert_eq!(names, ["bot"]);
+        }
+
+        let said = |text: &str| parse(text).unwrap_err().to_string();
+        let missing = said("[repos.app]\nteam = \"KRO\"\npickup = [\"bot\"]\n");
+        assert!(missing.contains("no rule `bot`"), "{missing}");
+        let no_agent = said("[rules.bot]\nagent = \"gpt\"\n");
+        assert!(
+            no_agent.contains("rules.bot: there is no agent `gpt`"),
+            "{no_agent}"
+        );
+        let number = said("[rules.2]\nagent = \"claude\"\n");
+        assert!(number.contains("not a number"), "{number}");
+        let typo = said("[rules.bot]\nagent = \"claude\"\nlabel = [\"x\"]\n");
+        assert!(typo.contains("label"), "{typo}");
     }
 
     #[test]

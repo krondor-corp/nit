@@ -12,6 +12,7 @@ mod commit_id;
 mod harness_name;
 mod issue_id;
 mod repo_name;
+mod rule_name;
 mod team_key;
 
 pub use agent_name::{AgentName, AgentNameError};
@@ -20,4 +21,5 @@ pub use commit_id::{CommitId, CommitIdError};
 pub use harness_name::{HarnessName, HarnessNameError};
 pub use issue_id::{IssueId, IssueIdError};
 pub use repo_name::{RepoName, RepoNameError};
+pub use rule_name::{RuleName, RuleNameError};
 pub use team_key::{TeamKey, TeamKeyError};

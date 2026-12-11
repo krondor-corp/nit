@@ -351,7 +351,7 @@ fn a_new_issue_asks_its_state_and_rule_then_opens_your_editor_on_its_header() {
     let mut app = app();
     let board: PickupRepo = serde_json::from_value(json!({
         "repo": "app", "issues": [],
-        "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "bot", "alternatives": 0 }],
+        "rules": [{ "rule": "1", "agent": "opus", "draft": false, "says": "bot", "alternatives": 0 }],
         "states": ["backlog", "unstarted"],
     }))
     .unwrap();

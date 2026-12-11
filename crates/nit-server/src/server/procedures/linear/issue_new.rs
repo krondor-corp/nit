@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use nit_api::linear::{IssueNewOutput, IssueState};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
-use nit_core::names::RepoName;
+use nit_core::names::{RepoName, RuleName};
 
 use super::{blockers, from_wire};
 use crate::linear::NewIssue;
@@ -23,8 +23,8 @@ impl Procedure for IssueNew {
          `assignee` is `me` (whoever the daemon's Linear key is) or one user's email or name, \
          bot users included; `labels` must each be one Linear has; `priority` is none, low, \
          medium, high or urgent. A wrong one is refused and nothing is filed. \
-         Name one of the repo's pickup rules (`rule`, counting from 1, as repo_issues lists \
-         them) and it is filed with what that rule takes (its labels, assignee and priority; \
+         Name one of the repo's pickup rules (`rule`, by the name repo_issues lists it by) \
+         and it is filed with what that rule takes (its labels, assignee and priority; \
          a label of the rule's that Linear hasn't got is made), so the rule's agent starts on \
          it: pickup looks at once. `labels` add to the rule's; `assignee` and `priority` \
          replace its own. Leave `rule` out for an issue no rule is asked to take. \
@@ -55,15 +55,20 @@ impl Procedure for IssueNew {
                 "repos.{name} has no Linear `team`"
             )));
         };
-        let rule = match self.rule {
+        let wanted = self.rule.as_deref().map(RuleName::parse).transpose()?;
+        let rule = match &wanted {
             Some(n) => {
-                let rule = repo.pickup.get(n.wrapping_sub(1)).ok_or_else(|| {
-                    ProcedureError::InvalidParams(format!(
-                        "rule: {name} has {} pickup rules, not {n}",
-                        repo.pickup.len()
-                    ))
+                let attached = repo.rule(n).ok_or_else(|| {
+                    let names: Vec<&str> = repo.pickup.iter().map(|a| a.name.as_str()).collect();
+                    ProcedureError::InvalidParams(match names.is_empty() {
+                        true => format!("rule: {name} has no pickup rules"),
+                        false => format!(
+                            "rule: {name} has no pickup rule `{n}`: it has {}",
+                            names.join(", ")
+                        ),
+                    })
                 })?;
-                rule.to_meet(self.alternative).map_err(|why| {
+                attached.rule.to_meet(self.alternative).map_err(|why| {
                     ProcedureError::InvalidParams(format!("rule {n} can't be met: {why}"))
                 })?
             }
@@ -122,17 +127,18 @@ impl Procedure for IssueNew {
         let unstarted = self
             .state
             .is_none_or(|state| state == IssueState::Unstarted);
-        if let (Some(n), Some(state), false) = (self.rule, self.state, unstarted) {
+        if let (Some(n), Some(state), false) = (&wanted, self.state, unstarted) {
             return Err(ProcedureError::InvalidParams(format!(
                 "rule {n}: pickup only takes an unstarted issue, and `{state}` isn't unstarted"
             )));
         }
         let taken = repo.rule_for(&candidate).filter(|_| unstarted);
-        match (self.rule, &taken) {
-            (Some(wanted), Some((first, _))) if *first != wanted => {
+        match (&wanted, taken) {
+            (Some(wanted), Some(first)) if &first.name != wanted => {
                 return Err(ProcedureError::failed(format!(
-                    "rule {first} comes first and would take it from rule {wanted}: \
-                     its conditions overlap"
+                    "rule {} comes first and would take it from rule {wanted}: \
+                     its conditions overlap",
+                    first.name
                 )));
             }
             (Some(wanted), None) => {
@@ -167,8 +173,8 @@ impl Procedure for IssueNew {
         Ok(IssueNewOutput {
             identifier: filed.identifier,
             url: filed.url,
-            rule: taken.as_ref().map(|(n, _)| *n),
-            agent: taken.map(|(_, rule)| rule.agent.to_string()),
+            rule: taken.map(|taken| taken.name.to_string()),
+            agent: taken.map(|taken| taken.rule.agent.to_string()),
         })
     }
 }

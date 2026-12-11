@@ -1,7 +1,7 @@
 //! `issue_new` wire contract: method name, input, and output.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{IssuePriority, IssueState};
 use crate::Method;
@@ -16,14 +16,19 @@ pub struct IssueNew {
     /// Markdown.
     #[serde(default)]
     pub description: String,
-    /// The repo's pickup rule it is for, counting from 1, as `repo_issues`
-    /// lists them: it is filed with what that rule takes (labels,
+    /// The repo's pickup rule it is for, by the name `repo_issues` lists
+    /// it by (a rule written in place in the repo's list goes by its
+    /// number there, counting from 1): it is filed with what that rule takes (labels,
     /// assignee, priority), so the rule's agent starts on it, and pickup
     /// looks at once; `labels` add to the rule's, and `assignee` and
     /// `priority` replace its own. Left out: an issue no rule is asked to
     /// take.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rule: Option<usize>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "name_or_number"
+    )]
+    pub rule: Option<String>,
     /// Its state; `unstarted` if left out. It is filed in the team's
     /// first state of that type. Pickup only takes an unstarted issue,
     /// so a rule needs one.
@@ -54,15 +59,48 @@ pub struct IssueNewOutput {
     /// `KRO-12`.
     pub identifier: String,
     pub url: String,
-    /// The rule that takes it, counting from 1, if one does.
+    /// The name of the rule that takes it, if one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rule: Option<usize>,
+    pub rule: Option<String>,
     /// The agent that rule gives it to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
 }
 
+/// A rule's name, or the number a rule written in place goes by, which
+/// callers from before rules had names send as a number.
+fn name_or_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either {
+        Name(String),
+        Number(u64),
+    }
+    Ok(
+        Option::<Either>::deserialize(deserializer)?.map(|either| match either {
+            Either::Name(name) => name,
+            Either::Number(n) => n.to_string(),
+        }),
+    )
+}
+
 impl Method for IssueNew {
     const NAME: &'static str = NAME;
     type Output = IssueNewOutput;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_is_named_or_numbered() {
+        let by = |rule: &str| {
+            let raw = format!(r#"{{"repo": "app", "title": "t", "rule": {rule}}}"#);
+            serde_json::from_str::<IssueNew>(&raw).unwrap().rule
+        };
+        assert_eq!(by(r#""opus""#).as_deref(), Some("opus"));
+        assert_eq!(by("2").as_deref(), Some("2"));
+        assert_eq!(by("null"), None);
+    }
 }

@@ -349,7 +349,7 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
         "repo": "app",
         "issues": [
             { "identifier": "KRO-1", "title": "add multiply", "state": "unstarted",
-              "decision": "take", "rule": 1, "agent": "opus" },
+              "decision": "take", "rule": "1", "agent": "opus" },
             { "identifier": "KRO-2", "title": "refactor greet", "state": "unstarted",
               "decision": "blocked", "blocked_by": ["KRO-9"] },
             { "identifier": "KRO-3", "title": "someday", "state": "backlog",
@@ -441,7 +441,7 @@ fn a_new_issue_s_wizard_shows_the_team_s_states_then_the_rules_and_none() {
     let mut app = app();
     let board = serde_json::from_value(json!({
         "repo": "app", "issues": [],
-        "rules": [{ "rule": 1, "agent": "opus", "draft": false, "says": "any issue", "alternatives": 0 }],
+        "rules": [{ "rule": "1", "agent": "opus", "draft": false, "says": "any issue", "alternatives": 0 }],
         "states": ["backlog", "unstarted"],
     }))
     .unwrap();

@@ -17,7 +17,7 @@ use uuid::Uuid;
 use nit_api::linear::IssueState;
 use nit_api::workers::{PrMode, WorkerSpawn};
 use nit_core::config::{Candidate, Priority, RepoConfig};
-use nit_core::names::{AgentName, Branch, IssueId, RepoName};
+use nit_core::names::{AgentName, Branch, IssueId, RepoName, RuleName};
 
 use crate::linear::{Issue, IssueFilter};
 use crate::repos::Repo;
@@ -28,9 +28,9 @@ use crate::worktrees::Worktree;
 /// What would happen to an issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// A rule takes it: which one (counting from 1), and for which agent.
+    /// A rule takes it: which one, by name, and for which agent.
     Take {
-        rule: usize,
+        rule: RuleName,
         agent: AgentName,
         /// Its worker's PR opens as a draft.
         draft: bool,
@@ -138,10 +138,10 @@ impl Surveyed {
                     me: &me.id,
                 };
                 match rules.rule_for(&candidate) {
-                    Some((rule, taken_by)) => Decision::Take {
-                        rule,
-                        agent: taken_by.agent.clone(),
-                        draft: taken_by.draft,
+                    Some(taken) => Decision::Take {
+                        rule: taken.name.clone(),
+                        agent: taken.rule.agent.clone(),
+                        draft: taken.rule.draft,
                     },
                     None => Decision::NoRule,
                 }

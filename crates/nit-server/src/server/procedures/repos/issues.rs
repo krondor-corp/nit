@@ -21,7 +21,8 @@ impl Procedure for RepoIssues {
          team and project its config names, in board order. Each says what pickup would do \
          with it: a rule takes it (which, for which agent), it is blocked, nit already tracks \
          a worktree for it, no rule matches, or it is not unstarted and so never picked up. \
-         A repo Linear can't be read for says why in `error`."
+         Also the repo's pickup rules, each by its name (`rule` on issue_new takes it), in the \
+         order they are tried. A repo Linear can't be read for says why in `error`."
     }
 
     fn input_schema() -> Value {

@@ -68,9 +68,7 @@ impl Compose {
     /// `chosen`, then room for its description; below the scissors, what
     /// its state and rule can be.
     pub fn issue_template(chosen: &Chosen, heading: &str, can_be: &str) -> String {
-        let rule = chosen
-            .rule
-            .map_or("none".to_string(), |rule| rule.to_string());
+        let rule = chosen.rule.as_deref().unwrap_or("none");
         let state = chosen.state.map(IssueState::as_str).unwrap_or_default();
         format!(
             "---\ntitle: \nstate: {state}\nrule: {rule}\n---\n{}",
@@ -94,8 +92,8 @@ pub struct IssueText {
     pub title: String,
     /// Unstarted if left empty.
     pub state: Option<IssueState>,
-    /// The pickup rule, counting from 1; none if `none` or empty.
-    pub rule: Option<usize>,
+    /// The pickup rule, by name; none if `none` or empty.
+    pub rule: Option<String>,
     pub description: String,
 }
 
@@ -127,16 +125,9 @@ impl IssueText {
                         text.state = Some(value.parse().map_err(|e| format!("state: {e}"))?);
                     }
                     "rule" => {
-                        let number: String =
-                            value.chars().take_while(char::is_ascii_digit).collect();
-                        text.rule = match (value, number.parse()) {
-                            ("" | "none", _) => None,
-                            (_, Ok(n)) => Some(n),
-                            (other, Err(_)) => {
-                                return Err(format!(
-                                    "rule: `{other}` is neither a rule's number nor none"
-                                ))
-                            }
+                        text.rule = match value.split_whitespace().next() {
+                            None | Some("none") => None,
+                            Some(name) => Some(name.to_string()),
                         };
                     }
                     _ => {}
@@ -173,10 +164,10 @@ mod tests {
     fn a_new_issue_is_its_header_then_its_description() {
         let chosen = Chosen {
             state: Some(IssueState::Unstarted),
-            rule: Some(1),
+            rule: Some("opus".into()),
         };
-        let template = Compose::issue_template(&chosen, "New issue · app", "rule: none, 1");
-        assert!(template.starts_with("---\ntitle: \nstate: unstarted\nrule: 1\n---\n"));
+        let template = Compose::issue_template(&chosen, "New issue · app", "rule: none, opus");
+        assert!(template.starts_with("---\ntitle: \nstate: unstarted\nrule: opus\n---\n"));
         let written = template
             .replacen("title: ", "title: Add a thing", 1)
             .replacen("---\n\n", "---\n\nSo that.\n\n", 1);
@@ -186,7 +177,7 @@ mod tests {
             Ok(IssueText {
                 title: "Add a thing".into(),
                 state: Some(IssueState::Unstarted),
-                rule: Some(1),
+                rule: Some("opus".into()),
                 description: "So that.".into(),
             })
         );
@@ -196,7 +187,8 @@ mod tests {
         );
         let plain = IssueText::read("# A thing\n\nwhy").unwrap();
         assert_eq!((plain.title.as_str(), plain.rule), ("A thing", None));
-        assert!(IssueText::read("---\ntitle: x\nrule: two\n---").is_err());
+        let numbered = IssueText::read("---\ntitle: x\nrule: 2 → opus\n---").unwrap();
+        assert_eq!(numbered.rule.as_deref(), Some("2"));
         assert!(IssueText::read("---\ntitle: x\nstate: Todo\n---").is_err());
     }
 
