@@ -13,7 +13,8 @@ pub const NAME: &str = "issue_new";
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct IssueNew {
     /// The project it is for, as the config names it. Its repo need not
-    /// be on this machine.
+    /// be on this machine. A worker naming neither this nor `repo` files
+    /// in its own project, and may name only one of its own profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     /// A registered repo, for its project, where it has one: what to

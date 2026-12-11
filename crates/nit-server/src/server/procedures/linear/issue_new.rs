@@ -8,7 +8,7 @@ use nit_api::linear::{IssueNewOutput, IssueState};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
 use nit_core::names::RuleName;
 
-use super::{blockers, from_wire, project_of};
+use super::{blockers, from_wire, project_for, Lane};
 use crate::linear::NewIssue;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::tasks::PickUp;
@@ -20,7 +20,9 @@ impl Procedure for IssueNew {
     fn description() -> &'static str {
         "Files a Linear issue for a project, in the team and Linear project its config names, \
          unstarted: the `project` named, or the one project of the `repo` named (a repo with \
-         several says to name one). The project's repo need not be on this machine. \
+         several says to name one). A worker naming neither files in its own project, and may \
+         name only a project of its own Linear profile. The project's repo need not be on \
+         this machine. \
          `assignee` is `me` (whoever the key of the project's Linear profile is) or one user's email or name, \
          bot users included; `labels` must each be one Linear has; `priority` is none, low, \
          medium, high or urgent. A wrong one is refused and nothing is filed. \
@@ -44,7 +46,13 @@ impl Procedure for IssueNew {
             ));
         }
         let config = ctx.state.config().await.map_err(ProcedureError::failed)?;
-        let project = project_of(&config, self.project.as_deref(), self.repo.as_deref())?;
+        let lane = Lane::of(ctx, &config).await?;
+        let project = project_for(
+            &config,
+            lane.as_ref(),
+            self.project.as_deref(),
+            self.repo.as_deref(),
+        )?;
         let name = &project.name;
         let wanted = self.rule.as_deref().map(RuleName::parse).transpose()?;
         let rule = match &wanted {
