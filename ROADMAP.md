@@ -49,8 +49,9 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
 - **One daemon, several Linear workspaces** (2026-12-11): a Linear
   profile is a key, a default team and default pickup rules. Two
   daemons on one account were only ever for two keys. Rules defined
-  once by name came with it (KRO-348); declared repos and removing the
-  old places for these settings follow (KRO-352, KRO-350, pack
+  once by name came with it (KRO-348), then repos declared in the
+  config (KRO-352) and projects (KRO-349); removing the old places for
+  these settings follows (KRO-350, pack
   `/nit/roadmap/profiles-projects-rules.md`).
 - **Projects, apart from repos** (2026-12-11, KRO-349): a project is
   where issues are in Linear (a profile, a team, a Linear project, its
