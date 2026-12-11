@@ -15,6 +15,11 @@ pub struct Ls {
     #[arg(short, long)]
     pub team: String,
 
+    /// The Linear profile the team is in: needed only where more than one has
+    /// a team of that key
+    #[arg(long)]
+    pub profile: Option<String>,
+
     /// Only this project (repeatable)
     #[arg(short, long = "project")]
     pub projects: Vec<String>,
@@ -78,6 +83,7 @@ impl Op for Ls {
     fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
         Ok(Output(ctx.client.call(&IssueLs {
             team: self.team.clone(),
+            profile: self.profile.clone(),
             projects: self.projects.clone(),
             labels: self.labels.clone(),
             states: self.states.clone(),

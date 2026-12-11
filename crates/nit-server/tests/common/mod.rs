@@ -386,6 +386,12 @@ pub fn linear_users() -> Vec<Value> {
 /// What was asked of the stand-in Linear at `url` when `identifier`
 /// was filed: the input to `issueCreate`, with Linear's ids.
 pub async fn filed_in_linear(url: &str, identifier: &str) -> Value {
+    filed_in(url, LINEAR_KEY, identifier).await
+}
+
+/// What was asked of the stand-in Linear at `url`, as `key` sees it, when
+/// `identifier` was filed.
+pub async fn filed_in(url: &str, key: &str, identifier: &str) -> Value {
     let number: i64 = identifier.rsplit('-').next().unwrap().parse().unwrap();
     let body = json!({
         "query": "query ListIssues",
@@ -393,7 +399,7 @@ pub async fn filed_in_linear(url: &str, identifier: &str) -> Value {
     });
     let answer: Value = reqwest::Client::new()
         .post(url)
-        .header(AUTHORIZATION, LINEAR_KEY)
+        .header(AUTHORIZATION, key)
         .json(&body)
         .send()
         .await
@@ -407,6 +413,25 @@ pub async fn filed_in_linear(url: &str, identifier: &str) -> Value {
 /// The key the stand-in Linear accepts.
 pub const LINEAR_KEY: &str = "lin_api_good";
 
+/// One Linear workspace, as the stand-in plays it: the key it takes, who
+/// that key is, and its teams' keys (the first is where it files).
+#[derive(Clone)]
+pub struct Workspace {
+    pub key: &'static str,
+    pub viewer: Value,
+    pub teams: Vec<&'static str>,
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self {
+            key: LINEAR_KEY,
+            viewer: json!({ "id": "u-me", "name": "Ada", "email": "ada@example.com" }),
+            teams: vec!["KRO"],
+        }
+    }
+}
+
 /// A stand-in for Linear's API, holding these issues and documents (as
 /// Linear would answer them). Its URL. It answers `viewer`, `issues` (by
 /// number and by kind of state), `documents` (by slug id) and
@@ -419,6 +444,11 @@ pub const LINEAR_KEY: &str = "lin_api_good";
 /// users of [`linear_users`], and `issueCreate` adding an issue it then
 /// lists.
 pub async fn linear(issues: Value, documents: Value) -> String {
+    linear_in(Workspace::default(), issues, documents).await
+}
+
+/// [`linear`], as `workspace`.
+pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) -> String {
     let issues = Arc::new(std::sync::Mutex::new(issues.as_array().cloned().unwrap()));
     let labels = Arc::new(std::sync::Mutex::new(vec![
         json!({ "id": "label-bot", "name": "bot", "team": null }),
@@ -428,16 +458,17 @@ pub async fn linear(issues: Value, documents: Value) -> String {
         let issues = issues.clone();
         let labels = labels.clone();
         let documents = documents.clone();
+        let workspace = workspace.clone();
         async move {
             let key = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok());
-            if key != Some(LINEAR_KEY) {
+            if key != Some(workspace.key) {
                 return axum::Json(json!({ "errors": [{ "message": "Authentication required" }] }));
             }
             let query = body["query"].as_str().unwrap_or_default();
             let variables = &body["variables"];
             let filter = &variables["filter"];
             let data = if query.contains("query Viewer") {
-                json!({ "viewer": { "id": "u-me", "name": "Ada", "email": "ada@example.com" } })
+                json!({ "viewer": workspace.viewer })
             } else if query.contains("query ListIssues") {
                 let number = filter["number"]["eq"].as_i64();
                 let kinds = filter["state"]["type"]["in"].as_array().cloned();
@@ -469,8 +500,10 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                     .collect();
                 json!({ "issues": { "nodes": nodes } })
             } else if query.contains("query TeamByKey") {
-                let found = variables["key"] == "KRO";
-                json!({ "teams": { "nodes": if found { json!([{ "id": "team-kro" }]) } else { json!([]) } } })
+                let key = variables["key"].as_str().unwrap_or_default();
+                let found = workspace.teams.contains(&key);
+                let id = format!("team-{}", key.to_lowercase());
+                json!({ "teams": { "nodes": if found { json!([{ "id": id }]) } else { json!([]) } } })
             } else if query.contains("query ProjectByName") {
                 let found = variables["name"] == "app";
                 json!({ "projects": { "nodes": if found { json!([{ "id": "project-app" }]) } else { json!([]) } } })
@@ -512,7 +545,7 @@ pub async fn linear(issues: Value, documents: Value) -> String {
             } else if query.contains("mutation CreateIssue") {
                 let input = &variables["input"];
                 let mut issues = issues.lock().unwrap();
-                let identifier = format!("KRO-{}", 100 + issues.len());
+                let identifier = format!("{}-{}", workspace.teams[0], 100 + issues.len());
                 let names: Vec<Value> = input["labelIds"]
                     .as_array()
                     .unwrap()
@@ -639,6 +672,40 @@ pub async fn linear(issues: Value, documents: Value) -> String {
                 json!({ "documents": { "nodes": nodes } })
             };
             axum::Json(json!({ "data": data }))
+        }
+    };
+    let app = Router::new().route("/graphql", axum::routing::post(answer));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{address}/graphql")
+}
+
+/// One URL for Linear that passes each request to the stand-in at the
+/// URL `by_key` gives for its key: several workspaces, one API.
+pub async fn linear_by_key(by_key: Vec<(&'static str, String)>) -> String {
+    let answer = move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+        let by_key = by_key.clone();
+        async move {
+            let key = headers
+                .get(AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            let Some((_, url)) = by_key.iter().find(|(k, _)| *k == key) else {
+                return axum::Json(json!({ "errors": [{ "message": "Authentication required" }] }));
+            };
+            let answer: Value = reqwest::Client::new()
+                .post(url)
+                .header(AUTHORIZATION, key)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            axum::Json(answer)
         }
     };
     let app = Router::new().route("/graphql", axum::routing::post(answer));

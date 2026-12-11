@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use nit_api::linear::IssueInfo;
 use nit_core::git::git;
-use nit_core::names::IssueId;
+use nit_core::names::{IssueId, ProfileName, RepoName};
 
 use super::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
@@ -23,23 +23,27 @@ fn checked_out(dir: &Path) -> Result<(PathBuf, String), String> {
 }
 
 /// The issue the checkout at `path` is for: the one nit recorded when it
-/// made the worktree, else the one the branch's name carries.
-async fn issue_here(ctx: &Ctx<'_>, path: &str) -> Result<IssueId, ProcedureError> {
+/// made the worktree (with the repo it is in), else the one the branch's
+/// name carries.
+async fn issue_here(
+    ctx: &Ctx<'_>,
+    path: &str,
+) -> Result<(IssueId, Option<RepoName>), ProcedureError> {
     let dir = PathBuf::from(path);
     let (top, branch) =
         ProcedureError::blocking(move || checked_out(&dir).map_err(ProcedureError::Failed)).await?;
-    if let Some(issue) = Worktree::find_by_path(&top, &ctx.state.db)
-        .await?
-        .and_then(|worktree| worktree.issue().cloned())
-    {
-        return Ok(issue);
+    if let Some(worktree) = Worktree::find_by_path(&top, &ctx.state.db).await? {
+        if let Some(issue) = worktree.issue() {
+            return Ok((issue.clone(), Some(worktree.repo().clone())));
+        }
     }
-    IssueId::in_branch(&branch).ok_or_else(|| {
+    let issue = IssueId::in_branch(&branch).ok_or_else(|| {
         ProcedureError::Failed(format!(
             "the branch `{branch}` does not name a Linear issue: say which, as in \
              `nit issue get KRO-12`"
         ))
-    })
+    })?;
+    Ok((issue, None))
 }
 
 #[async_trait]
@@ -56,11 +60,19 @@ impl Procedure for IssueGet {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<IssueInfo, ProcedureError> {
-        let id = match (&self.issue, &self.path) {
+        let profile = self
+            .profile
+            .as_deref()
+            .map(ProfileName::parse)
+            .transpose()?;
+        let (id, repo) = match (&self.issue, &self.path) {
             // A branch name is taken for the id it carries.
-            (Some(issue), _) => IssueId::in_branch(issue)
-                .ok_or(())
-                .or_else(|()| IssueId::parse(issue))?,
+            (Some(issue), _) => {
+                let id = IssueId::in_branch(issue)
+                    .ok_or(())
+                    .or_else(|()| IssueId::parse(issue))?;
+                (id, None)
+            }
             (None, Some(path)) => issue_here(ctx, path).await?,
             (None, None) => {
                 return Err(ProcedureError::InvalidParams(
@@ -68,7 +80,16 @@ impl Procedure for IssueGet {
                 ))
             }
         };
-        let (issue, documents) = Found::find(ctx, &id).await?;
+        // A worktree nit made is in a repo, and so in its profile.
+        let linear = match (&repo, &profile) {
+            (Some(repo), None) => ctx.state.linear_for_repo(repo).await?,
+            _ => {
+                ctx.state
+                    .linear_for_team(id.team(), profile.as_ref())
+                    .await?
+            }
+        };
+        let (issue, documents) = Found::find(&linear, &id).await?;
         Ok(Found::info(issue, documents))
     }
 }

@@ -10,12 +10,12 @@ use nit_api::linear::{BlockerInfo, DocumentInfo, IssueInfo, IssuePriority};
 use nit_core::config::Priority;
 use nit_core::names::IssueId;
 
-use super::{Ctx, ProcedureError};
+use super::ProcedureError;
 use crate::linear::client::LinearError;
-use crate::linear::{Document, Issue, KeyError, Linear};
+use crate::linear::{Document, Issue, Linear, ProfileError};
 
-impl From<KeyError> for ProcedureError {
-    fn from(e: KeyError) -> Self {
+impl From<ProfileError> for ProcedureError {
+    fn from(e: ProfileError) -> Self {
         ProcedureError::failed(e)
     }
 }
@@ -30,12 +30,11 @@ impl From<LinearError> for ProcedureError {
 pub struct Found;
 
 impl Found {
-    /// The issue `id` names, and its documents.
+    /// The issue `id` names in `linear`, and its documents.
     pub async fn find(
-        ctx: &Ctx<'_>,
+        linear: &Linear,
         id: &IssueId,
     ) -> Result<(Issue, Vec<Document>), ProcedureError> {
-        let linear = ctx.state.linear().await?;
         let Some(issue) = linear.issue(id).await? else {
             return Err(ProcedureError::Failed(format!("no issue `{id}` in Linear")));
         };

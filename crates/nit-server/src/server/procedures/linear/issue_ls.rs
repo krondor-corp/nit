@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::linear::IssueLsOutput;
-use nit_core::names::TeamKey;
+use nit_core::names::{ProfileName, TeamKey};
 
 use super::Found;
 use crate::linear::IssueFilter;
@@ -25,14 +25,21 @@ impl Procedure for IssueLs {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<IssueLsOutput, ProcedureError> {
+        let team = TeamKey::parse(&self.team)?;
+        let profile = self
+            .profile
+            .as_deref()
+            .map(ProfileName::parse)
+            .transpose()?;
+        let linear = ctx.state.linear_for_team(&team, profile.as_ref()).await?;
         let wanted = IssueFilter {
             projects: self.projects,
             labels: self.labels,
             states: self.states,
             mine: self.mine,
-            ..IssueFilter::team(TeamKey::parse(&self.team)?)
+            ..IssueFilter::team(team)
         };
-        let issues = ctx.state.linear().await?.issues(&wanted).await?;
+        let issues = linear.issues(&wanted).await?;
         Ok(IssueLsOutput {
             issues: issues
                 .into_iter()

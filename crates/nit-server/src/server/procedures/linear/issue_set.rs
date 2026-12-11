@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use nit_api::linear::IssueInfo;
-use nit_core::names::IssueId;
+use nit_core::names::{IssueId, ProfileName};
 
 use super::{blockers, from_wire, issue_ids, Found};
 use crate::linear::IssueChange;
@@ -48,6 +48,11 @@ impl Procedure for IssueSet {
         let id = IssueId::in_branch(&self.issue)
             .ok_or(())
             .or_else(|()| IssueId::parse(&self.issue))?;
+        let profile = self
+            .profile
+            .as_deref()
+            .map(ProfileName::parse)
+            .transpose()?;
         if self.is_empty() {
             return Err(ProcedureError::InvalidParams(
                 "it names nothing to change".to_string(),
@@ -72,7 +77,10 @@ impl Procedure for IssueSet {
             )));
         }
         let unblocked_by = issue_ids("unblocked_by", &self.unblocked_by)?;
-        let linear = ctx.state.linear().await?;
+        let linear = ctx
+            .state
+            .linear_for_team(id.team(), profile.as_ref())
+            .await?;
         let Some(issue) = linear.issue(&id).await? else {
             return Err(ProcedureError::Failed(format!("no issue `{id}` in Linear")));
         };
@@ -124,7 +132,7 @@ impl Procedure for IssueSet {
             unblocked,
         };
         linear.change(&issue, &change).await?;
-        let (issue, documents) = Found::find(ctx, &id).await?;
+        let (issue, documents) = Found::find(&linear, &id).await?;
         Ok(Found::info(issue, documents))
     }
 }

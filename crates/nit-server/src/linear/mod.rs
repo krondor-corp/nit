@@ -17,4 +17,4 @@ mod workspace;
 
 pub use document::{Document, DocumentSlug};
 pub use issue::{Blocker, Issue, IssueFilter};
-pub use workspace::{Account, Filed, IssueChange, KeyError, Linear, NewIssue};
+pub use workspace::{Account, Filed, IssueChange, Linear, NewIssue, ProfileError};

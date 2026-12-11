@@ -109,7 +109,7 @@ impl Surveyed {
         let Some(team) = rules.team.clone() else {
             return Err(format!("repos.{repo} has no Linear `team`"));
         };
-        let linear = state.linear().await.map_err(|e| said(&e))?;
+        let linear = state.linear_for_repo(repo).await.map_err(|e| said(&e))?;
         let me = linear.viewer().await.map_err(|e| said(&e))?;
         let wanted = IssueFilter {
             projects: rules.project.iter().cloned().collect(),

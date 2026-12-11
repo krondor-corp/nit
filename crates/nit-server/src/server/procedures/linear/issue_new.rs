@@ -99,7 +99,7 @@ impl Procedure for IssueNew {
             Some(who) => Assign::Person(who.to_string()),
         };
         let priority = self.priority.map_or(rule.priority, from_wire);
-        let linear = ctx.state.linear().await?;
+        let linear = ctx.state.linear_for_repo(&name).await?;
         let blocked_by = blockers("blocked_by", &self.blocked_by, None, &linear).await?;
         let me = linear.viewer().await?;
         let assignee = match assign {

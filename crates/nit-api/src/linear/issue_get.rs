@@ -19,6 +19,10 @@ pub struct IssueGet {
     /// name contains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The Linear profile the issue is in. Needed only where more than
+    /// one profile has a team of its key, and no worktree nit made says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 impl Method for IssueGet {

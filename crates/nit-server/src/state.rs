@@ -8,14 +8,15 @@ use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
-use nit_core::config::{Config, ConfigError};
+use nit_core::config::{Config, ConfigError, Profile};
+use nit_core::names::{ProfileName, RepoName, TeamKey};
 use nit_core::paths::AppPaths;
 
 use nit_api::{agents, linear, repos, server, threads, worktrees};
 
 use crate::database::Database;
 use crate::environment::Environment;
-use crate::linear::{KeyError, Linear};
+use crate::linear::{Linear, ProfileError};
 use crate::mux::Multiplexer;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
@@ -89,27 +90,81 @@ impl AppState {
     /// The machine's config, as the file says now: an edit needs no
     /// restart. Reading it runs nothing, but it is file work, so it is
     /// done off the async threads.
-    /// Linear, with nit's key: the daemon's `LINEAR_API_KEY` if it was
-    /// started with one, else the file the config names, read now (so a
-    /// new key needs no restart).
-    pub async fn linear(&self) -> Result<Linear, KeyError> {
-        if let Some(key) = &self.environment.linear_key {
+    /// Linear with `profile`'s key, read now (so a new key needs no
+    /// restart). The unnamed profile's is the daemon's `LINEAR_API_KEY`
+    /// if it was started with one, else the config's `linear_key_file`.
+    pub async fn linear(&self, profile: &Profile) -> Result<Linear, ProfileError> {
+        if let (None, Some(key)) = (profile.name(), &self.environment.linear_key) {
             return Ok(Linear::new(&self.environment.linear_url, key));
         }
-        let config = self.config().await?;
-        let path = config
-            .linear_key_file()
-            .ok_or(KeyError::None)?
-            .to_path_buf();
-        let read = fs::read_to_string(&path).map_err(|error| KeyError::Unreadable {
+        let path = profile.key_file().ok_or(ProfileError::None)?.to_path_buf();
+        let read = fs::read_to_string(&path).map_err(|error| ProfileError::Unreadable {
             path: path.clone(),
             error,
         })?;
         let key = read.trim();
         if key.is_empty() {
-            return Err(KeyError::Empty(path));
+            return Err(ProfileError::Empty(path));
         }
         Ok(Linear::new(&self.environment.linear_url, key))
+    }
+
+    /// Linear as `repo`'s profile sees it.
+    pub async fn linear_for_repo(&self, repo: &RepoName) -> Result<Linear, ProfileError> {
+        let config = self.config().await?;
+        self.linear(config.profile_of(repo)?).await
+    }
+
+    /// Linear for an issue of `team`, which names no repo: the profile
+    /// `named`, else the only one, else the one the config puts a team of
+    /// that key in, else the one whose workspace has one. Where two have,
+    /// it is refused, naming them.
+    pub async fn linear_for_team(
+        &self,
+        team: &TeamKey,
+        named: Option<&ProfileName>,
+    ) -> Result<Linear, ProfileError> {
+        let config = self.config().await?;
+        if let Some(name) = named {
+            return self.linear(config.profile(name)?).await;
+        }
+        if let [only] = config.profiles() {
+            return self.linear(only).await;
+        }
+        let mut placed = config.profiles_with_team(team);
+        if placed.is_empty() {
+            for profile in config.profiles() {
+                let linear = self.linear(profile).await?;
+                let has = linear
+                    .has_team(team)
+                    .await
+                    .map_err(|error| ProfileError::Asking {
+                        team: team.clone(),
+                        error,
+                    })?;
+                if has {
+                    placed.push(profile);
+                }
+            }
+        }
+        let each = |profiles: &[&Profile]| {
+            profiles
+                .iter()
+                .map(|p| p.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match placed.as_slice() {
+            [one] => self.linear(one).await,
+            [] => Err(ProfileError::NoTeam {
+                team: team.clone(),
+                profiles: each(&config.profiles().iter().collect::<Vec<_>>()),
+            }),
+            several => Err(ProfileError::Ambiguous {
+                team: team.clone(),
+                profiles: each(several),
+            }),
+        }
     }
 
     pub async fn config(&self) -> Result<Config, ConfigError> {

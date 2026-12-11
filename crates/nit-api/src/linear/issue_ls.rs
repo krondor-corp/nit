@@ -12,6 +12,10 @@ pub const NAME: &str = "issue_ls";
 pub struct IssueLs {
     /// The team's key: `KRO`.
     pub team: String,
+    /// The Linear profile the team is in. Needed only where more than one
+    /// profile has a team of that key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// Only these projects, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<String>,

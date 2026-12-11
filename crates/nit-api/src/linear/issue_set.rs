@@ -13,6 +13,10 @@ pub const NAME: &str = "issue_set";
 pub struct IssueSet {
     /// The issue: `KRO-12`, or a branch name with one in it.
     pub issue: String,
+    /// The Linear profile it is in. Needed only where more than one
+    /// profile has a team of its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// Its state: it moves to the team's first state of that type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<IssueState>,

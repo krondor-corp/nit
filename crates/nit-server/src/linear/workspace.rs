@@ -29,14 +29,21 @@ use super::issue::{Issue, IssueFilter};
 /// How many issues one listing asks Linear for.
 const PAGE: i32 = 100;
 
-/// Why nit has no Linear key to use.
+/// Why nit has no Linear key to use: none, or not one it can tell is
+/// the right one.
 #[derive(Debug, thiserror::Error)]
-pub enum KeyError {
+pub enum ProfileError {
     #[error(
         "nit has no Linear key: set `linear_key_file` in the config (`nit config edit`), or \
          start its daemon with LINEAR_API_KEY set"
     )]
     None,
+    #[error("more than one Linear profile has a team {team} ({profiles}): name the profile")]
+    Ambiguous { team: TeamKey, profiles: String },
+    #[error("no Linear profile has a team {team} (there is {profiles})")]
+    NoTeam { team: TeamKey, profiles: String },
+    #[error("Linear, asking which profile has a team {team}: {error}")]
+    Asking { team: TeamKey, error: LinearError },
     #[error("the Linear key file {path}: {error}")]
     Unreadable { path: PathBuf, error: io::Error },
     #[error("the Linear key file {0} is empty")]
@@ -161,6 +168,17 @@ impl Linear {
             .into_iter()
             .map(Issue::try_from)
             .collect()
+    }
+
+    /// Whether the key's workspace has a team of key `team`.
+    pub async fn has_team(&self, team: &TeamKey) -> Result<bool, LinearError> {
+        let found = self
+            .0
+            .execute(TeamByKey {
+                key: team.to_string(),
+            })
+            .await?;
+        Ok(found.is_some())
     }
 
     /// The issue `id` names; `None` when this connection has no such
