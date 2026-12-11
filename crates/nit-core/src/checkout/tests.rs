@@ -9,7 +9,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::git::{git, git_ok};
-use crate::names::Branch;
+use crate::names::{Branch, Origin};
 
 /// A repository on `main` with one commit, as a developer would have it.
 fn repo() -> (TempDir, Checkout) {
@@ -468,4 +468,72 @@ fn quoted_lines_are_counted_from_the_file_s_first_line_blank_or_not() {
         (a.join().unwrap(), b.join().unwrap())
     });
     assert_eq!(a.unwrap(), b.unwrap());
+}
+
+/// `repo()` as a remote: what a declared repo's origin is cloned from.
+fn remote() -> (TempDir, Origin) {
+    let (dir, _) = repo();
+    let origin = Origin::parse(&format!("file://{}", dir.path().display())).unwrap();
+    (dir, origin)
+}
+
+#[test]
+fn a_declared_repo_with_nothing_at_its_path_is_cloned_there() {
+    let (_remote, origin) = remote();
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("code").join("app");
+    assert!(matches!(Checkout::look(&origin, &path), Found::Nothing));
+
+    let checkout = Checkout::clone(&origin, &path).unwrap();
+    assert_eq!(
+        fs::canonicalize(checkout.root()).unwrap(),
+        fs::canonicalize(&path).unwrap()
+    );
+    assert!(path.join("README.md").exists());
+    assert!(matches!(Checkout::look(&origin, &path), Found::Repo(_)));
+    // Nothing of the clone is left beside it.
+    let beside: Vec<_> = fs::read_dir(home.path().join("code")).unwrap().collect();
+    assert_eq!(beside.len(), 1);
+}
+
+#[test]
+fn a_path_holding_anything_but_the_repo_is_said_to_be_something_else() {
+    let (_remote, origin) = remote();
+    let (_other_remote, other) = remote();
+    let home = TempDir::new().unwrap();
+    let elsewhere = home.path().join("other");
+    Checkout::clone(&other, &elsewhere).unwrap();
+    let plain = home.path().join("plain");
+    fs::create_dir(&plain).unwrap();
+    let file = home.path().join("file");
+    fs::write(&file, "").unwrap();
+    let (_local, no_remote) = repo();
+
+    for (path, said) in [
+        (elsewhere.clone(), "is a checkout of"),
+        (plain, "not a git checkout"),
+        (file, "is a file"),
+        (no_remote.root().to_path_buf(), "no `origin` remote"),
+    ] {
+        match Checkout::look(&origin, &path) {
+            Found::Else(why) => assert!(why.contains(said), "{}: {why}", path.display()),
+            other => panic!("{}: {other:?}", path.display()),
+        }
+    }
+    let inside = elsewhere.join("docs");
+    fs::create_dir(&inside).unwrap();
+    match Checkout::look(&other, &inside) {
+        Found::Else(why) => assert!(why.contains("inside the checkout"), "{why}"),
+        found => panic!("{found:?}"),
+    }
+}
+
+#[test]
+fn a_clone_that_fails_leaves_nothing_at_the_path() {
+    let home = TempDir::new().unwrap();
+    let missing = Origin::parse(&format!("file://{}/nope", home.path().display())).unwrap();
+    let path = home.path().join("app");
+    let error = Checkout::clone(&missing, &path).unwrap_err().to_string();
+    assert!(error.contains("could not clone"), "{error}");
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
 }

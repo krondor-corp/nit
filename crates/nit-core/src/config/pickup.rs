@@ -37,12 +37,13 @@
 //! nothing open blocking it) is not a rule's to say.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use crate::checkout::Setup;
-use crate::names::{AgentName, ProfileName, RepoName, RuleName, TeamKey};
+use crate::names::{AgentName, Origin, ProfileName, RepoName, RuleName, TeamKey};
 
 /// How many workers pickup runs at once when the config doesn't say.
 pub const DEFAULT_MAX_WORKERS: u32 = 3;
@@ -336,13 +337,19 @@ pub struct Attached {
     pub rule: Rule,
 }
 
-/// A repo's settings, under `[repos.<name>]`: how its worktrees are set
-/// up, which agent works on it, where its issues are in Linear, and its
-/// pickup rules. As the file has it, `pickup` is a list of [`Attach`];
+/// A repo's settings, under `[repos.<name>]`: where it is, if the config
+/// declares it, how its worktrees are set up, which agent works on it,
+/// where its issues are in Linear, and its pickup rules. As the file has it, `pickup` is a list of [`Attach`];
 /// once the config is read, of [`Attached`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RepoConfig<P = Attached> {
+    /// The repo on its host. With `path`, the config declares the repo:
+    /// the daemon clones it there if nothing is, and registers it.
+    pub origin: Option<Origin>,
+    /// Where its checkout is on this machine, in full; `~` is the home
+    /// directory. Given with `origin` or not at all.
+    pub path: Option<PathBuf>,
     /// What new branches fork from: `origin/main`. Unset: the remote's
     /// default branch, else the main checkout's.
     pub base: Option<String>,
@@ -365,6 +372,8 @@ pub struct RepoConfig<P = Attached> {
 impl<P> Default for RepoConfig<P> {
     fn default() -> Self {
         Self {
+            origin: None,
+            path: None,
             base: None,
             copy: Vec::new(),
             on_create: None,
@@ -405,6 +414,8 @@ impl RepoConfig<Attach> {
             pickup.push(attached);
         }
         Ok(RepoConfig {
+            origin: self.origin,
+            path: self.path,
             base: self.base,
             copy: self.copy,
             on_create: self.on_create,
@@ -418,6 +429,12 @@ impl RepoConfig<Attach> {
 }
 
 impl RepoConfig {
+    /// Where the config declares it is, if it does: its origin, and its
+    /// checkout's path.
+    pub fn declared(&self) -> Option<(&Origin, &Path)> {
+        Some((self.origin.as_ref()?, self.path.as_deref()?))
+    }
+
     /// How its new worktrees are set up.
     pub fn setup(&self) -> Setup {
         Setup {

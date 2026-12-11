@@ -38,6 +38,8 @@ pub enum CheckoutError {
     UnknownBase(String),
     #[error("{path}: {error}")]
     Io { path: PathBuf, error: io::Error },
+    #[error("could not clone {origin}: {why}")]
+    Clone { origin: String, why: String },
     /// The worktree exists but its setup did not finish. It is left in
     /// place so the failure can be looked at; `nit worktree remove` clears it.
     #[error("on_create failed ({status}) in {path} — the worktree is kept; fix it there or remove it\n{output}")]
