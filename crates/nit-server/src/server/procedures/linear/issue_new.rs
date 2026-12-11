@@ -20,7 +20,7 @@ pub use nit_api::linear::IssueNew;
 impl Procedure for IssueNew {
     fn description() -> &'static str {
         "Files a Linear issue for a repo, in the team and project its config names, unstarted. \
-         `assignee` is `me` (whoever the daemon's Linear key is) or one user's email or name, \
+         `assignee` is `me` (whoever the key of the repo's Linear profile is) or one user's email or name, \
          bot users included; `labels` must each be one Linear has; `priority` is none, low, \
          medium, high or urgent. A wrong one is refused and nothing is filed. \
          Name one of the repo's pickup rules (`rule`, by the name repo_issues lists it by) \

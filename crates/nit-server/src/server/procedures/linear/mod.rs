@@ -1,5 +1,5 @@
 //! Linear procedures: the issues nit reads, and the documents they link
-//! to, with the daemon's key (`LINEAR_API_KEY`).
+//! to, each with the key of the Linear profile it is in.
 
 pub mod issue_get;
 pub mod issue_ls;

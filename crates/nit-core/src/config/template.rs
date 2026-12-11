@@ -21,6 +21,13 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # linear_key_file = "~/.config/nit/linear-key"   # the Linear API key; keep it 0600
 # mux = "tmux"                      # where workers' sessions go: rex (if left out) or tmux
 
+# Working in more than one Linear workspace: a profile for each, with its
+# own key (then no linear_key_file above). A repo names its profile, and
+# its team is the profile's unless it names one.
+# [profiles.home]
+# key_file = "~/.config/nit/linear-home"
+# team = "ENG"
+
 [harnesses.claude]
 provider = "claude-code"
 # config_dir = "~/.claude"          # the user's own, if left out
@@ -67,6 +74,7 @@ harness = "claude"
 # copy = [".env"]                   # untracked files copied into a new worktree
 # on_create = "npm install"         # run in a new worktree, after the copy
 # agent = "claude"                  # the agent its workers run
+# profile = "home"                  # its Linear profile, if there are [profiles]
 # team = "ENG"
 # project = "App"
 # pickup = ["bot"]                  # its rules, by name, in the order they are tried

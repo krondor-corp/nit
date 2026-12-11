@@ -46,7 +46,7 @@ nit                             # the terminal UI
 
 Linear is optional: with no key, everything but issues works. The key
 is `LINEAR_API_KEY` in the daemon's environment, or `linear_key_file`
-in the config.
+in the config; one per workspace with `[profiles]` (see Linear).
 
 ### Where things live
 
@@ -390,6 +390,33 @@ A daemon started with `LINEAR_API_KEY` (or `LINEAR_API_KEY_FILE`) in its
 environment uses that instead. One started in the background has the
 environment of the shell that started it.
 
+### Several workspaces
+
+One daemon can work in several Linear workspaces: a profile for each,
+with its own key and the team a repo in it is in when it names none.
+
+```toml
+[profiles.krondor]
+key_file = "~/.config/nit/linear-krondor"
+team = "KRO"
+
+[profiles.work]
+key_file = "~/.config/nit/linear-work"
+team = "WEB"
+
+[repos.nit]
+profile = "krondor"             # the only profile, if left out
+```
+
+A repo's issues are read, filed and changed with its profile's key, and
+`me` is that key's owner. A call that names only an issue (`issue get`,
+`issue set`, `issue ls --team`) finds the profile by the issue's team:
+the one the config puts that team in, else the one whose workspace has
+it. Where two have a team of that key, it is refused, naming them: say
+which with `--profile`. With `[profiles]`, the keys are the profiles'
+(`linear_key_file` and `LINEAR_API_KEY` are not used); without, nothing
+changes.
+
 ```bash
 nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue get KRO-12           # the issue, what blocks it, and its linked documents in full
@@ -408,7 +435,7 @@ in its team and project, unstarted. With `--rule` it is filed with what
 that pickup rule takes (its labels, a label Linear hasn't got made; its
 assignee; a priority in its range), so the rule's agent starts on it,
 and pickup looks at once; nit refuses when an earlier rule would take
-it first. `--assignee` (`me`, the daemon's Linear key, or one user's
+it first. `--assignee` (`me`, the owner of the repo's Linear key, or one user's
 email or name, bot users included), `--label` (repeatable; each one
 Linear has) and `--priority` file it with those, with or without a
 rule: labels add to the rule's, an assignee or priority replaces its

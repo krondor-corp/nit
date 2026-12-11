@@ -1,5 +1,5 @@
-//! Linear wire contracts: the issues nit reads and files, with the
-//! daemon's key, and the documents they link to.
+//! Linear wire contracts: the issues nit reads and files, with the key
+//! of the Linear profile each is in, and the documents they link to.
 
 pub mod issue_get;
 pub mod issue_ls;

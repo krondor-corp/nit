@@ -25,7 +25,7 @@ pub struct IssueSet {
     /// Markdown. It replaces the whole of what it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Who it is assigned to: `me` is whoever the daemon's Linear key
+    /// Who it is assigned to: `me` is whoever the key of its Linear profile
     /// is; `none` is nobody; else a user's email, name or display name,
     /// bot users included, which must be exactly one user.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -26,8 +26,9 @@ pub struct Set {
     /// What it says, in Markdown: all of it
     #[arg(long, short)]
     pub description: Option<String>,
-    /// Who it is assigned to: `me` (whoever the daemon's Linear key is),
-    /// `none`, or one user's email or name, bot users included
+    /// Who it is assigned to: `me` (whoever the key of its Linear
+    /// profile is), `none`, or one user's email or name, bot users
+    /// included
     #[arg(long)]
     pub assignee: Option<String>,
     /// A label Linear has, by name, to add; repeat it for more. Its

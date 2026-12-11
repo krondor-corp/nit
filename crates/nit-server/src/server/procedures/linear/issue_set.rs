@@ -30,7 +30,7 @@ impl Procedure for IssueSet {
     fn description() -> &'static str {
         "Changes a Linear issue: only what is named changes, all in one go. `state` is backlog, \
          unstarted, started, completed or canceled: it moves to its team's first state of that \
-         type. `assignee` is `me` (whoever the daemon's Linear key is), `none`, or one user's \
+         type. `assignee` is `me` (whoever the key of the issue's Linear profile is), `none`, or one user's \
          email or name, bot users included. `add_labels` and `remove_labels` must each be a \
          label Linear has; the issue's other labels stay. `priority` is none, low, medium, \
          high or urgent. `blocked_by` adds issues that block it (`KRO-12`), each one Linear \
