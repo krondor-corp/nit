@@ -23,7 +23,7 @@ impl Procedure for AgentLs {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentLsOutput, ProcedureError> {
-        let path = ctx.state.paths.config_file();
-        ProcedureError::blocking(move || listing(&load(&path)?)).await
+        let paths = ctx.state.paths.clone();
+        ProcedureError::blocking(move || listing(&load(&paths.config_file())?, &paths)).await
     }
 }

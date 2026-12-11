@@ -37,6 +37,11 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   it judges unsafe, and nit would not hear of it), their worktree
   trusted and nit's tools allowed for that session only. It has one
   config, the account's: no `config_dir`, so one Antigravity harness.
+  Where two daemons share a harness's MCP config (as they must for
+  Antigravity), a non-default daemon binds the installed `nit` entry to
+  its own paths via `env`; the last daemon to run `nit config agent
+  setup` wins, and any other reports the entry as `outdated`
+  (2026-12-11).
 - **Antigravity runs on the Gemini API, by key, only** (2026-12-10):
   nit says so in each session, over the account's own settings. The key
   is a file its harness names, or the daemon's environment, as Linear's

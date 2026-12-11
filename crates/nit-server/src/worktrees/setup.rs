@@ -14,6 +14,7 @@ use nit_api::worktrees::{Phase, WorktreeState};
 use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Setup, WORKTREES_DIR};
 use nit_core::config::{Config, Harness, Hooks, Mcp, Provider, Session};
 use nit_core::names::{AgentName, Branch, HarnessName, RepoName};
+use nit_core::paths::AppPaths;
 use uuid::Uuid;
 
 use super::run::AgentRun;
@@ -64,8 +65,12 @@ impl Chosen {
     /// The agent a worker runs. The nearest name that is set wins: the
     /// spawn's, the repo's in the config, then the machine's default. Its
     /// harness is run, to see that it is there and new enough.
-    fn choose(config: &Path, repo: &RepoName, spawn: Option<&AgentName>) -> Result<Self, String> {
-        let agents = Config::load_from(config).map_err(|e| e.to_string())?;
+    fn choose(
+        paths: &AppPaths,
+        repo: &RepoName,
+        spawn: Option<&AgentName>,
+    ) -> Result<Self, String> {
+        let agents = Config::load_from(&paths.config_file()).map_err(|e| e.to_string())?;
         let name = match (spawn, agents.repo(repo).agent) {
             (Some(name), _) => name.clone(),
             (None, Some(name)) => name,
@@ -73,7 +78,7 @@ impl Chosen {
         };
         let agent = agents.get(&name).map_err(|e| e.to_string())?;
         let harness = agents.harness_of(agent);
-        startable(harness).map_err(|e| format!("agent `{name}`: {e}"))?;
+        startable(harness, paths).map_err(|e| format!("agent `{name}`: {e}"))?;
         Ok(Self {
             line: agents.line(agent),
             provider: harness.provider(),
@@ -91,13 +96,13 @@ impl Chosen {
 /// enough, has its API key if it runs by one, and has nit's hooks as
 /// this nit writes them; and nit's MCP server, if a session of it can't
 /// be given that by itself. Runs the program.
-fn startable(harness: &Harness) -> Result<(), String> {
+fn startable(harness: &Harness, paths: &AppPaths) -> Result<(), String> {
     harness.check().map_err(|e| e.to_string())?;
     harness.key().map_err(|e| e.to_string())?;
     Hooks::require_current(harness).map_err(|e| e.to_string())?;
     match harness.provider().mcp_words() {
         Some(_) => Ok(()),
-        None => Mcp::require_current(harness).map_err(|e| e.to_string()),
+        None => Mcp::require_current(harness, paths).map_err(|e| e.to_string()),
     }
 }
 
@@ -105,14 +110,16 @@ fn startable(harness: &Harness) -> Result<(), String> {
 /// has been, else the agent it would get. Blocking. What a spawn asks
 /// before it makes anything.
 pub fn check_start(
-    config: &Path,
+    paths: &AppPaths,
     repo: &RepoName,
     run: Option<&AgentRun>,
     named: Option<&AgentName>,
 ) -> Result<(), String> {
     match run {
-        Some(run) => startable(&run.harness()).map_err(|e| format!("agent `{}`: {e}", run.agent)),
-        None => Chosen::choose(config, repo, named).map(|_| ()),
+        Some(run) => {
+            startable(&run.harness(), paths).map_err(|e| format!("agent `{}`: {e}", run.agent))
+        }
+        None => Chosen::choose(paths, repo, named).map(|_| ()),
     }
 }
 
@@ -257,7 +264,8 @@ impl Worktree {
         let (run, session) = match (self.run(), self.harness_session()) {
             (Some(run), Some(id)) => {
                 let harness = run.harness();
-                let ready = spawn_blocking(move || startable(&harness))
+                let paths = state.paths.clone();
+                let ready = spawn_blocking(move || startable(&harness, &paths))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
                 if let Err(error) = ready {
@@ -275,10 +283,10 @@ impl Worktree {
                 (run, session)
             }
             _ => {
-                let config = state.paths.config_file();
+                let paths = state.paths.clone();
                 let repo = self.repo().clone();
                 let named = self.agent().cloned();
-                let chosen = spawn_blocking(move || Chosen::choose(&config, &repo, named.as_ref()))
+                let chosen = spawn_blocking(move || Chosen::choose(&paths, &repo, named.as_ref()))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
                 let chosen = match chosen {

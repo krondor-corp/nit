@@ -31,14 +31,14 @@ impl Procedure for AgentHooks {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<AgentHooksOutput, ProcedureError> {
-        let path = ctx.state.paths.config_file();
+        let paths = ctx.state.paths.clone();
         ProcedureError::blocking(move || {
             // Harnesses that share a config directory share a file: it is
             // changed once.
             let mut files: BTreeMap<PathBuf, (Hooks, Mcp, Vec<String>)> = BTreeMap::new();
-            for (name, harness) in load(&path)?.harnesses() {
+            for (name, harness) in load(&paths.config_file())?.harnesses() {
                 let hooks = Hooks::load(harness).map_err(ProcedureError::failed)?;
-                let mcp = Mcp::load(harness).map_err(ProcedureError::failed)?;
+                let mcp = Mcp::load(harness, &paths).map_err(ProcedureError::failed)?;
                 files
                     .entry(hooks.path().to_path_buf())
                     .or_insert_with(|| (hooks, mcp, Vec::new()))

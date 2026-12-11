@@ -12,6 +12,7 @@
 //! | Data: the database, the daemon's log, workers' files | `$NIT_DATA_DIR`, else `$XDG_DATA_HOME/nit`, else `~/.local/share/nit` |
 //! | The daemon's socket | `$NIT_SOCKET`, else `nit.sock` in the data directory |
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -22,8 +23,10 @@ use std::path::{self, Path, PathBuf};
 /// The variable that says where the daemon's socket is. A worker's
 /// session is started with it set.
 pub const SOCKET_ENV: &str = "NIT_SOCKET";
-const CONFIG_ENV: &str = "NIT_CONFIG_DIR";
-const DATA_ENV: &str = "NIT_DATA_DIR";
+/// The variable that says where nit keeps its config.
+pub const CONFIG_ENV: &str = "NIT_CONFIG_DIR";
+/// The variable that says where the daemon keeps its data.
+pub const DATA_ENV: &str = "NIT_DATA_DIR";
 
 /// Where nit keeps its own files, as opposed to the user's repos and
 /// worktrees.
@@ -174,6 +177,49 @@ impl AppPaths {
     pub fn socket(&self) -> &Path {
         &self.socket
     }
+
+    // ── environment ──
+
+    /// The environment variables a process started outside nit (such as
+    /// a harness's MCP server) needs to reach this daemon. Empty when
+    /// these are the account's default paths.
+    pub fn env(&self) -> BTreeMap<&'static str, String> {
+        self.env_against(Self::defaults_from_env().as_ref())
+    }
+
+    /// What this account's paths would be with none of nit's own
+    /// variables set (`NIT_CONFIG_DIR`, `NIT_DATA_DIR`, `NIT_SOCKET`).
+    fn defaults_from_env() -> Option<Self> {
+        let paths = Self::resolve(Roots {
+            xdg_config: env::var_os("XDG_CONFIG_HOME"),
+            xdg_data: env::var_os("XDG_DATA_HOME"),
+            home: env::var_os("HOME"),
+            ..Default::default()
+        })
+        .ok()?;
+        Some(Self {
+            config: path::absolute(paths.config).ok()?,
+            data: path::absolute(paths.data).ok()?,
+            socket: path::absolute(paths.socket).ok()?,
+        })
+    }
+
+    fn env_against(&self, defaults: Option<&Self>) -> BTreeMap<&'static str, String> {
+        let mut vars = BTreeMap::new();
+        if defaults == Some(self) {
+            return vars;
+        }
+        if defaults.is_none_or(|d| self.config != d.config) {
+            vars.insert(CONFIG_ENV, self.config.to_string_lossy().into_owned());
+        }
+        if defaults.is_none_or(|d| self.data != d.data) {
+            vars.insert(DATA_ENV, self.data.to_string_lossy().into_owned());
+        }
+        if self.socket != self.data.join("nit.sock") {
+            vars.insert(SOCKET_ENV, self.socket.to_string_lossy().into_owned());
+        }
+        vars
+    }
 }
 
 #[cfg(test)]
@@ -244,5 +290,56 @@ mod tests {
         let paths = AppPaths::under(Path::new("/c"), Path::new("/d"));
         assert_eq!(paths.config_file(), Path::new("/c/nit/config.toml"));
         assert_eq!(paths.socket(), Path::new("/d/nit/nit.sock"));
+    }
+
+    #[test]
+    fn default_paths_need_no_env_and_non_default_paths_name_what_differs() {
+        let defaults = AppPaths::resolve(roots(&[("home", "/h")])).unwrap();
+        assert!(defaults.env_against(Some(&defaults)).is_empty());
+
+        let moved = AppPaths::resolve(roots(&[
+            ("home", "/h"),
+            ("config", "/other/cfg"),
+            ("data", "/other/data"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            moved.env_against(Some(&defaults)),
+            BTreeMap::from([
+                (CONFIG_ENV, "/other/cfg".to_string()),
+                (DATA_ENV, "/other/data".to_string()),
+            ])
+        );
+
+        let custom_socket =
+            AppPaths::resolve(roots(&[("home", "/h"), ("socket", "/tmp/nit.sock")])).unwrap();
+        assert_eq!(
+            custom_socket.env_against(Some(&defaults)),
+            BTreeMap::from([(SOCKET_ENV, "/tmp/nit.sock".to_string())])
+        );
+
+        let all_custom = AppPaths::resolve(roots(&[
+            ("home", "/h"),
+            ("config", "/other/cfg"),
+            ("data", "/other/data"),
+            ("socket", "/tmp/nit.sock"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            all_custom.env_against(Some(&defaults)),
+            BTreeMap::from([
+                (CONFIG_ENV, "/other/cfg".to_string()),
+                (DATA_ENV, "/other/data".to_string()),
+                (SOCKET_ENV, "/tmp/nit.sock".to_string()),
+            ])
+        );
+
+        assert_eq!(
+            moved.env_against(None),
+            BTreeMap::from([
+                (CONFIG_ENV, "/other/cfg".to_string()),
+                (DATA_ENV, "/other/data".to_string()),
+            ])
+        );
     }
 }

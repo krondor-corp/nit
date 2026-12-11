@@ -14,15 +14,16 @@ use std::path::Path;
 
 use nit_api::agents::{AgentInfo, AgentLsOutput, HarnessInfo};
 use nit_core::config::{Config, Hooks, Mcp};
+use nit_core::paths::AppPaths;
 
 use super::ProcedureError;
 
 /// Everything `agent_ls` says. Runs each harness for its version.
-fn listing(config: &Config) -> Result<AgentLsOutput, ProcedureError> {
+fn listing(config: &Config, paths: &AppPaths) -> Result<AgentLsOutput, ProcedureError> {
     let mut harnesses = Vec::new();
     for (name, harness) in config.harnesses() {
         let hooks = Hooks::load(harness).map_err(ProcedureError::failed)?;
-        let mcp = Mcp::load(harness).map_err(ProcedureError::failed)?;
+        let mcp = Mcp::load(harness, paths).map_err(ProcedureError::failed)?;
         let (version, problem) = match harness.check() {
             Ok(version) => (
                 Some(version.to_string()),
