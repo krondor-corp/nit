@@ -4,12 +4,7 @@
 //! ```toml
 //! max_workers = 5                      # counts only what pickup starts
 //!
-//! [repos.zim]
-//! base = "origin/main"                 # and copy, on_create, agent: see `RepoConfig`
-//! team = "KRO"
-//! project = "zim"
-//!
-//! [[repos.zim.pickup]]                 # the first rule that matches takes the issue
+//! [rules.opus]                         # a rule, defined once, by name
 //! agent = "opus"
 //! draft = true                         # its PR opens as a draft (else ready)
 //! any = [
@@ -17,7 +12,7 @@
 //!   { min_priority = "high" },
 //! ]
 //!
-//! [[repos.zim.pickup]]
+//! [rules.bot]
 //! agent = "sonnet"
 //! labels = ["bot"]                     # every alternative needs this
 //! not_labels = ["needs-design"]
@@ -25,7 +20,17 @@
 //!   { assignee = "none", max_priority = "low" },
 //!   { assignee = "bot@example.com" },
 //! ]
+//!
+//! [repos.zim]
+//! base = "origin/main"                 # and copy, on_create, agent: see `RepoConfig`
+//! team = "KRO"
+//! project = "zim"
+//! pickup = ["opus", "bot"]             # the first rule that matches takes the issue
 //! ```
+//!
+//! An entry of a repo's `pickup` may also be a rule written in place, as
+//! `[[repos.zim.pickup]]` tables were before rules had names; such a rule
+//! goes by its place in the list, counting from 1.
 //!
 //! The conditions on a rule must all hold; `any` lists alternatives of
 //! which one must. What is eligible at all (an unstarted issue with
@@ -33,10 +38,11 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::de::{self, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 use crate::checkout::Setup;
-use crate::names::{AgentName, RepoName, TeamKey};
+use crate::names::{AgentName, RepoName, RuleName, TeamKey};
 
 /// How many workers pickup runs at once when the config doesn't say.
 pub const DEFAULT_MAX_WORKERS: u32 = 3;
@@ -290,12 +296,53 @@ pub struct Meets {
     pub priority: Priority,
 }
 
+/// An entry of a repo's `pickup`, as the file has it: a rule by its name,
+/// or one written in place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Attach {
+    Named(RuleName),
+    InPlace(Rule),
+}
+
+impl<'de> Deserialize<'de> for Attach {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Either;
+
+        impl<'de> Visitor<'de> for Either {
+            type Value = Attach;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a rule's name, or a rule written in place")
+            }
+
+            fn visit_str<E: de::Error>(self, raw: &str) -> Result<Attach, E> {
+                RuleName::parse(raw).map(Attach::Named).map_err(E::custom)
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Attach, M::Error> {
+                Rule::deserialize(de::value::MapAccessDeserializer::new(map)).map(Attach::InPlace)
+            }
+        }
+
+        deserializer.deserialize_any(Either)
+    }
+}
+
+/// A rule as a repo has it: what it goes by there, and what it says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attached {
+    /// Its name under `[rules]`, or its place in the repo's `pickup`.
+    pub name: RuleName,
+    pub rule: Rule,
+}
+
 /// A repo's settings, under `[repos.<name>]`: how its worktrees are set
 /// up, which agent works on it, where its issues are in Linear, and its
-/// pickup rules.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+/// pickup rules. As the file has it, `pickup` is a list of [`Attach`];
+/// once the config is read, of [`Attached`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct RepoConfig {
+pub struct RepoConfig<P = Attached> {
     /// What new branches fork from: `origin/main`. Unset: the remote's
     /// default branch, else the main checkout's.
     pub base: Option<String>,
@@ -310,7 +357,60 @@ pub struct RepoConfig {
     /// Only this project's issues.
     pub project: Option<String>,
     /// Tried in order; the first that matches takes the issue.
-    pub pickup: Vec<Rule>,
+    pub pickup: Vec<P>,
+}
+
+impl<P> Default for RepoConfig<P> {
+    fn default() -> Self {
+        Self {
+            base: None,
+            copy: Vec::new(),
+            on_create: None,
+            agent: None,
+            team: None,
+            project: None,
+            pickup: Vec::new(),
+        }
+    }
+}
+
+impl RepoConfig<Attach> {
+    /// The repo with each rule in its `pickup` found: by name in `rules`,
+    /// or by its place if written in place. Why not, if one isn't there
+    /// or is listed twice.
+    pub fn attach(self, rules: &BTreeMap<RuleName, Rule>) -> Result<RepoConfig, String> {
+        let mut pickup: Vec<Attached> = Vec::new();
+        for (at, entry) in self.pickup.into_iter().enumerate() {
+            let attached = match entry {
+                Attach::InPlace(rule) => Attached {
+                    name: RuleName::numbered(at + 1),
+                    rule,
+                },
+                Attach::Named(name) => {
+                    let Some(rule) = rules.get(&name) else {
+                        return Err(format!("there is no rule `{name}` under [rules]"));
+                    };
+                    if pickup.iter().any(|a| a.name == name) {
+                        return Err(format!("it lists the rule `{name}` twice"));
+                    }
+                    Attached {
+                        rule: rule.clone(),
+                        name,
+                    }
+                }
+            };
+            pickup.push(attached);
+        }
+        Ok(RepoConfig {
+            base: self.base,
+            copy: self.copy,
+            on_create: self.on_create,
+            agent: self.agent,
+            team: self.team,
+            project: self.project,
+            pickup,
+        })
+    }
 }
 
 impl RepoConfig {
@@ -323,14 +423,14 @@ impl RepoConfig {
         }
     }
 
-    /// The first rule that takes `issue`, and where it is in the list
-    /// (counting from 1, as a person would).
-    pub fn rule_for(&self, issue: &Candidate<'_>) -> Option<(usize, &Rule)> {
-        self.pickup
-            .iter()
-            .enumerate()
-            .find(|(_, rule)| rule.matches(issue))
-            .map(|(at, rule)| (at + 1, rule))
+    /// The rule it has by this name.
+    pub fn rule(&self, name: &RuleName) -> Option<&Attached> {
+        self.pickup.iter().find(|a| &a.name == name)
+    }
+
+    /// The first rule that takes `issue`.
+    pub fn rule_for(&self, issue: &Candidate<'_>) -> Option<&Attached> {
+        self.pickup.iter().find(|a| a.rule.matches(issue))
     }
 }
 
@@ -338,7 +438,7 @@ impl RepoConfig {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pickup {
     pub max_workers: u32,
-    /// By the repo's registered name.
+    /// By the repo's registered name, each with its rules found.
     pub repos: BTreeMap<RepoName, RepoConfig>,
 }
 
@@ -492,20 +592,73 @@ mod tests {
         }
     }
 
+    fn repo(text: &str, rules: &str) -> Result<RepoConfig, String> {
+        let raw: RepoConfig<Attach> = toml::from_str(text).unwrap();
+        let rules: BTreeMap<RuleName, Rule> = toml::from_str(rules).unwrap();
+        raw.attach(&rules)
+    }
+
     #[test]
     fn the_first_rule_that_matches_takes_the_issue() {
-        let repo: RepoConfig = toml::from_str(
+        let repo = repo(
             "team = \"KRO\"\n\
              [[pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
              [[pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n",
+            "",
         )
         .unwrap();
         let both = labels(&["bot", "hard"]);
-        let (at, rule) = repo.rule_for(&issue(&both, Priority::None, None)).unwrap();
-        assert_eq!((at, rule.agent.as_str()), (1, "opus"));
+        let taken = repo.rule_for(&issue(&both, Priority::None, None)).unwrap();
+        assert_eq!(
+            (taken.name.as_str(), taken.rule.agent.as_str()),
+            ("1", "opus")
+        );
         let bot = labels(&["bot"]);
-        let (at, rule) = repo.rule_for(&issue(&bot, Priority::None, None)).unwrap();
-        assert_eq!((at, rule.agent.as_str()), (2, "sonnet"));
+        let taken = repo.rule_for(&issue(&bot, Priority::None, None)).unwrap();
+        assert_eq!(
+            (taken.name.as_str(), taken.rule.agent.as_str()),
+            ("2", "sonnet")
+        );
         assert!(repo.rule_for(&issue(&[], Priority::None, None)).is_none());
+    }
+
+    #[test]
+    fn a_repo_lists_rules_by_name_in_the_order_they_are_tried() {
+        let rules = "[opus]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
+                     [bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n";
+        let repo = repo("pickup = [\"opus\", \"bot\"]\n", rules).unwrap();
+        let both = labels(&["bot", "hard"]);
+        let taken = repo.rule_for(&issue(&both, Priority::None, None)).unwrap();
+        assert_eq!(taken.name.as_str(), "opus");
+        let flipped = self::repo("pickup = [\"bot\", \"opus\"]\n", rules).unwrap();
+        let taken = flipped
+            .rule_for(&issue(&both, Priority::None, None))
+            .unwrap();
+        assert_eq!(taken.name.as_str(), "bot");
+        let named = RuleName::parse("opus").unwrap();
+        assert_eq!(repo.rule(&named).unwrap().rule.agent.as_str(), "opus");
+    }
+
+    #[test]
+    fn a_rule_by_name_and_one_in_place_mix_and_the_one_in_place_goes_by_its_place() {
+        let repo = repo(
+            "pickup = [\"bot\", { agent = \"opus\", labels = [\"hard\"] }]\n",
+            "[bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n",
+        )
+        .unwrap();
+        let names: Vec<&str> = repo.pickup.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["bot", "2"]);
+    }
+
+    #[test]
+    fn a_name_with_no_rule_or_listed_twice_is_refused() {
+        let missing = repo("pickup = [\"ghost\"]\n", "").unwrap_err();
+        assert!(missing.contains("ghost"), "{missing}");
+        let twice = repo(
+            "pickup = [\"bot\", \"bot\"]\n",
+            "[bot]\nagent = \"sonnet\"\n",
+        )
+        .unwrap_err();
+        assert!(twice.contains("twice"), "{twice}");
     }
 }

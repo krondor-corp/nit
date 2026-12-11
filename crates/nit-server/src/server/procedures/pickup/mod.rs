@@ -13,13 +13,12 @@ pub fn rule_infos(repo: Option<&RepoConfig>) -> Vec<RuleInfo> {
     };
     repo.pickup
         .iter()
-        .enumerate()
-        .map(|(at, rule)| RuleInfo {
-            rule: at + 1,
-            agent: rule.agent.to_string(),
-            draft: rule.draft,
-            says: rule.says(),
-            alternatives: rule.any.len(),
+        .map(|attached| RuleInfo {
+            rule: attached.name.to_string(),
+            agent: attached.rule.agent.to_string(),
+            draft: attached.rule.draft,
+            says: attached.rule.says(),
+            alternatives: attached.rule.any.len(),
         })
         .collect()
 }

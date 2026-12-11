@@ -30,9 +30,9 @@ pub struct PickupIssue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "decision", rename_all = "snake_case")]
 pub enum PickupDecision {
-    /// A rule takes it: which of the repo's rules, counting from 1, and
-    /// the agent that rule gives it to.
-    Take { rule: usize, agent: String },
+    /// A rule takes it: the rule's name, and the agent that rule gives it
+    /// to.
+    Take { rule: String, agent: String },
     /// Open issues block it.
     Blocked { blocked_by: Vec<String> },
     /// nit already tracks a worktree for it, on this branch.
@@ -64,8 +64,9 @@ pub struct PickupRepo {
 /// A pickup rule, in brief.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RuleInfo {
-    /// Counting from 1.
-    pub rule: usize,
+    /// Its name under `[rules]`; one written in place in the repo's
+    /// list goes by its number there, counting from 1.
+    pub rule: String,
     pub agent: String,
     /// Its workers open their PRs as drafts.
     pub draft: bool,

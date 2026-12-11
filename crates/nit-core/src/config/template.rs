@@ -45,11 +45,22 @@ harness = "claude"
 # harness = "agy"
 # model = "gemini-4-neon-high"      # `agy models` lists them
 
-# Picking issues up. A repo names where its issues are in Linear and
-# lists rules; the first rule that matches an issue gives it to that
-# rule's agent. Only unstarted issues with nothing open blocking them are
-# ever picked up, and at most `max_workers` (set at the top) run at once.
-# `nit issue pickup` shows what the rules would do, without doing it.
+# Picking issues up. A rule is defined once, by name, and says which
+# issues it takes and which agent gets them. A repo names where its issues
+# are in Linear and lists the rules it uses: the first that matches an
+# issue gives it to that rule's agent. Only unstarted issues with nothing
+# open blocking them are ever picked up, and at most `max_workers` (set at
+# the top) run at once. `nit issue pickup` shows what the rules would do,
+# without doing it.
+#
+# [rules.bot]
+# agent = "claude"
+# labels = ["bot"]                  # these conditions must all hold
+# not_labels = ["needs-design"]
+# any = [                           # and one of these alternatives
+#   { assignee = "none", max_priority = "low" },
+#   { assignee = "me" },
+# ]
 #
 # [repos.app]                       # a repo's name, as in `nit repo ls`
 # base = "origin/main"              # what new branches fork from
@@ -58,13 +69,5 @@ harness = "claude"
 # agent = "claude"                  # the agent its workers run
 # team = "ENG"
 # project = "App"
-#
-# [[repos.app.pickup]]
-# agent = "claude"
-# labels = ["bot"]                  # these conditions must all hold
-# not_labels = ["needs-design"]
-# any = [                           # and one of these alternatives
-#   { assignee = "none", max_priority = "low" },
-#   { assignee = "me" },
-# ]
+# pickup = ["bot"]                  # its rules, by name, in the order they are tried
 "#;

@@ -15,7 +15,7 @@ impl From<Considered> for PickupIssue {
     fn from(considered: Considered) -> Self {
         let decision = match considered.decision {
             Decision::Take { rule, agent, .. } => PickupDecision::Take {
-                rule,
+                rule: rule.to_string(),
                 agent: agent.to_string(),
             },
             Decision::Blocked(by) => PickupDecision::Blocked {

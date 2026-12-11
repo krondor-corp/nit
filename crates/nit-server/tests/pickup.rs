@@ -93,15 +93,20 @@ async fn pick_up(server: &Server) -> Value {
     })
 }
 
-fn decisions(listed: &Value) -> Vec<(String, String)> {
-    listed["repos"][0]["issues"]
+/// What pickup would do with each of a repo's issues.
+fn decisions(repo: &Value) -> Vec<(String, String)> {
+    repo["issues"]
         .as_array()
         .unwrap()
         .iter()
         .map(|i| {
             let id = i["identifier"].as_str().unwrap().to_string();
             let what = match i["decision"].as_str().unwrap() {
-                "take" => format!("rule {} {}", i["rule"], i["agent"].as_str().unwrap()),
+                "take" => format!(
+                    "rule {} {}",
+                    i["rule"].as_str().unwrap(),
+                    i["agent"].as_str().unwrap()
+                ),
                 other => other.to_string(),
             };
             (id, what)
@@ -127,7 +132,7 @@ async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
     let listed = server.ok("pickup_ls", json!({})).await;
     assert_eq!(listed["max_workers"], 5);
     assert_eq!(listed["active"], 0);
-    let said: Vec<(String, String)> = decisions(&listed);
+    let said: Vec<(String, String)> = decisions(&listed["repos"][0]);
     let said: Vec<(&str, &str)> = said.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     assert_eq!(
         said,
@@ -248,7 +253,7 @@ async fn a_repo_s_issues_are_every_open_one_and_say_which_pickup_would_take() {
 
     let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
     assert_eq!(board["error"], Value::Null);
-    let said: Vec<(String, String)> = decisions(&json!({ "repos": [board] }));
+    let said: Vec<(String, String)> = decisions(&board);
     let said: Vec<(&str, &str)> = said.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     // Done isn't open; the backlog's is listed, and never picked up.
     assert_eq!(
@@ -302,7 +307,7 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
     let filed = server.ok("issue_new", new(Some(2), None)).await;
     assert_eq!(
         (&filed["rule"], &filed["agent"]),
-        (&json!(2), &json!("sonnet")),
+        (&json!("2"), &json!("sonnet")),
         "{filed}"
     );
     let id = filed["identifier"].as_str().unwrap().to_string();
@@ -470,7 +475,7 @@ async fn with_a_rule_labels_named_add_to_its_and_an_assignee_or_priority_replace
                     "labels": ["bot"], "priority": "urgent" }),
         )
         .await;
-    assert_eq!(filed["rule"], 2, "{filed}");
+    assert_eq!(filed["rule"], "2", "{filed}");
     let id = filed["identifier"].as_str().unwrap();
     let issue = server.ok("issue_get", json!({ "issue": id })).await;
     assert_eq!(issue["labels"], json!(["bot"]), "{issue}");
@@ -487,6 +492,85 @@ async fn with_a_rule_labels_named_add_to_its_and_an_assignee_or_priority_replace
         .await;
     assert!(
         refused.to_string().contains("rule 2 wouldn't take it"),
+        "{refused}"
+    );
+}
+
+/// Rules defined once, by name: `app` tries `hard` then `bot`, and `api`
+/// only `bot`.
+const NAMED_RULES: &str = "\
+pickup = [\"hard\", \"bot\"]\n\
+[repos.api]\nteam = \"KRO\"\npickup = [\"bot\"]\n\
+[rules.hard]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
+[rules.bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n";
+
+#[tokio::test]
+async fn one_rule_attached_to_two_repos_takes_issues_in_both() {
+    let issues = vec![
+        issue("KRO-1", &["bot"], 1.0),
+        issue("KRO-2", &["hard"], 2.0),
+    ];
+    let server = with_rules(issues, 5, NAMED_RULES).await;
+    let path = server.git_repo("api");
+    server
+        .ok("repo_add", json!({ "name": "api", "path": path }))
+        .await;
+
+    let listed = server.ok("pickup_ls", json!({})).await;
+    let said = |repo: &str| -> Vec<String> {
+        let repos = listed["repos"].as_array().unwrap();
+        let repo = repos.iter().find(|r| r["repo"] == repo).unwrap();
+        decisions(repo)
+            .into_iter()
+            .map(|(id, what)| format!("{id}: {what}"))
+            .collect()
+    };
+    assert_eq!(
+        said("app"),
+        ["KRO-1: rule bot sonnet", "KRO-2: rule hard opus"]
+    );
+    assert_eq!(said("api"), ["KRO-1: rule bot sonnet", "KRO-2: no_rule"]);
+
+    // Each repo's rules, by name, in the order they are tried.
+    let board = server.ok("repo_issues", json!({ "repo": "app" })).await;
+    let names: Vec<&str> = board["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["hard", "bot"]);
+}
+
+#[tokio::test]
+async fn an_issue_filed_for_a_rule_by_name_is_what_that_rule_takes() {
+    let server = with_rules(vec![], 3, NAMED_RULES).await;
+    let filed = server
+        .ok(
+            "issue_new",
+            json!({ "repo": "app", "title": "Add a thing", "rule": "hard" }),
+        )
+        .await;
+    assert_eq!(
+        (&filed["rule"], &filed["agent"]),
+        (&json!("hard"), &json!("opus")),
+        "{filed}"
+    );
+    let issue = server
+        .ok("issue_get", json!({ "issue": filed["identifier"] }))
+        .await;
+    assert_eq!(issue["labels"], json!(["hard"]), "{issue}");
+
+    let refused = server
+        .call(
+            "issue_new",
+            json!({ "repo": "app", "title": "Add a thing", "rule": "ghost" }),
+        )
+        .await;
+    assert!(
+        refused
+            .to_string()
+            .contains("no pickup rule `ghost`: it has hard, bot"),
         "{refused}"
     );
 }

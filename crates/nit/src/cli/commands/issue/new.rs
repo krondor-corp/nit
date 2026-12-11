@@ -15,7 +15,7 @@ use crate::context::{AppCtx, Ctx};
 impl Render for IssueNewOutput {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.identifier, self.url)?;
-        match (self.rule, &self.agent) {
+        match (&self.rule, &self.agent) {
             (Some(rule), Some(agent)) => write!(f, "\nrule {rule} takes it: {agent} starts on it"),
             _ => write!(f, "\nno pickup rule takes it"),
         }
@@ -42,12 +42,13 @@ pub struct New {
     /// Its priority: none, low, medium, high or urgent
     #[arg(long)]
     pub priority: Option<IssuePriority>,
-    /// The repo's pickup rule it is for, counting from 1 (`nit repo
-    /// issues` lists them): it is filed so that rule's agent takes it.
+    /// The repo's pickup rule it is for, by name (`nit repo issues` lists
+    /// them; one written in place in the repo's list goes by its number):
+    /// it is filed so that rule's agent takes it.
     /// --label adds to the rule's labels; --assignee and --priority
     /// replace its own
     #[arg(long)]
-    pub rule: Option<usize>,
+    pub rule: Option<String>,
     /// Which of the rule's alternatives (`any`), counting from 1
     #[arg(long, requires = "rule")]
     pub alternative: Option<usize>,
@@ -79,7 +80,7 @@ impl Op for New {
             repo,
             title: self.title.clone(),
             description: self.description.clone(),
-            rule: self.rule,
+            rule: self.rule.clone(),
             assignee: self.assignee.clone(),
             labels: self.labels.clone(),
             priority: self.priority,

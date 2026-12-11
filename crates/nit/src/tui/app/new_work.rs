@@ -57,7 +57,7 @@ pub enum Wizard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chosen {
     pub state: Option<IssueState>,
-    pub rule: Option<usize>,
+    pub rule: Option<String>,
 }
 
 /// What the wizard comes to, before your editor.
@@ -196,7 +196,7 @@ impl NewWork {
             }
             Wizard::Rule { state, at } => {
                 self.wizard = None;
-                let rule = (at < self.board.rules.len()).then_some(at + 1);
+                let rule = self.board.rules.get(at).map(|rule| rule.rule.clone());
                 Some(Done::Issue(Chosen { state, rule }))
             }
         }
@@ -263,7 +263,7 @@ mod tests {
             state: IssueState::Unstarted,
             decision: match agent {
                 Some(agent) => PickupDecision::Take {
-                    rule: 1,
+                    rule: "opus".into(),
                     agent: agent.to_string(),
                 },
                 None => PickupDecision::NoRule,
@@ -277,7 +277,7 @@ mod tests {
             error: None,
             issues: vec![issue("KRO-1", Some("opus")), issue("KRO-2", None)],
             rules: vec![RuleInfo {
-                rule: 1,
+                rule: "opus".into(),
                 agent: "opus".into(),
                 draft: false,
                 says: "bot".into(),
@@ -310,12 +310,12 @@ mod tests {
         assert_eq!(work.start_issue(), None);
         assert_eq!(work.wizard, Some(Wizard::State { at: 1 }), "on unstarted");
         assert_eq!(work.wizard_next(), None);
-        assert_eq!(work.choices(), 2, "rule 1, and none");
+        assert_eq!(work.choices(), 2, "rule opus, and none");
         assert_eq!(
             work.wizard_next(),
             Some(Done::Issue(Chosen {
                 state: Some(IssueState::Unstarted),
-                rule: Some(1)
+                rule: Some("opus".into())
             }))
         );
 
