@@ -247,15 +247,49 @@ async fn an_idle_agent_is_told_in_its_session_as_soon_as_a_thread_is_started() {
         .await;
     assert!(made.get("path").is_none());
     let thread_id = id(&made).to_string();
+    // It is typed in, then it is the agent's.
     for _ in 0..200 {
         let sent = &server.mux.sessions()[0].sent;
-        if sent.iter().any(|line| line.contains(&thread_id)) {
-            assert_eq!(thread(&server, &thread_id).await["state"], "delivered");
+        let told = sent.iter().any(|line| line.contains(&thread_id));
+        if told && thread(&server, &thread_id).await["state"] == "delivered" {
             return;
         }
         sleep(Duration::from_millis(25)).await;
     }
     panic!("the idle agent was never told: {:?}", server.mux.sessions());
+}
+
+#[tokio::test]
+async fn a_thread_that_cannot_be_typed_in_waits_untouched_and_is_given_at_the_agent_s_stop() {
+    let (server, worker) = worker().await;
+    assert!(stop(&server, &worker).await["hold"].is_null());
+    server.mux.deafen("window not found");
+
+    let made = server
+        .ok(
+            "thread_comment",
+            json!({ "repo": "app", "branch": "a", "body": "how is it going?" }),
+        )
+        .await;
+    let thread_id = id(&made).to_string();
+    // Long enough for the delivery, and its retries, to have run.
+    sleep(Duration::from_secs(3)).await;
+    let waiting = thread(&server, &thread_id).await;
+    assert_eq!(waiting["state"], "pending");
+    assert_eq!(waiting["history"].as_array().unwrap().len(), 1, "{waiting}");
+
+    // The agent stops (it was not idle after all): it is given it then.
+    work(&server, &worker).await;
+    assert!(hold(&stop(&server, &worker).await).contains(&thread_id));
+    let given = thread(&server, &thread_id).await;
+    assert_eq!(given["state"], "delivered");
+    let history: Vec<&str> = given["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["to"].as_str().unwrap())
+        .collect();
+    assert_eq!(history, ["pending", "delivered"]);
 }
 
 #[tokio::test]

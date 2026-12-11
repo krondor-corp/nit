@@ -25,6 +25,8 @@ pub struct Memory {
     sessions: Mutex<Vec<Session>>,
     /// When set, `start` fails with this.
     refuse: Mutex<Option<String>>,
+    /// When set, `send` fails with this.
+    deaf: Mutex<Option<String>>,
 }
 
 impl Memory {
@@ -45,6 +47,12 @@ impl Memory {
     /// Make every later `start` fail, saying `why`.
     pub fn refuse(&self, why: &str) {
         *self.refuse.lock().unwrap() = Some(why.to_string());
+    }
+
+    /// Make every later `send` fail, saying `why`: the session is there,
+    /// but nothing can be typed into it.
+    pub fn deafen(&self, why: &str) {
+        *self.deaf.lock().unwrap() = Some(why.to_string());
     }
 }
 
@@ -76,6 +84,12 @@ impl Multiplexer for Memory {
     }
 
     async fn send(&self, session: &str, text: &str) -> Result<(), MuxError> {
+        if let Some(why) = self.deaf.lock().unwrap().clone() {
+            return Err(MuxError::Failed {
+                command: "send".to_string(),
+                output: why,
+            });
+        }
         let mut sessions = self.sessions.lock().unwrap();
         match sessions.iter_mut().find(|s| s.id == session && s.alive) {
             Some(found) => {

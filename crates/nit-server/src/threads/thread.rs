@@ -413,67 +413,56 @@ impl Thread {
         .await
     }
 
-    /// Whether a worker has threads waiting to be delivered.
-    pub async fn any_deliverable(worktree: Uuid, db: &Database) -> Result<bool, sqlx::Error> {
-        let (count,): (i64,) =
-            sqlx::query_as(&format!("SELECT COUNT(*) FROM threads t {DELIVERABLE}"))
-                .bind(DbUuid::from(worktree))
-                .bind(ThreadState::Pending.as_str())
-                .bind(ReviewState::Open.as_str())
-                .fetch_one(&**db)
-                .await?;
-        Ok(count > 0)
-    }
-
-    /// Take every thread waiting to be delivered to a worker: they are
-    /// the agent's now. A thread is taken once, however many deliveries
-    /// race for it.
-    pub async fn claim_deliverable(
-        worktree: Uuid,
-        db: &Database,
-    ) -> Result<Vec<Self>, sqlx::Error> {
-        let mut tx = db.begin_write().await?;
-        let ids: Vec<(DbUuid,)> = sqlx::query_as(&format!(
-            "SELECT t.id FROM threads t {DELIVERABLE} ORDER BY t.created_at, t.rowid"
+    /// The threads waiting to be delivered to a worker, oldest first.
+    pub async fn ls_deliverable(worktree: Uuid, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM threads WHERE id IN (SELECT t.id FROM threads t {DELIVERABLE}) \
+             ORDER BY created_at, rowid"
         ))
         .bind(DbUuid::from(worktree))
         .bind(ThreadState::Pending.as_str())
         .bind(ReviewState::Open.as_str())
-        .fetch_all(&mut *tx)
-        .await?;
+        .fetch_all(&**db)
+        .await
+    }
+
+    /// `threads` reached the agent: they are its now. A thread is taken
+    /// once, however many deliveries race for it, so what comes back is
+    /// those this delivery took (the ones still waiting).
+    ///
+    /// NOTE(canonical): a thread is marked delivered only once it has
+    /// been given. A delivery that may fail (typing into a session,
+    /// starting one) does what it does first and takes the threads
+    /// after, so one that fails leaves them waiting with nothing in
+    /// their history.
+    pub async fn given(threads: &[Self], db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        let mut tx = db.begin_write().await?;
         let now = Utc::now();
-        let mut claimed = Vec::new();
-        for (id,) in ids {
-            let taken = sqlx::query(
+        let mut taken = Vec::new();
+        for thread in threads {
+            let took = sqlx::query(
                 "UPDATE threads SET state = ?, agent_read_at = NULL, updated_at = ? \
                  WHERE id = ? AND state = ?",
             )
             .bind(ThreadState::Delivered.as_str())
             .bind(now)
-            .bind(id)
+            .bind(thread.id)
             .bind(ThreadState::Pending.as_str())
             .execute(&mut *tx)
             .await?;
-            if taken.rows_affected() == 0 {
+            if took.rows_affected() == 0 {
                 continue;
             }
             let (from, to) = (Some(ThreadState::Pending), ThreadState::Delivered);
-            Event::record(id.into(), from, to, Actor::NIT, None, &mut *tx).await?;
-            claimed.push(id);
+            Event::record(thread.id.into(), from, to, Actor::NIT, None, &mut *tx).await?;
+            taken.push(thread.id);
         }
         tx.commit().await?;
         let mut threads = Vec::new();
-        for id in claimed {
+        for id in taken {
             threads.push(Self::by_id(id, db).await?);
         }
         Ok(threads)
-    }
-
-    /// A delivery that did not reach the agent: the thread waits again.
-    pub async fn undeliver(&mut self, db: &Database) -> Result<(), sqlx::Error> {
-        self.transition(ThreadState::Pending, false, Actor::NIT, None, db)
-            .await?;
-        Ok(())
     }
 
     /// The agent says something (an answer, a question back, perhaps
