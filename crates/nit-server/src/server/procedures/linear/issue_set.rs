@@ -6,7 +6,7 @@ use serde_json::Value;
 use nit_api::linear::IssueInfo;
 use nit_core::names::{IssueId, ProfileName};
 
-use super::{blockers, from_wire, issue_ids, Found};
+use super::{blockers, from_wire, issue_ids, linear_for, Found};
 use crate::linear::IssueChange;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 
@@ -36,7 +36,8 @@ impl Procedure for IssueSet {
          high or urgent. `blocked_by` adds issues that block it (`KRO-12`), each one Linear \
          has and not this one; `unblocked_by` takes off ones that do; what else blocks it \
          stays. A wrong one is refused, naming it, and the issue is left as it was. \
-         Returns the issue as it now stands."
+         A worker changes only the issues of its own Linear profile. Returns the issue as it \
+         now stands."
     }
 
     fn input_schema() -> Value {
@@ -77,10 +78,7 @@ impl Procedure for IssueSet {
             )));
         }
         let unblocked_by = issue_ids("unblocked_by", &self.unblocked_by)?;
-        let linear = ctx
-            .state
-            .linear_for_team(id.team(), profile.as_ref())
-            .await?;
+        let linear = linear_for(ctx, id.team(), profile.as_ref(), None).await?;
         let Some(issue) = linear.issue(&id).await? else {
             return Err(ProcedureError::Failed(format!("no issue `{id}` in Linear")));
         };
