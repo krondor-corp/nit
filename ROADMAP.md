@@ -48,9 +48,9 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   is.
 - **One daemon, several Linear workspaces** (2026-12-11): a Linear
   profile is a key and a default team, and a repo is in one. Two
-  daemons on one account were only ever for two keys. Projects apart
-  from repos, and rules defined once by name, follow (KRO-348 to
-  KRO-350, pack `/nit/roadmap/profiles-projects-rules.md`).
+  daemons on one account were only ever for two keys. Rules defined
+  once by name came with it (KRO-348); projects apart from repos follow
+  (KRO-349, KRO-350, pack `/nit/roadmap/profiles-projects-rules.md`).
 - **Linear, specifically.** No issue-provider layer. Issues and the
   Linear documents they link to are given to agents; nit is not a place
   to write documents. An issue's state is one enum, `IssueState`:
