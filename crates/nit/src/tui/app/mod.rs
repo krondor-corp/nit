@@ -1115,6 +1115,9 @@ impl App {
                     description: text.description,
                     state: text.state,
                     rule: text.rule,
+                    assignee: None,
+                    labels: Vec::new(),
+                    priority: None,
                     alternative: None,
                 })?;
                 self.say(match (filed.rule, filed.agent) {

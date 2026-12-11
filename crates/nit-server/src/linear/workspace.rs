@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::{json, Map, Value};
 
 use nit_api::linear::IssueState;
-use nit_core::config::{Assign, ConfigError, Priority};
+use nit_core::config::{ConfigError, Priority};
 use nit_core::names::{IssueId, TeamKey};
 
 use super::client::mutations::create_issue::CreateIssue;
@@ -53,9 +53,14 @@ pub struct NewIssue {
     pub description: String,
     /// Its state; unstarted if none.
     pub state: Option<IssueState>,
-    /// By name: found whatever their case, or made in the team.
+    /// By name, whatever their case: Linear must have each, or nothing
+    /// is filed.
     pub labels: Vec<String>,
-    pub assignee: Assign,
+    /// A pickup rule's labels, by name: found whatever their case, or
+    /// made in the team.
+    pub rule_labels: Vec<String>,
+    /// Linear's id for who it is assigned to: see [`Linear::user`].
+    pub assignee: Option<String>,
     pub priority: Priority,
 }
 
@@ -185,10 +190,49 @@ impl Linear {
         })
     }
 
+    /// The one user `who` is: their email, name or display name,
+    /// whatever its case, bot users included. Nobody, or more than one,
+    /// fails it, naming `who`.
+    pub async fn user(&self, who: &str) -> Result<Account, LinearError> {
+        let mut found = self
+            .0
+            .execute(FindUser {
+                who: who.to_string(),
+            })
+            .await?;
+        match found.len() {
+            0 => Err(LinearError::Other(format!(
+                "Linear has no one called `{who}`"
+            ))),
+            1 => {
+                let user = found.remove(0);
+                Ok(Account {
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                })
+            }
+            _ => {
+                let each: Vec<String> = found
+                    .iter()
+                    .map(|user| match &user.email {
+                        Some(email) => format!("{} <{email}>", user.name),
+                        None => user.name.clone(),
+                    })
+                    .collect();
+                Err(LinearError::Other(format!(
+                    "`{who}` is more than one in Linear ({}): name one by email",
+                    each.join(", ")
+                )))
+            }
+        }
+    }
+
     /// File `new` in its team (and project), in its state: unstarted
     /// (Todo, usually) unless it says, which is what pickup looks at.
-    /// A label Linear hasn't got is made in the team; one that can't be
-    /// fails it, saying so.
+    /// A label it names that Linear hasn't got fails it, before anything
+    /// is made; a rule's label is made in the team, and one that can't
+    /// be fails it, saying so.
     pub async fn file(&self, new: &NewIssue) -> Result<Filed, LinearError> {
         let missing = |what: String| LinearError::Other(what);
         let team = self
@@ -207,50 +251,64 @@ impl Linear {
             ),
             None => None,
         };
-        let mut label_ids = Vec::new();
-        if !new.labels.is_empty() {
-            let found = self
-                .0
-                .execute(ListLabels {
-                    names: new.labels.clone(),
-                })
-                .await?;
-            for name in &new.labels {
-                // The team's own, else the workspace's.
-                let usable = found.iter().find(|label| {
-                    label.name.eq_ignore_ascii_case(name)
-                        && label.team.as_ref().is_none_or(|t| t.id == team)
-                });
-                let id = match usable {
-                    Some(label) => label.id.clone(),
-                    None => self
-                        .0
-                        .execute(CreateLabel {
-                            name: name.clone(),
-                            team_id: team.clone(),
-                        })
-                        .await
-                        .map_err(|e| {
-                            missing(format!(
-                                "the label `{name}` isn't in Linear, and it couldn't be made: {e}"
-                            ))
-                        })?,
-                };
-                label_ids.push(id);
-            }
-        }
-        let assignee_id = match &new.assignee {
-            Assign::Nobody => None,
-            Assign::Me => Some(self.viewer().await?.id),
-            Assign::Person(who) => Some(
-                self.0
-                    .execute(FindUser { who: who.clone() })
-                    .await?
-                    .ok_or_else(|| missing(format!("Linear has no one called `{who}`")))?,
-            ),
-        };
         let state = new.state.unwrap_or(IssueState::Unstarted);
         let state_id = Some(self.state_id(&new.team, state).await?);
+        let mut names: Vec<&String> = Vec::new();
+        for name in new.rule_labels.iter().chain(&new.labels) {
+            if !names.iter().any(|had| had.eq_ignore_ascii_case(name)) {
+                names.push(name);
+            }
+        }
+        let found = match names.is_empty() {
+            true => Vec::new(),
+            false => {
+                self.0
+                    .execute(ListLabels {
+                        names: names.iter().map(|name| name.to_string()).collect(),
+                    })
+                    .await?
+            }
+        };
+        // The team's own, else the workspace's.
+        let usable = |name: &str| {
+            found.iter().find(|label| {
+                label.name.eq_ignore_ascii_case(name)
+                    && label.team.as_ref().is_none_or(|t| t.id == team)
+            })
+        };
+        let unknown: Vec<String> = new
+            .labels
+            .iter()
+            .filter(|name| usable(name).is_none())
+            .filter(|name| !new.rule_labels.iter().any(|r| r.eq_ignore_ascii_case(name)))
+            .map(|name| format!("`{name}`"))
+            .collect();
+        if !unknown.is_empty() {
+            return Err(missing(format!(
+                "Linear has no label {} in the team {}",
+                unknown.join(", "),
+                new.team
+            )));
+        }
+        let mut label_ids = Vec::new();
+        for name in names {
+            let id = match usable(name) {
+                Some(label) => label.id.clone(),
+                None => self
+                    .0
+                    .execute(CreateLabel {
+                        name: name.clone(),
+                        team_id: team.clone(),
+                    })
+                    .await
+                    .map_err(|e| {
+                        missing(format!(
+                            "the label `{name}` isn't in Linear, and it couldn't be made: {e}"
+                        ))
+                    })?,
+            };
+            label_ids.push(id);
+        }
         let made = self
             .0
             .execute(CreateIssue {
@@ -260,7 +318,7 @@ impl Linear {
                 title: new.title.clone(),
                 description: new.description.clone(),
                 label_ids,
-                assignee_id,
+                assignee_id: new.assignee.clone(),
                 priority: new.priority.to_linear(),
             })
             .await?;

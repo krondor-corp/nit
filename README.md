@@ -358,6 +358,7 @@ nit issue ls --team KRO --project zim --state unstarted --label bot
 nit issue show KRO-12          # the issue, what blocks it, and its linked documents in full
 nit issue show                 # the same, for the issue this directory's branch is for
 nit issue new "Add a thing" -d "So that." --rule 2   # file one, for the repo's pickup rule 2
+nit issue new "Add a thing" --assignee me --label bot --priority high   # or say what it is filed with
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
 ```
 
@@ -366,8 +367,13 @@ in its team and project, unstarted. With `--rule` it is filed with what
 that pickup rule takes (its labels, a label Linear hasn't got made; its
 assignee; a priority in its range), so the rule's agent starts on it,
 and pickup looks at once; nit refuses when an earlier rule would take
-it first. Agents file the same way, with nit's `issue_new` tool, and
-see the rules with `repo_issues`.
+it first. `--assignee` (`me`, the daemon's Linear key, or one user's
+email or name, bot users included), `--label` (repeatable; each one
+Linear has) and `--priority` file it with those, with or without a
+rule: labels add to the rule's, an assignee or priority replaces its
+own. One that is wrong is refused, and nothing is filed. Agents file
+the same way, with nit's `issue_new` tool, and see the rules with
+`repo_issues`.
 
 A spawn on an issue gives the agent the issue and the text of every
 Linear document attached to it or linked from its description, then

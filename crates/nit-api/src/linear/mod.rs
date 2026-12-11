@@ -4,6 +4,7 @@
 pub mod issue_get;
 pub mod issue_ls;
 pub mod issue_new;
+pub mod issue_priority;
 pub mod issue_state;
 
 use schemars::JsonSchema;
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub use issue_get::IssueGet;
 pub use issue_ls::{IssueLs, IssueLsOutput};
 pub use issue_new::{IssueNew, IssueNewOutput};
+pub use issue_priority::{IssuePriority, IssuePriorityParseError};
 pub use issue_state::{IssueState, IssueStateParseError};
 
 /// An issue that blocks another.

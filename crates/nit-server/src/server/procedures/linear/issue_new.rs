@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use nit_api::linear::{IssueNewOutput, IssueState};
+use nit_api::linear::{IssueNewOutput, IssuePriority, IssueState};
 use nit_core::config::{Assign, Candidate, Meets, Person, Priority};
 use nit_core::names::RepoName;
 
@@ -19,10 +19,14 @@ pub use nit_api::linear::IssueNew;
 impl Procedure for IssueNew {
     fn description() -> &'static str {
         "Files a Linear issue for a repo, in the team and project its config names, unstarted. \
+         `assignee` is `me` (whoever the daemon's Linear key is) or one user's email or name, \
+         bot users included; `labels` must each be one Linear has; `priority` is none, low, \
+         medium, high or urgent. A wrong one is refused and nothing is filed. \
          Name one of the repo's pickup rules (`rule`, counting from 1, as repo_issues lists \
          them) and it is filed with what that rule takes (its labels, assignee and priority; \
-         a label Linear hasn't got is made), so the rule's agent starts on it: pickup looks at \
-         once. Leave `rule` out for an issue no rule is asked to take."
+         a label of the rule's that Linear hasn't got is made), so the rule's agent starts on \
+         it: pickup looks at once. `labels` add to the rule's; `assignee` and `priority` \
+         replace its own. Leave `rule` out for an issue no rule is asked to take."
     }
 
     fn input_schema() -> Value {
@@ -48,7 +52,7 @@ impl Procedure for IssueNew {
                 "repos.{name} has no Linear `team`"
             )));
         };
-        let meets = match self.rule {
+        let rule = match self.rule {
             Some(n) => {
                 let rule = repo.pickup.get(n.wrapping_sub(1)).ok_or_else(|| {
                     ProcedureError::InvalidParams(format!(
@@ -66,26 +70,47 @@ impl Procedure for IssueNew {
                 priority: Priority::None,
             },
         };
+        let mut labels = Vec::new();
+        for label in &self.labels {
+            let label = label.trim();
+            if label.is_empty() {
+                return Err(ProcedureError::InvalidParams(
+                    "labels: one is blank".to_string(),
+                ));
+            }
+            labels.push(label.to_string());
+        }
+        let assign = match self.assignee.as_deref().map(str::trim) {
+            None => rule.assignee,
+            Some("") => {
+                return Err(ProcedureError::InvalidParams(
+                    "assignee: it is blank".to_string(),
+                ))
+            }
+            Some("me") => Assign::Me,
+            Some(who) => Assign::Person(who.to_string()),
+        };
+        let priority = self.priority.map_or(rule.priority, from_wire);
         let linear = ctx.state.linear().await?;
         let me = linear.viewer().await?;
+        let assignee = match assign {
+            Assign::Nobody => None,
+            Assign::Me => Some(me.clone()),
+            Assign::Person(who) => Some(linear.user(&who).await?),
+        }
+        .map(|user| Person {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+        });
+        // What pickup will see: the rule's labels and those named.
+        let mut all_labels = rule.labels.clone();
+        all_labels.extend(labels.iter().cloned());
         // Pickup takes an issue with the first rule that matches: an
         // earlier one would take it from the rule it is for.
-        let assignee = match &meets.assignee {
-            Assign::Nobody => None,
-            Assign::Me => Some(Person {
-                id: me.id.clone(),
-                name: me.name.clone(),
-                email: me.email.clone(),
-            }),
-            Assign::Person(who) => Some(Person {
-                id: String::new(),
-                name: who.clone(),
-                email: Some(who.clone()),
-            }),
-        };
         let candidate = Candidate {
-            labels: &meets.labels,
-            priority: meets.priority,
+            labels: &all_labels,
+            priority,
             assignee: assignee.as_ref(),
             me: &me.id,
         };
@@ -99,13 +124,20 @@ impl Procedure for IssueNew {
             )));
         }
         let taken = repo.rule_for(&candidate).filter(|_| unstarted);
-        if let (Some(wanted), Some((first, _))) = (self.rule, &taken) {
-            if *first != wanted {
+        match (self.rule, &taken) {
+            (Some(wanted), Some((first, _))) if *first != wanted => {
                 return Err(ProcedureError::failed(format!(
                     "rule {first} comes first and would take it from rule {wanted}: \
                      its conditions overlap"
                 )));
             }
+            (Some(wanted), None) => {
+                return Err(ProcedureError::InvalidParams(format!(
+                    "rule {wanted} wouldn't take it with the assignee, labels or priority \
+                     given: leave them out, or the rule"
+                )));
+            }
+            _ => {}
         }
         let filed = linear
             .file(&NewIssue {
@@ -114,9 +146,10 @@ impl Procedure for IssueNew {
                 title: self.title.trim().to_string(),
                 description: self.description,
                 state: self.state,
-                labels: meets.labels,
-                assignee: meets.assignee,
-                priority: meets.priority,
+                labels,
+                rule_labels: rule.labels,
+                assignee: assignee.map(|person| person.id),
+                priority,
             })
             .await?;
         if taken.is_some() {
@@ -132,5 +165,16 @@ impl Procedure for IssueNew {
             rule: taken.as_ref().map(|(n, _)| *n),
             agent: taken.map(|(_, rule)| rule.agent.to_string()),
         })
+    }
+}
+
+/// The config's word for a priority off the wire.
+fn from_wire(priority: IssuePriority) -> Priority {
+    match priority {
+        IssuePriority::None => Priority::None,
+        IssuePriority::Low => Priority::Low,
+        IssuePriority::Medium => Priority::Medium,
+        IssuePriority::High => Priority::High,
+        IssuePriority::Urgent => Priority::Urgent,
     }
 }

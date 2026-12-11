@@ -65,8 +65,11 @@ nit issue pickup   # the rules, and what they would do with each unstarted issue
 ```bash
 nit issue new "Add a thing" -d "So that." --rule 2
 nit issue new "Someday" --status Backlog
+nit issue new "Add a thing" --assignee nit-bot --label bot --priority high
 ```
 
 `nit issue new` files an issue for the repo you are in (or `--repo`), in its team and project. With `--rule` it is filed with what that pickup rule takes: its labels (one Linear hasn't got is made), its assignee, a priority in its range. The rule's agent then starts on it. nit refuses when an earlier rule would take it first.
+
+`--assignee`, `--label` (repeatable) and `--priority` file it with those, rule or none, so a daemon with no rules can file for rules that run elsewhere. The assignee is `me` (whoever the daemon's Linear key is) or one user's email or name, bot users included; each label must be one Linear has. A wrong one is refused, naming it, and nothing is filed. With `--rule`, labels add to the rule's, and an assignee or priority replaces its own.
 
 Agents file the same way, with nit's `issue_new` tool, and are told to file work outside their task rather than do it. In the terminal UI, new work (`S`) has an **issue** line that walks through status and rule, then opens your editor.
