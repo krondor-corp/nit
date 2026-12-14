@@ -10,6 +10,7 @@
 //! * [`environment`]: what the daemon is started with.
 //! * [`daemon`]: running it.
 //! * [`database`]: the connection, and how a model's fields are typed in it.
+//! * [`changes`]: what has changed, said to `GET /events`.
 //! * [`linear`]: issues, and the documents they link to.
 //! * [`pickup`]: taking issues on without being asked.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
@@ -19,6 +20,7 @@
 //! * [`state`]: the handle every handler shares.
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
 
+pub mod changes;
 pub mod daemon;
 pub mod database;
 pub mod environment;

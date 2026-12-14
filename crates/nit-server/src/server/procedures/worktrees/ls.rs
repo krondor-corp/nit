@@ -32,6 +32,7 @@ impl Procedure for WorktreeLs {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeLsOutput, ProcedureError> {
         let db = &ctx.state.db;
+        Worktree::observe_running(ctx.state.mux.as_ref(), db).await?;
         let mut worktrees = if self.repo.is_none() && self.path.is_none() {
             Worktree::ls(db).await?
         } else {
@@ -47,9 +48,8 @@ impl Procedure for WorktreeLs {
             worktrees.retain(Worktree::is_worker);
         }
         let mut listed = Vec::new();
-        for worktree in &mut worktrees {
-            worktree.observe(ctx.state.mux.as_ref(), db).await;
-            let mut info = WorktreeInfo::from(&*worktree);
+        for worktree in &worktrees {
+            let mut info = WorktreeInfo::from(worktree);
             if self.agents {
                 info.last_commit = last_commit(worktree, ctx).await;
                 info.step = Step::latest(worktree.id(), db)
