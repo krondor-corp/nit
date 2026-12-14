@@ -35,28 +35,30 @@ async fn connected_with(issues: Value) -> Server {
     }]);
     let server = Server::with_linear(&linear(issues, documents).await).await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     server
 }
 
 #[tokio::test]
-async fn without_a_key_reading_linear_says_how_to_give_it_one() {
+async fn without_a_profile_reading_linear_says_how_to_give_it_one() {
     let server = Server::new().await;
     let none = server
         .refused("issue_get", json!({ "issue": "KRO-12" }))
         .await;
-    assert!(none.contains("LINEAR_API_KEY"), "{none}");
+    assert!(none.contains("no Linear profile"), "{none}");
+    assert!(none.contains("key_file"), "{none}");
 }
 
 #[tokio::test]
-async fn the_key_can_be_a_file_the_config_names_read_at_each_use() {
+async fn a_profile_s_key_is_the_file_it_names_read_at_each_use() {
     let url = linear(json!([linear_issue("KRO-12", "Sync", "")]), json!([])).await;
     let server = Server::with_linear_key(&url, None).await;
     let file = server.dir.path().join("linear-key");
     // The config alone: no harness of it is used here.
-    let config = format!("linear_key_file = \"{}\"\n", file.display());
+    let config = format!(
+        "[profiles.linear]\nkey_file = \"{}\"\nteam = \"KRO\"\n",
+        file.display()
+    );
     fs::write(server.state.paths.config_file(), config).unwrap();
 
     // Named, but not there yet: said so.

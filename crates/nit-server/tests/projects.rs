@@ -31,13 +31,12 @@ async fn with(issues: Vec<Value>, config: &str) -> Server {
     let url = linear(json!(issues), json!([])).await;
     let server = Server::with_linear_key(&url, Some(LINEAR_KEY)).await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     let bin = server.harness("agent", "9.9.9");
     let settings = server.claude_dir();
+    let profile = server.profile("KRO");
     server.agents(&format!(
-        "[harnesses.claude]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n\
+        "{profile}[harnesses.claude]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n\
          config_dir = \"{settings}\"\n{RULES}{config}"
     ));
     server
@@ -205,9 +204,7 @@ async fn a_profile_wide_pickup_applies_to_a_project_that_sets_none() {
     .await;
     let server = Server::with_linear_key(&url, None).await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     let key = server.dir.path().join("linear-key");
     fs::write(&key, format!("{LINEAR_KEY}\n")).unwrap();
     let bin = server.harness("agent", "9.9.9");

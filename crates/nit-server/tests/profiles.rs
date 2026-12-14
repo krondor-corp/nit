@@ -51,16 +51,14 @@ async fn two_workspaces(more: &str) -> (Server, String, String) {
          config_dir = \"{settings}\"\n\
          [profiles.krondor]\nkey_file = \"{k}/krondor\"\nteam = \"KRO\"\n\
          [profiles.work]\nkey_file = \"{k}/work\"\nteam = \"WEB\"\n\
-         [repos.nit]\nprofile = \"krondor\"\n\
-         [repos.app]\nprofile = \"work\"\n{more}",
+         [projects.nit]\nprofile = \"krondor\"\nrepo = \"nit\"\n\
+         [projects.app]\nprofile = \"work\"\nrepo = \"app\"\n{more}",
         k = keys.display()
     );
     server.agents(&config);
     for repo in ["nit", "app"] {
         let path = server.git_repo(repo);
-        server
-            .ok("repo_add", json!({ "name": repo, "path": path }))
-            .await;
+        server.register(repo, &path).await;
     }
     (server, krondor, work)
 }
@@ -105,7 +103,7 @@ async fn an_issue_named_alone_is_found_in_the_profile_its_team_is_in() {
 async fn a_team_key_two_profiles_have_is_refused_until_the_profile_is_named() {
     // A repo in work whose team is also KRO.
     let (server, _, _) =
-        two_workspaces("[repos.other]\nprofile = \"work\"\nteam = \"KRO\"\n").await;
+        two_workspaces("[projects.other]\nprofile = \"work\"\nteam = \"KRO\"\n").await;
     let refused = server
         .refused("issue_get", json!({ "issue": "KRO-12" }))
         .await;

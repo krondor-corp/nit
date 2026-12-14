@@ -22,8 +22,9 @@ fn issue(identifier: &str, labels: &[&str], order: f64) -> Value {
 }
 
 /// A server connected to a Linear holding `issues`, with a repo `app`,
-/// two agents (`opus` and `sonnet`, both the stand-in harness), and
-/// these pickup rules for `app`.
+/// two agents (`opus` and `sonnet`, both the stand-in harness), and a
+/// project `app` worked in it, followed by `rules`: its `pickup`, and the
+/// rules it names.
 async fn with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> Server {
     with_rules_and_key(issues, max_workers, rules, Some(LINEAR_KEY)).await
 }
@@ -38,28 +39,35 @@ async fn with_rules_and_key(
     with_rules_at(&url, max_workers, rules, key).await
 }
 
-/// A server whose Linear is the stand-in at `url`.
+/// A server whose Linear is the stand-in at `url`. With no key, its
+/// profile's key file is not there.
 async fn with_rules_at(url: &str, max_workers: u32, rules: &str, key: Option<&str>) -> Server {
     let server = Server::with_linear_key(url, key).await;
+    let profile = match key {
+        Some(_) => server.profile("KRO"),
+        None => format!(
+            "[profiles.linear]\nkey_file = \"{}\"\nteam = \"KRO\"\n",
+            server.dir.path().join("no-such-key").display()
+        ),
+    };
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     let bin = server.harness("agent", "9.9.9");
     let settings = server.claude_dir();
     server.agents(&format!(
-        "max_workers = {max_workers}\ndefault = \"sonnet\"\n\
+        "max_workers = {max_workers}\ndefault = \"sonnet\"\n{profile}\
          [harnesses.h]\nprovider = \"claude-code\"\nbin = \"{bin}\"\nconfig_dir = \"{settings}\"\n\
          [agents.opus]\nharness = \"h\"\nmodel = \"opus\"\n\
          [agents.sonnet]\nharness = \"h\"\nmodel = \"sonnet\"\n\
-         [repos.app]\nteam = \"KRO\"\nproject = \"app\"\n{rules}"
+         [projects.app]\nrepo = \"app\"\nlinear_project = \"app\"\n{rules}"
     ));
     server
 }
 
 const TWO_RULES: &str = "\
-[[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
-[[repos.app.pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"needs-design\"]\n";
+pickup = [\"hard\", \"bot\"]\n\
+[rules.hard]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
+[rules.bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"needs-design\"]\n";
 
 /// The issue once its move to started has landed: that is a job, and
 /// runs after the pickup that queued it.
@@ -138,9 +146,9 @@ async fn each_issue_goes_to_the_first_rule_that_matches_it_in_board_order() {
         said,
         [
             ("KRO-5", "blocked"),
-            ("KRO-2", "rule 1 opus"),
+            ("KRO-2", "rule hard opus"),
             ("KRO-3", "no_rule"),
-            ("KRO-1", "rule 2 sonnet"),
+            ("KRO-1", "rule bot sonnet"),
             ("KRO-4", "no_rule"),
         ]
     );
@@ -232,7 +240,7 @@ async fn a_repo_pickup_cannot_look_at_says_why() {
     let server = with_rules_and_key(issues, 5, TWO_RULES, None).await;
     let listed = server.ok("pickup_ls", json!({})).await;
     let error = listed["projects"][0]["error"].as_str().unwrap();
-    assert!(error.contains("LINEAR_API_KEY"), "{error}");
+    assert!(error.contains("no-such-key"), "{error}");
     let ran = pick_up(&server).await;
     assert_eq!(ran["started"], json!([]));
 }
@@ -261,7 +269,7 @@ async fn a_repo_s_issues_are_every_open_one_and_say_which_pickup_would_take() {
         [
             ("KRO-6", "not_unstarted"),
             ("KRO-4", "no_rule"),
-            ("KRO-1", "rule 2 sonnet"),
+            ("KRO-1", "rule bot sonnet"),
         ]
     );
     assert_eq!(board["issues"][0]["state"], "backlog");
@@ -275,9 +283,7 @@ async fn a_repo_s_issues_are_every_open_one_and_say_which_pickup_would_take() {
 async fn a_repo_no_project_names_says_so_when_its_issues_are_asked_for() {
     let server = with_rules(Vec::new(), 5, TWO_RULES).await;
     let path = server.git_repo("other");
-    server
-        .ok("repo_add", json!({ "name": "other", "path": path }))
-        .await;
+    server.register("other", &path).await;
     let reply = server.call("repo_issues", json!({ "repo": "other" })).await;
     let error = reply["error"]["message"].as_str().unwrap();
     assert!(
@@ -287,10 +293,11 @@ async fn a_repo_no_project_names_says_so_when_its_issues_are_asked_for() {
 }
 
 const FILING_RULES: &str = "\
-[[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
-[[repos.app.pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"hard\"]\n\
+pickup = [\"hard\", \"bot\", \"big\"]\n\
+[rules.hard]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
+[rules.bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\nnot_labels = [\"hard\"]\n\
 any = [{ assignee = \"none\", max_priority = \"low\" }, { assignee = \"bob@example.com\" }]\n\
-[[repos.app.pickup]]\nagent = \"opus\"\nlabels = [\"bot\", \"big\"]\n";
+[rules.big]\nagent = \"opus\"\nlabels = [\"bot\", \"big\"]\n";
 
 #[tokio::test]
 async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_once() {
@@ -303,14 +310,14 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
     );
     assert_eq!(board["rules"][1]["alternatives"], 2);
 
-    let new = |rule: Option<usize>, alternative: Option<usize>| {
+    let new = |rule: Option<&str>, alternative: Option<usize>| {
         json!({ "repo": "app", "title": "Add a thing", "description": "So that.",
                 "rule": rule, "alternative": alternative })
     };
-    let filed = server.ok("issue_new", new(Some(2), None)).await;
+    let filed = server.ok("issue_new", new(Some("bot"), None)).await;
     assert_eq!(
         (&filed["rule"], &filed["agent"]),
-        (&json!("2"), &json!("sonnet")),
+        (&json!("bot"), &json!("sonnet")),
         "{filed}"
     );
     let id = filed["identifier"].as_str().unwrap().to_string();
@@ -321,12 +328,12 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
 
     // Its other alternative: assigned to a person; a label Linear hasn't
     // got is made.
-    let to_bob = server.ok("issue_new", new(Some(2), Some(2))).await;
+    let to_bob = server.ok("issue_new", new(Some("bot"), Some(2))).await;
     let issue = server
         .ok("issue_get", json!({ "issue": to_bob["identifier"] }))
         .await;
     assert_eq!(issue["priority"], 0, "{issue}");
-    let hard = server.ok("issue_new", new(Some(1), None)).await;
+    let hard = server.ok("issue_new", new(Some("hard"), None)).await;
     let issue = server
         .ok("issue_get", json!({ "issue": hard["identifier"] }))
         .await;
@@ -337,10 +344,10 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
     let plain = server.ok("issue_new", new(None, None)).await;
     assert!(plain["rule"].is_null(), "{plain}");
 
-    // Rule 3 would always be taken by rule 2 first: refused, not filed.
-    let refused = server.call("issue_new", new(Some(3), None)).await;
+    // Rule big would always be taken by rule bot first: refused, not filed.
+    let refused = server.call("issue_new", new(Some("big"), None)).await;
     assert!(
-        refused.to_string().contains("rule 2 comes first"),
+        refused.to_string().contains("rule bot comes first"),
         "{refused}"
     );
     // Filed in Backlog: never picked up, so no rule may be named.
@@ -352,7 +359,7 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
         .ok("issue_get", json!({ "issue": held["identifier"] }))
         .await;
     assert_eq!(issue["state"], "backlog", "{issue}");
-    let mut refused = new(Some(2), None);
+    let mut refused = new(Some("bot"), None);
     refused["state"] = json!("backlog");
     let refused = server.call("issue_new", refused).await;
     assert!(
@@ -376,10 +383,10 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
     let second = server
         .ok(
             "issue_new",
-            json!({ "repo": "app", "title": "Second", "rule": 2, "blocked_by": [first] }),
+            json!({ "repo": "app", "title": "Second", "rule": "bot", "blocked_by": [first] }),
         )
         .await;
-    assert_eq!(second["rule"], "2", "{second}");
+    assert_eq!(second["rule"], "bot", "{second}");
     let second = second["identifier"].as_str().unwrap().to_string();
     let issue = server.ok("issue_get", json!({ "issue": second })).await;
     assert_eq!(
@@ -401,7 +408,8 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
         .await;
     let listed = server.ok("pickup_ls", json!({})).await;
     assert!(
-        decisions(&listed["projects"][0]).contains(&(second.clone(), "rule 2 sonnet".to_string())),
+        decisions(&listed["projects"][0])
+            .contains(&(second.clone(), "rule bot sonnet".to_string())),
         "{listed}"
     );
     let ran = pick_up(&server).await;
@@ -470,31 +478,31 @@ async fn with_no_rules_an_issue_is_filed_with_the_assignee_labels_and_priority_n
 async fn with_a_rule_labels_named_add_to_its_and_an_assignee_or_priority_replaces_its() {
     let url = linear(json!([]), json!([])).await;
     let server = with_rules_at(&url, 3, FILING_RULES, Some(LINEAR_KEY)).await;
-    // Rule 2's second alternative is assigned to Bob, at any priority.
+    // Rule bot's second alternative is assigned to Bob, at any priority.
     let filed = server
         .ok(
             "issue_new",
-            json!({ "repo": "app", "title": "Add a thing", "rule": 2, "alternative": 2,
+            json!({ "repo": "app", "title": "Add a thing", "rule": "bot", "alternative": 2,
                     "labels": ["bot"], "priority": "urgent" }),
         )
         .await;
-    assert_eq!(filed["rule"], "2", "{filed}");
+    assert_eq!(filed["rule"], "bot", "{filed}");
     let id = filed["identifier"].as_str().unwrap();
     let issue = server.ok("issue_get", json!({ "issue": id })).await;
     assert_eq!(issue["labels"], json!(["bot"]), "{issue}");
     assert_eq!(issue["priority"], 1, "urgent");
     assert_eq!(filed_in_linear(&url, id).await["assigneeId"], "u-bob");
 
-    // Assigned to me instead, rule 2 wouldn't take it: refused.
+    // Assigned to me instead, rule bot wouldn't take it: refused.
     let refused = server
         .call(
             "issue_new",
-            json!({ "repo": "app", "title": "Add a thing", "rule": 2, "alternative": 2,
+            json!({ "repo": "app", "title": "Add a thing", "rule": "bot", "alternative": 2,
                     "assignee": "me" }),
         )
         .await;
     assert!(
-        refused.to_string().contains("rule 2 wouldn't take it"),
+        refused.to_string().contains("rule bot wouldn't take it"),
         "{refused}"
     );
 }
@@ -503,7 +511,7 @@ async fn with_a_rule_labels_named_add_to_its_and_an_assignee_or_priority_replace
 /// only `bot`.
 const NAMED_RULES: &str = "\
 pickup = [\"hard\", \"bot\"]\n\
-[repos.api]\nteam = \"KRO\"\npickup = [\"bot\"]\n\
+[projects.api]\nrepo = \"api\"\npickup = [\"bot\"]\n\
 [rules.hard]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
 [rules.bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n";
 
@@ -515,9 +523,7 @@ async fn one_rule_attached_to_two_repos_takes_issues_in_both() {
     ];
     let server = with_rules(issues, 5, NAMED_RULES).await;
     let path = server.git_repo("api");
-    server
-        .ok("repo_add", json!({ "name": "api", "path": path }))
-        .await;
+    server.register("api", &path).await;
 
     let listed = server.ok("pickup_ls", json!({})).await;
     let said = |repo: &str| -> Vec<String> {

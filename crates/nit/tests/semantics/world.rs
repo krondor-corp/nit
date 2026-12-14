@@ -27,7 +27,6 @@ pub struct World {
     nit: PathBuf,
     mux_server: String,
     daemon: Child,
-    pub repo: PathBuf,
 }
 
 /// Wait until `f` gives something.
@@ -72,6 +71,7 @@ impl World {
         git(&repo, &["init", "-q", "-b", "main"]);
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-qm", "first"]);
+        git(&repo, &["remote", "add", "origin", APP_ORIGIN]);
 
         let mut world = Self {
             daemon: Command::new("true").spawn().unwrap(),
@@ -79,7 +79,6 @@ impl World {
             root,
             nit,
             mux_server,
-            repo,
         };
         world.daemon = world
             .command("serve")
@@ -91,8 +90,11 @@ impl World {
             world.try_rpc("server_info", json!({})).ok()
         });
         world.nit(&["config", "agent", "setup"]);
-        let repo = world.repo.display().to_string();
-        world.nit(&["repo", "add", "app", &repo]);
+        // The daemon registers the repo the config declares.
+        eventually("the repo `app` is registered", || {
+            let ls = world.try_rpc("repo_ls", json!({})).ok()?;
+            (ls["repos"][0]["name"] == "app").then_some(())
+        });
         world
     }
 
@@ -455,14 +457,21 @@ fn harness_program(root: &Path, flavor: &str) -> PathBuf {
 
 /// A config whose one agent, `mock`, runs in `harness`: flavour
 /// `flavor`'s program, config dir `cc`.
+/// The config: the harness `harness` (program `flavor`, config dir `cc`),
+/// the agent `mock` in it, and the repo `app` at `root/app`.
 fn config(root: &Path, harness: &str, flavor: &str, cc: &str) -> String {
     format!(
         "default = \"mock\"\n[harnesses.{harness}]\nprovider = \"claude-code\"\n\
-         bin = \"{}\"\nconfig_dir = \"{}\"\n[agents.mock]\nharness = \"{harness}\"\n",
+         bin = \"{}\"\nconfig_dir = \"{}\"\n[agents.mock]\nharness = \"{harness}\"\n\
+         [repos.app]\norigin = \"{APP_ORIGIN}\"\npath = \"{}\"\n",
         root.join(format!("agent-{flavor}")).display(),
-        root.join(cc).display()
+        root.join(cc).display(),
+        root.join("app").display()
     )
 }
+
+/// Where the repo `app` is a checkout of.
+const APP_ORIGIN: &str = "https://example.com/test/app";
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
