@@ -5,7 +5,7 @@ date: 2026-12-05
 ---
 
 ```bash
-nit repo add app ~/code/app        # a checkout on this machine, by name
+nit repo ls                        # the checkouts the config declares (`[repos.<name>]`)
 nit spawn app fix/login "the login form loses its error on resubmit"
 nit spawn app fix/slow "the list page is slow" --agent sonnet
 nit spawn app fix/ux "first pass at the form" --draft   # its PR opens as a draft

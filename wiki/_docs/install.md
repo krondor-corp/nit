@@ -35,9 +35,8 @@ On the `PATH` of whatever starts the daemon:
 ## First steps
 
 ```bash
-nit config edit                 # agents, `mux`, each repo's Linear team and pickup rules
+nit config edit                 # agents, `mux`, repos, Linear profiles, projects and pickup rules
 nit config agent setup          # nit's hooks and MCP server, into Claude Code's config
-nit repo add app ~/code/app     # a repo to work in
 nit                             # the terminal UI
 ```
 
