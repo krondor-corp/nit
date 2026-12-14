@@ -30,7 +30,8 @@ async fn read() -> Result<Seen, ApiError> {
 
 #[function_component(Workers)]
 pub fn workers() -> Html {
-    let live = use_live("workers".into(), read);
+    // Every change is about one of them.
+    let live = use_live("workers".into(), |_| true, read);
     let Some(seen) = live.value.as_ref() else {
         return state_line(&live.error, false);
     };

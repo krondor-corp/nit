@@ -45,6 +45,10 @@ pub enum Change {
 }
 
 impl Change {
+    /// The name of every event the stream sends: what a browser's
+    /// `EventSource` listens for, one by one.
+    pub const NAMES: [&'static str; 3] = ["worker", "thread", "lagged"];
+
     /// The SSE event's name, and its data.
     pub fn to_sse(&self) -> (String, String) {
         let value = serde_json::to_value(self).expect("a change is JSON");
@@ -91,6 +95,26 @@ mod tests {
         let (name, data) = Change::Lagged {}.to_sse();
         assert_eq!((name.as_str(), data.as_str()), ("lagged", "{}"));
         assert_eq!(Change::from_sse(&name, &data), Some(Change::Lagged {}));
+    }
+
+    #[test]
+    fn every_change_goes_by_a_name_a_browser_listens_for() {
+        let every = [
+            Change::Worker {
+                worker: "w".into(),
+                repo: "nit".into(),
+                branch: "main".into(),
+            },
+            Change::Thread {
+                thread: "t".into(),
+                worker: Some("w".into()),
+                repo: "nit".into(),
+                branch: "main".into(),
+            },
+            Change::Lagged {},
+        ];
+        let names: Vec<String> = every.iter().map(|change| change.to_sse().0).collect();
+        assert_eq!(names, Change::NAMES);
     }
 
     #[test]
