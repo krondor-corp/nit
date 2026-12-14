@@ -15,10 +15,14 @@ mod world;
 use std::env;
 use std::panic;
 use std::process::{Command, ExitCode};
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
+
+use nit_api::events::Change;
+use nit_cli::cli::client::Client;
 
 use world::{eventually, Agent, World};
 
@@ -105,6 +109,7 @@ tests![
     a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is,
     a_new_agent_is_started_in_a_worktree_given_to_nit,
     nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_session_it_cannot_resume,
+    a_client_listening_hears_its_worker_change_as_the_agent_exits,
 ];
 
 /// The notice an agent got names `thread`.
@@ -331,6 +336,35 @@ fn exited(world: &World, agent: &Agent) {
     eventually("the worker is seen as exited", || {
         (world.worker(&agent.worker)["state"] == "exited").then_some(())
     });
+}
+
+fn a_client_listening_hears_its_worker_change_as_the_agent_exits() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let mut changes = Client::new(&world.socket()).listen().unwrap();
+    assert_eq!(changes.next(), Some(Change::Lagged {}));
+    let (heard, hearing) = mpsc::channel();
+    thread::spawn(move || {
+        for change in changes {
+            if heard.send(change).is_err() {
+                return;
+            }
+        }
+    });
+    agent.exit();
+    // Heard as it happens (the daemon looks at running sessions on its
+    // own), and read again on hearing it.
+    let worker = json!(agent.worker);
+    loop {
+        let change = hearing
+            .recv_timeout(Duration::from_secs(15))
+            .expect("the worker's exit is heard");
+        if let Change::Worker { worker: id, .. } = &change {
+            if json!(id) == worker && world.worker(&agent.worker)["state"] == "exited" {
+                return;
+            }
+        }
+    }
 }
 
 fn a_worker_records_the_harness_and_session_it_was_started_in() {

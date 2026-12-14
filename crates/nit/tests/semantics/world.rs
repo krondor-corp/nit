@@ -229,7 +229,7 @@ impl World {
         String::from_utf8_lossy(&out.stdout).to_string()
     }
 
-    fn socket(&self) -> PathBuf {
+    pub fn socket(&self) -> PathBuf {
         self.root.join("s")
     }
 

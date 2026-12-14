@@ -7,8 +7,8 @@
 //! whatever fits where you are: a new thread from the worker, the next
 //! message from inside a thread.
 //!
-//! Everything it shows is the daemon's: the [`Feed`] it is given about
-//! once a second, and diffs it reads as you open them. Everything it does
+//! Everything it shows is the daemon's: the [`Feed`] it is given as the
+//! daemon changes, and diffs it reads as you open them. Everything it does
 //! is a procedure call. What has to happen off its screen (your editor, a
 //! worker's session) it hands back as an [`Outside`] for the loop to run.
 
