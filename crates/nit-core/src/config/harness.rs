@@ -214,6 +214,32 @@ impl Provider {
         }
     }
 
+    /// The file a session `id`, had in `cwd`, is kept in under a config
+    /// directory (`None`: the user's own), for a harness whose sessions
+    /// nit knows where to find. Claude Code keeps each as
+    /// `<config dir>/projects/<cwd, every other character than a letter
+    /// or digit a dash>/<id>.jsonl`, and resumes one only from there.
+    pub fn session_file(self, config_dir: Option<&Path>, cwd: &Path, id: &str) -> Option<PathBuf> {
+        match self {
+            Provider::ClaudeCode => {
+                let dir = match config_dir {
+                    Some(dir) => dir.to_path_buf(),
+                    None => match env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+                        Some(dir) => PathBuf::from(dir),
+                        None => PathBuf::from(env::var_os("HOME")?).join(".claude"),
+                    },
+                };
+                let slug: String = cwd
+                    .to_string_lossy()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect();
+                Some(dir.join("projects").join(slug).join(format!("{id}.jsonl")))
+            }
+            Provider::Antigravity => None,
+        }
+    }
+
     /// Whether the harness gives a session its id, where nit can't:
     /// its hooks then say which session they ran in.
     pub fn names_sessions(self) -> bool {
@@ -568,6 +594,23 @@ mod tests {
         assert_eq!(Version::find("v2.1"), None);
         assert!(Version([2, 0, 10]) > Version([2, 0, 9]));
         assert!(Version([1, 99, 99]) < Version([2, 0, 0]));
+    }
+
+    #[test]
+    fn a_claude_session_is_kept_under_its_directory_s_name_in_the_config_dir() {
+        let file = Provider::ClaudeCode.session_file(
+            Some(Path::new("/cc")),
+            Path::new("/home/ada/app.wt/feat_x"),
+            "s1",
+        );
+        assert_eq!(
+            file,
+            Some(PathBuf::from("/cc/projects/-home-ada-app-wt-feat-x/s1.jsonl"))
+        );
+        assert_eq!(
+            Provider::Antigravity.session_file(Some(Path::new("/cc")), Path::new("/a"), "s1"),
+            None
+        );
     }
 
     #[test]
