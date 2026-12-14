@@ -42,7 +42,25 @@ async fn with_rules_and_key(
 /// A server whose Linear is the stand-in at `url`. With no key, its
 /// profile's key file is not there.
 async fn with_rules_at(url: &str, max_workers: u32, rules: &str, key: Option<&str>) -> Server {
-    let server = Server::with_linear_key(url, key).await;
+    configured(
+        Server::with_linear_key(url, key).await,
+        max_workers,
+        rules,
+        key,
+    )
+    .await
+}
+
+/// [`with_rules`], with no job workers: the only pickup that runs is the
+/// test's own, never one a filing queued.
+async fn idle_with_rules(issues: Vec<Value>, max_workers: u32, rules: &str) -> Server {
+    let url = linear(json!(issues), json!([])).await;
+    let server = Server::with_linear_key_idle(&url, Some(LINEAR_KEY)).await;
+    configured(server, max_workers, rules, Some(LINEAR_KEY)).await
+}
+
+/// `server`, with the repo `app`, two agents, and `rules` for `app`.
+async fn configured(server: Server, max_workers: u32, rules: &str, key: Option<&str>) -> Server {
     let profile = match key {
         Some(_) => server.profile("KRO"),
         None => format!(
@@ -375,7 +393,7 @@ async fn an_issue_filed_for_a_rule_is_what_that_rule_takes_and_pickup_looks_at_o
 
 #[tokio::test]
 async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_done() {
-    let server = with_rules(vec![], 3, FILING_RULES).await;
+    let server = idle_with_rules(vec![], 3, FILING_RULES).await;
     let first = server
         .ok("issue_new", json!({ "repo": "app", "title": "First" }))
         .await;

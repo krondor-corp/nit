@@ -99,10 +99,17 @@ impl Server {
     /// A server that takes `url` for Linear's API, with `key` in a file
     /// for [`Server::profile`] to name.
     pub async fn with_linear_key(url: &str, key: Option<&str>) -> Self {
-        let mux = Arc::new(Memory::default());
-        let server = Self::build(mux.clone(), mux, url, key, NO_GITHUB).await;
+        let server = Self::with_linear_key_idle(url, key).await;
         server.start_tasks();
         server
+    }
+
+    /// [`Server::with_linear_key`], with its job workers not started:
+    /// a pickup a call queues waits, so the only pickup that runs is the
+    /// one the test makes.
+    pub async fn with_linear_key_idle(url: &str, key: Option<&str>) -> Self {
+        let mux = Arc::new(Memory::default());
+        Self::build(mux.clone(), mux, url, key, NO_GITHUB).await
     }
 
     /// A server that takes `url` for GitHub's API.

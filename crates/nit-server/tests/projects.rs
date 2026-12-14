@@ -26,10 +26,12 @@ const RULES: &str = "\
 [rules.hard]\nagent = \"claude\"\nlabels = [\"hard\"]\n";
 
 /// A server whose Linear holds `issues`, with the repo `app` registered
-/// and this config, after its harness.
+/// and this config, after its harness. Its job workers are not started:
+/// the only pickup that runs is the test's own, never one a filing
+/// queued.
 async fn with(issues: Vec<Value>, config: &str) -> Server {
     let url = linear(json!(issues), json!([])).await;
-    let server = Server::with_linear_key(&url, Some(LINEAR_KEY)).await;
+    let server = Server::with_linear_key_idle(&url, Some(LINEAR_KEY)).await;
     let path = server.git_repo("app");
     server.register("app", &path).await;
     let bin = server.harness("agent", "9.9.9");
