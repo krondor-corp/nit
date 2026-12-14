@@ -74,6 +74,17 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
 - **Feedback is threads**, kept for good: your comments, GitHub review
   threads, the task itself. The agent must answer every thread it is
   given, through nit.
+- **Steps are kept whole and for good** (2026-12-14, KRO-358): what a
+  worker's agent did (each prompt, tool call, stop), from its hooks,
+  inputs and outputs as the harness gave them (up to 1 MiB each, a cut
+  one marked with its whole size), the secrets the daemon knows (a
+  worker's harness key, the Linear keys) taken out first. Found by repo
+  and branch, as threads are, after the worktree is gone; no cap on how
+  many. The record of how the work was done: what is built on it
+  (reading it back, training) waits. `PreToolUse` is tried, so a call
+  is seen as it starts; the daemon logs each report's time, and if it
+  costs too much, steps start at `PostToolUse` instead. Design: pack
+  `/nit/roadmap/live-activity.md`.
 - **Everything the user sets is under `nit config`**: `config.toml`
   (harnesses, agents, repos (which checkouts this machine has, by
   origin and path, 2026-12-11) and their pickup rules) and the system
@@ -133,7 +144,9 @@ kept until `nit repo prune`.
 **Workers.** `nit spawn` on a branch or a Linear issue; the agent
 chosen by the spawn, the repo, else the default, its harness checked
 installed, new enough and with nit's hooks current; the session in Rex
-or tmux; hooks reporting working, idle and waiting on you; a worker
+or tmux; hooks reporting working, idle and waiting on you, and each
+step (`worker_steps` reads them; a card shows the latest, `Bash make
+check · 40s`, in place of a bare "working"); a worker
 resumed in its own session (`--resume`) when anything is said to it
 after it exited. Its MCP bridge says which worker it is, and an agent
 answers only its own worker's threads.
@@ -442,11 +455,16 @@ you, stale reads, and its copy. Left, in the order I would take them:
   its `PATH`, `CLAUDE_CONFIG_DIR`, and `LINEAR_API_KEY` if set. The key
   file in the config avoids the last.
 - **Only the hook events chosen**: Claude Code's `UserPromptSubmit`,
-  `PostToolUse`, `Stop`, and `Notification` for a permission prompt;
-  Antigravity's `SessionStart` (told the system prompt, having no
+  `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`,
+  `Notification` for a permission prompt, and `PreCompact`; Antigravity's `SessionStart` (told the system prompt, having no
   argument for it), `PreInvocation` and `Stop`. Antigravity gives a
   session its id itself: its hooks say it, and until one has, the worker
   is started again, not resumed.
+- **No steps for Antigravity yet**: what its tool hooks are given is to
+  be found out against `agy` first. **No steps of what an agent says**:
+  no hook carries it; it is in Claude Code's transcript (KRO-361). **A
+  tool call's step is lost when its hook is**: `nit hook` gives up on a
+  tool's report after two seconds, so a slow daemon never holds a tool.
 - **Antigravity, as far as it was run** (`agy` 1.5.27, Hydrogen on the
   account's login, tmux): a spawn, the system prompt, the stop hold and
   a resume. Not yet by key, nor with nit's MCP server in the account's
