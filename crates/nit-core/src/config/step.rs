@@ -292,7 +292,11 @@ mod tests {
             Some("fn main")
         );
         assert_eq!(
-            subject("mcp__nit__thread_say", json!({ "thread": "t1", "body": "done" })).as_deref(),
+            subject(
+                "mcp__nit__thread_say",
+                json!({ "thread": "t1", "body": "done" })
+            )
+            .as_deref(),
             Some("t1")
         );
         assert_eq!(subject("TodoWrite", json!({ "todos": [] })), None);

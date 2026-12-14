@@ -109,7 +109,10 @@ pub(super) fn state(worker: &WorktreeInfo) -> (&'static str, Color, String) {
     let colour = palette::worker(worker.state);
     match (worker.state, worker.activity) {
         (WorktreeState::Running, Some(Activity::Working)) => {
-            let doing = worker.step.as_ref().and_then(|step| step_words(step, Utc::now()));
+            let doing = worker
+                .step
+                .as_ref()
+                .and_then(|step| step_words(step, Utc::now()));
             ("●", colour, doing.unwrap_or_else(|| "working".into()))
         }
         (WorktreeState::Running, Some(Activity::Waiting)) => {
@@ -194,10 +197,7 @@ mod tests {
             Some("Bash make check · 40s")
         );
         let failed = step(json!({ "kind": "tool", "tool": "Bash", "status": "failed" }));
-        assert_eq!(
-            step_words(&failed, now).as_deref(),
-            Some("Bash · failed")
-        );
+        assert_eq!(step_words(&failed, now).as_deref(), Some("Bash · failed"));
         let ok = step(json!({
             "kind": "tool", "tool": "Edit", "subject": "src/a.rs", "status": "ok",
         }));

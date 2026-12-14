@@ -92,8 +92,8 @@ use profile::ProfileEntry;
 pub use project::Project;
 use project::{Draft, ProjectEntry};
 pub use repo::RepoConfig;
-pub use step::{Step, StepKind, StepStatus};
 use repo::RepoEntry;
+pub use step::{Step, StepKind, StepStatus};
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
 

@@ -119,10 +119,7 @@ async fn a_tool_call_is_one_step_running_from_its_start_until_its_end() {
     assert_eq!(since[0]["kind"], "stopped");
     // The newest, as many as asked for.
     let newest = steps(&server, json!({ "limit": 2 })).await;
-    let kinds: Vec<&str> = newest
-        .iter()
-        .map(|s| s["kind"].as_str().unwrap())
-        .collect();
+    let kinds: Vec<&str> = newest.iter().map(|s| s["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["tool", "stopped"]);
 }
 

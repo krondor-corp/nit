@@ -93,10 +93,7 @@ mod tests {
         let output = json!({ "stdout": "LINEAR_API_KEY=lin_api_abcdef123\nshort" });
         let kept = secrets.scrub_json(&output.to_string()).into_owned();
         let kept: Value = serde_json::from_str(&kept).unwrap();
-        assert_eq!(
-            kept["stdout"],
-            format!("LINEAR_API_KEY={SCRUBBED}\nshort")
-        );
+        assert_eq!(kept["stdout"], format!("LINEAR_API_KEY={SCRUBBED}\nshort"));
     }
 
     #[test]

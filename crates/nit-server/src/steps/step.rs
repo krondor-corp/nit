@@ -146,8 +146,8 @@ impl Step {
                 .and_then(|k| k.cut_from)
                 .and_then(|n| i64::try_from(n).ok())
         };
-        let ends = step.kind == StepKind::Tool
-            && step.status.is_some_and(|s| s != StepStatus::Running);
+        let ends =
+            step.kind == StepKind::Tool && step.status.is_some_and(|s| s != StepStatus::Running);
         if let (true, Some(call)) = (ends, &step.tool_use_id) {
             let finished: Option<Self> = sqlx::query_as(&format!(
                 "UPDATE steps SET status = ?, ended_at = ?, output = ?, output_size = ?, \
