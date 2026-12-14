@@ -1,6 +1,7 @@
 //! A worker: what it is doing, and its threads by whose move it is. A
 //! new thread on the worker as a whole is written here.
 
+use nit_api::events::Change;
 use nit_api::threads::{ThreadComment, ThreadInfo, ThreadLs, ThreadLsOutput};
 use nit_api::worktrees::{WorktreeInfo, WorktreeLs, WorktreeLsOutput};
 use wasm_bindgen_futures::spawn_local;
@@ -47,9 +48,12 @@ pub fn worker(props: &Props) -> Html {
     let (repo, branch) = (props.repo.clone(), props.branch.clone());
     let live = {
         let (repo, branch) = (repo.clone(), branch.clone());
-        use_live(format!("{repo}/{branch}"), move || {
-            read(repo.clone(), branch.clone())
-        })
+        let ours = (repo.clone(), branch.clone());
+        use_live(
+            format!("{repo}/{branch}"),
+            move |change: &Change| change.worker() == Some((&ours.0, &ours.1)),
+            move || read(repo.clone(), branch.clone()),
+        )
     };
     let show_resolved = use_state(|| false);
     let sending = use_state(|| false);
