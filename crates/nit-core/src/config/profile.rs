@@ -11,8 +11,8 @@
 //! profile = "krondor"                         # the only profile, if left out
 //! ```
 //!
-//! With no `[profiles]` there is one profile, unnamed: the key is the
-//! daemon's `LINEAR_API_KEY`, else `linear_key_file`.
+//! A profile's key is only ever its `key_file`: nit reads no key from its
+//! daemon's environment.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -36,22 +36,20 @@ pub(super) struct ProfileEntry {
 /// A Linear workspace, as one key sees it. `me` is the key's owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
-    pub(super) name: Option<ProfileName>,
-    pub(super) key_file: Option<PathBuf>,
+    pub(super) name: ProfileName,
+    pub(super) key_file: PathBuf,
     pub(super) team: Option<TeamKey>,
 }
 
 impl Profile {
-    /// Its name under `[profiles]`; `None` for the one profile of a
-    /// config that has none.
-    pub fn name(&self) -> Option<&ProfileName> {
-        self.name.as_ref()
+    /// Its name under `[profiles]`.
+    pub fn name(&self) -> &ProfileName {
+        &self.name
     }
 
-    /// The file holding its key. The unnamed profile may have none, and
-    /// take the daemon's environment's.
-    pub fn key_file(&self) -> Option<&Path> {
-        self.key_file.as_deref()
+    /// The file holding its key, read at each use.
+    pub fn key_file(&self) -> &Path {
+        &self.key_file
     }
 
     /// The team a project in it is in when the project names none.
@@ -62,9 +60,6 @@ impl Profile {
 
 impl fmt::Display for Profile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.name {
-            Some(name) => write!(f, "`{name}`"),
-            None => f.write_str("the unnamed profile"),
-        }
+        write!(f, "`{}`", self.name)
     }
 }

@@ -11,18 +11,13 @@
 //! on_create = "npm install"
 //! agent = "opus"
 //! ```
-//!
-//! A repo's section may still say where its issues are (`profile`,
-//! `team`, `project`, `pickup`), as it did before there were projects:
-//! that is read as a project of the repo's name.
 
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::pickup::Attach;
 use crate::checkout::Setup;
-use crate::names::{AgentName, Origin, ProfileName, TeamKey};
+use crate::names::{AgentName, Origin};
 
 /// A repo's section as the file has it.
 #[derive(Debug, Default, Deserialize)]
@@ -34,23 +29,9 @@ pub(super) struct RepoEntry {
     pub copy: Vec<String>,
     pub on_create: Option<String>,
     pub agent: Option<AgentName>,
-    /// The rest are a project of the repo's name.
-    pub profile: Option<ProfileName>,
-    pub team: Option<TeamKey>,
-    pub project: Option<String>,
-    pub pickup: Option<Vec<Attach>>,
 }
 
 impl RepoEntry {
-    /// Whether it says anything about Linear: if it does, it is a
-    /// project too.
-    pub fn is_in_linear(&self) -> bool {
-        self.profile.is_some()
-            || self.team.is_some()
-            || self.project.is_some()
-            || self.pickup.is_some()
-    }
-
     pub fn checkout(&self) -> RepoConfig {
         RepoConfig {
             origin: self.origin.clone(),
