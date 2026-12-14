@@ -261,11 +261,11 @@ are agreed:
   step from the agent's hooks, `PreToolUse` included (KRO-358); a
   worker's timeline of steps and threads, and `nit worker watch`
   (KRO-360); what a Claude agent says, read from its transcript, and
-  the transcript kept (KRO-361); a worker's whole history in order
-  (KRO-365). Decided (2026-12-14): steps are kept in nit's store whole
-  (tool inputs and outputs) and for good, outliving the worktree as
-  threads do: the record that lets a conversation's history be put
-  together and trained on.
+  the transcript kept (KRO-361). Decided (2026-12-14): steps are kept
+  in nit's store whole (tool inputs and outputs) and for good,
+  outliving the worktree as threads do; what is built on that record
+  (reading it back, training) waits, the focus being the experience of
+  working in nit.
 - **Attaching a worktree and its conversation**
   (`/nit/roadmap/attaching-worktrees.md`): `nit worker attach <path>`
   makes a worktree made outside nit a worker in place, resuming its
@@ -273,7 +273,8 @@ are agreed:
   (KRO-362); attaching from the TUI and web (KRO-363). It would change
   "nit tracks the worktrees it made" to "made or was given". Decided
   (2026-12-14): an attached worker ends as any other, when its PR
-  merges.
+  merges; the main checkout is never attached, and a conversation had
+  there comes in through a new worktree (KRO-366).
 
 ### 2. Stacks (to try in the playground; not decided)
 
