@@ -865,7 +865,9 @@ mod tests {
         let none = config.profile(&ProfileName::parse("work").unwrap());
         let none = none.unwrap_err().to_string();
         assert!(none.contains("there is none"), "{none}");
-        let project = parse("[projects.app]\nteam = \"KRO\"\n").unwrap_err().to_string();
+        let project = parse("[projects.app]\nteam = \"KRO\"\n")
+            .unwrap_err()
+            .to_string();
         assert!(project.contains("no Linear profile"), "{project}");
         assert!(project.contains("key_file"), "{project}");
     }
@@ -888,7 +890,8 @@ mod tests {
             "{unplaced}"
         );
         // The only profile needn't be named.
-        let one = parse("[profiles.k]\nkey_file = \"/k\"\nteam = \"KRO\"\n[projects.nit]\n").unwrap();
+        let one =
+            parse("[profiles.k]\nkey_file = \"/k\"\nteam = \"KRO\"\n[projects.nit]\n").unwrap();
         let nit = one.project(&project("nit")).unwrap();
         assert_eq!(nit.profile.name().as_str(), "k");
     }
