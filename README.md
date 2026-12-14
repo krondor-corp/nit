@@ -574,7 +574,7 @@ progresses is not built yet.
 | `crates/nit` | The `nit` binary: the commands, and `nit serve` |
 | `crates/nit-core` | Worktrees, harnesses and agents, paths. Synchronous. |
 | `crates/nit-api` | The typed contract for every procedure |
-| `crates/nit-server` | The daemon, as a library: keys, repos, workers, the multiplexer contract, `/rpc`, `/mcp`, the web app's files |
+| `crates/nit-server` | The daemon, as a library: keys, repos, workers, the multiplexer contract, `/rpc`, `/mcp`, `/events`, the web app's files |
 | `crates/nit-web` | The web app (Yew, built by Trunk with `make web`) |
 
 ## Development
