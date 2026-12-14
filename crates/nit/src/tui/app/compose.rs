@@ -187,8 +187,8 @@ mod tests {
         );
         let plain = IssueText::read("# A thing\n\nwhy").unwrap();
         assert_eq!((plain.title.as_str(), plain.rule), ("A thing", None));
-        let numbered = IssueText::read("---\ntitle: x\nrule: 2 → opus\n---").unwrap();
-        assert_eq!(numbered.rule.as_deref(), Some("2"));
+        let shown = IssueText::read("---\ntitle: x\nrule: bot → opus\n---").unwrap();
+        assert_eq!(shown.rule.as_deref(), Some("bot"));
         assert!(IssueText::read("---\ntitle: x\nstate: Todo\n---").is_err());
     }
 

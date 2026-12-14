@@ -49,8 +49,7 @@ pub struct New {
     #[arg(long)]
     pub priority: Option<IssuePriority>,
     /// The project's pickup rule it is for, by name (`nit repo issues`
-    /// lists them; one written in place in a repo's list goes by its number):
-    /// it is filed so that rule's agent takes it.
+    /// lists them): it is filed so that rule's agent takes it.
     /// --label adds to the rule's labels; --assignee and --priority
     /// replace its own
     #[arg(long)]

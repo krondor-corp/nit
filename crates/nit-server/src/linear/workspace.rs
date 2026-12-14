@@ -34,8 +34,8 @@ const PAGE: i32 = 100;
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
     #[error(
-        "nit has no Linear key: set `linear_key_file` in the config (`nit config edit`), or \
-         start its daemon with LINEAR_API_KEY set"
+        "nit has no Linear profile: add one to the config (`nit config edit`), \
+         [profiles.<name>] with the `key_file` that holds its Linear key"
     )]
     None,
     #[error("more than one Linear profile has a team {team} ({profiles}): name the profile")]

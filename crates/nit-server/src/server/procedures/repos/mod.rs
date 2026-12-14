@@ -1,11 +1,9 @@
 //! Repo procedures: the checkouts on this machine that worktrees are
 //! made in.
 
-pub mod add;
 pub mod issues;
 pub mod ls;
 pub mod prune;
-pub mod rm;
 
 use std::path::PathBuf;
 
@@ -50,37 +48,11 @@ impl RepoRef<'_> {
         match self.find(ctx).await? {
             Found::Repo(repo) => Ok(repo),
             Found::Checkout(checkout) => Err(ProcedureError::Failed(format!(
-                "{} is not a registered repo: see `nit repo ls`",
+                "{} is not a repo nit knows: declare it in the config (`origin` and `path` \
+                 under [repos.<name>], `nit config edit`)",
                 checkout.root().display()
             ))),
         }
-    }
-
-    /// The registered repo this names; a checkout that isn't registered
-    /// yet is, under its directory's name, so that making a worktree
-    /// works in any repository.
-    pub async fn resolve_or_register(&self, ctx: &Ctx<'_>) -> Result<Repo, ProcedureError> {
-        let checkout = match self.find(ctx).await? {
-            Found::Repo(repo) => return Ok(repo),
-            Found::Checkout(checkout) => checkout,
-        };
-        let root = checkout.root();
-        let directory = root
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        let unnamed = |why: String| {
-            ProcedureError::Failed(format!(
-                "{} is not a registered repo, and could not be registered as `{directory}` \
-                 ({why}): name it with `nit repo add <name> {}`",
-                root.display(),
-                root.display()
-            ))
-        };
-        let name = RepoName::parse(&directory).map_err(|e| unnamed(e.to_string()))?;
-        Repo::create(&name, root, &ctx.state.db)
-            .await
-            .map_err(|e| unnamed(e.to_string()))
     }
 
     async fn find(&self, ctx: &Ctx<'_>) -> Result<Found, ProcedureError> {
