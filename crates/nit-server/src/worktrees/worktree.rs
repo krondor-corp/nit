@@ -9,6 +9,7 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use nit_api::events::Change;
 use nit_api::workers::PrMode;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
@@ -214,7 +215,7 @@ impl Worktree {
         .bind(self.id)
         .execute(&**db)
         .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// Whether `what` about its PR is new: recorded now if it is, so it
@@ -356,7 +357,11 @@ impl Worktree {
         .execute(&**db)
         .await;
         match inserted {
-            Ok(_) => Ok(Self::by_id(id, db).await?),
+            Ok(_) => {
+                let made = Self::by_id(id, db).await?;
+                made.say_changed(db);
+                Ok(made)
+            }
             Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(WorktreeError::Taken {
                 repo: new.repo.name().clone(),
                 branch: new.branch.clone(),
@@ -513,9 +518,20 @@ impl Worktree {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
-    async fn reload(&mut self, db: &Database) -> Result<(), sqlx::Error> {
+    /// It was written: read it back, and say it changed.
+    async fn changed(&mut self, db: &Database) -> Result<(), sqlx::Error> {
         *self = Self::by_id(self.id, db).await?;
+        self.say_changed(db);
         Ok(())
+    }
+
+    /// Say it changed, to whoever listens on `GET /events`.
+    fn say_changed(&self, db: &Database) {
+        db.changes().say(Change::Worker {
+            worker: self.id().to_string(),
+            repo: self.repo.to_string(),
+            branch: self.branch.to_string(),
+        });
     }
 
     /// Something of its worker's changed: so has it.
@@ -525,7 +541,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// Setup has reached `phase`.
@@ -536,7 +552,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// The worktree at `path` is nit's to remove; `None` when it turned
@@ -548,7 +564,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// Setup failed in the phase it was in. What was made is kept.
@@ -560,7 +576,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// It is being taken down: `starting`, at the worktree phase, which no
@@ -576,6 +592,7 @@ impl Worktree {
         .bind(WorktreeState::Starting.as_str())
         .execute(&**db)
         .await?;
+        self.say_changed(db);
         Ok(())
     }
 
@@ -596,6 +613,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
+        self.say_changed(db);
         Ok(())
     }
 
@@ -607,7 +625,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// Ask for an agent in this worktree. Only one that has none running
@@ -671,7 +689,7 @@ impl Worktree {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(self.reload(db).await?)
+        Ok(self.changed(db).await?)
     }
 
     /// Its agent is started, for the first time: with `run`, in `session`.
@@ -703,7 +721,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// Pickup started this one's agent: it counts against the cap.
@@ -713,7 +731,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// Its agent stopped with nothing left unanswered.
@@ -725,7 +743,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     pub async fn mark_picked_up(&mut self, db: &Database) -> Result<(), sqlx::Error> {
@@ -733,7 +751,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// Its agent's session is up, in `mux`.
@@ -755,7 +773,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.reload(db).await
+        self.changed(db).await
     }
 
     /// What the agent's hook says it is doing (`None`: what it was), and
@@ -787,9 +805,8 @@ impl Worktree {
     }
 
     /// Look at a running worker's session, and record it as exited if it
-    /// is gone. Asked when the worktree is read, not on a timer: nothing
-    /// here can go stale. A multiplexer that can't be asked changes
-    /// nothing.
+    /// is gone: before something that needs it (a delivery, opening it).
+    /// A multiplexer that can't be asked changes nothing.
     pub async fn observe(&mut self, mux: &dyn Multiplexer, db: &Database) {
         if self.state() != WorktreeState::Running || self.mux() != Some(mux.name()) {
             return;
@@ -799,28 +816,63 @@ impl Worktree {
         };
         match mux.alive(&session).await {
             Ok(true) => {}
-            Ok(false) => {
-                let marked = async {
-                    sqlx::query(
-                        "UPDATE worktrees SET state = ?, updated_at = ? WHERE id = ? AND state = ?",
-                    )
-                    .bind(WorktreeState::Exited.as_str())
-                    .bind(Utc::now())
-                    .bind(self.id)
-                    .bind(WorktreeState::Running.as_str())
-                    .execute(&**db)
-                    .await?;
-                    sqlx::query("UPDATE sessions SET activity = NULL WHERE worktree_id = ?")
-                        .bind(self.id)
-                        .execute(&**db)
-                        .await?;
-                    self.reload(db).await
-                };
-                if let Err(e) = marked.await {
-                    tracing::warn!("could not record {} as exited: {e}", self.label());
-                }
-            }
+            Ok(false) => self.exited(db).await,
             Err(e) => tracing::warn!("could not ask {} about {session}: {e}", mux.name()),
+        }
+    }
+
+    /// Look at every running worker's session, with one listing of
+    /// `mux`'s, and record those gone as exited: what the daemon does on
+    /// a timer, so a session that ends is heard of with nobody asking.
+    pub async fn observe_running(mux: &dyn Multiplexer, db: &Database) -> Result<(), sqlx::Error> {
+        let running: Vec<Self> = sqlx::query_as(&format!(
+            "{SELECT} WHERE w.state = ? AND s.mux = ? AND s.mux_session IS NOT NULL"
+        ))
+        .bind(WorktreeState::Running.as_str())
+        .bind(mux.name())
+        .fetch_all(&**db)
+        .await?;
+        if running.is_empty() {
+            return Ok(());
+        }
+        let there = match mux.running().await {
+            Ok(there) => there,
+            Err(e) => {
+                tracing::warn!("could not list {}'s sessions: {e}", mux.name());
+                return Ok(());
+            }
+        };
+        for mut worker in running {
+            if !worker
+                .session()
+                .is_some_and(|s| there.iter().any(|t| t == s))
+            {
+                worker.exited(db).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Its session is gone: it has exited, unless it moved on meanwhile.
+    async fn exited(&mut self, db: &Database) {
+        let marked = async {
+            sqlx::query(
+                "UPDATE worktrees SET state = ?, updated_at = ? WHERE id = ? AND state = ?",
+            )
+            .bind(WorktreeState::Exited.as_str())
+            .bind(Utc::now())
+            .bind(self.id)
+            .bind(WorktreeState::Running.as_str())
+            .execute(&**db)
+            .await?;
+            sqlx::query("UPDATE sessions SET activity = NULL WHERE worktree_id = ?")
+                .bind(self.id)
+                .execute(&**db)
+                .await?;
+            self.changed(db).await
+        };
+        if let Err(e) = marked.await {
+            tracing::warn!("could not record {} as exited: {e}", self.label());
         }
     }
 
@@ -829,6 +881,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
+        self.say_changed(db);
         Ok(())
     }
 }

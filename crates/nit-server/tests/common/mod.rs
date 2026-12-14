@@ -308,6 +308,11 @@ impl Server {
         panic!("the worker on {branch} never finished starting");
     }
 
+    /// The response itself, its body not read: for a stream.
+    pub async fn respond(&self, request: Request<Body>) -> Response<Body> {
+        self.router.clone().oneshot(request).await.unwrap()
+    }
+
     pub async fn send(&self, request: Request<Body>) -> Reply {
         Self::answer(self.router.clone(), request).await
     }

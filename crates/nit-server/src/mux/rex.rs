@@ -193,6 +193,14 @@ impl Multiplexer for Rex {
         Ok(self.session_of(window).await?.is_some())
     }
 
+    async fn running(&self) -> Result<Vec<String>, MuxError> {
+        let mut windows = Vec::new();
+        for (session, _) in self.sessions().await? {
+            windows.extend(self.windows(&session).await?);
+        }
+        Ok(windows)
+    }
+
     async fn kill(&self, window: &str) -> Result<(), MuxError> {
         let Some(group) = self.session_of(window).await? else {
             return Ok(());
