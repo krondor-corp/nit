@@ -6,8 +6,9 @@
 //! worked on this machine (it names no repo, or one not registered here)
 //! is passed over, and said to be away, not failed. [`Survey::act`] does it: it spawns the
 //! issues a rule takes, up to the cap, and queues moving each to started
-//! in Linear. The [`PickUp`](crate::tasks::PickUp) job takes a survey and
-//! acts on it, and the scheduler enqueues one on a timer.
+//! in Linear. [`Survey::pick_up`] does both, one pickup at a time: the
+//! [`PickUp`](crate::tasks::PickUp) job calls it, and the scheduler, and
+//! filing an issue for a rule, enqueue one.
 //!
 //! What is eligible is fixed: an issue in a state of the `unstarted`
 //! type, with nothing open blocking it, that nit does not already track
@@ -198,6 +199,14 @@ pub struct Survey {
 }
 
 impl Survey {
+    /// Take a survey and act on it. Pickups run one at a time: two that
+    /// overlapped would both see an issue as free, and the second's spawn
+    /// of it would be refused.
+    pub async fn pick_up(state: &AppState) -> Result<Acted, String> {
+        let _alone = state.picking_up.lock().await;
+        Ok(Self::take(state).await?.act(state).await)
+    }
+
     /// Look at every project that has rules, and whose issues are
     /// worked here. Changes nothing.
     pub async fn take(state: &AppState) -> Result<Self, String> {
@@ -259,6 +268,15 @@ impl Survey {
                 // team's): the first to take an issue has it.
                 if acted.started.iter().any(|s| s.issue == issue.id) {
                     continue;
+                }
+                // A person may have started it since the survey.
+                match Worktree::find_by_issue(&issue.id, &state.db).await {
+                    Ok(None) => {}
+                    Ok(Some(_)) => continue,
+                    Err(e) => {
+                        acted.failed.push(format!("{}: {e}", issue.id));
+                        continue;
+                    }
                 }
                 if room == 0 {
                     acted.waiting.push(issue.id.clone());

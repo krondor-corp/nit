@@ -4,7 +4,7 @@ use std::fs;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use tokio::sync::Notify;
+use tokio::sync::{Mutex, Notify};
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
@@ -59,6 +59,9 @@ pub struct AppState {
     pub stop: Arc<Notify>,
     /// Enqueues background jobs.
     pub tasks: TaskProducer,
+    /// Held by a pickup from its survey to its last spawn, so two never
+    /// overlap (see [`crate::pickup::Survey::pick_up`]).
+    pub picking_up: Arc<Mutex<()>>,
     /// How each repo the config declares stands.
     pub declared: Declarations,
     /// Every procedure, served raw over `/rpc`.
@@ -85,6 +88,7 @@ impl AppState {
             run: Uuid::new_v4(),
             mux,
             stop: Arc::new(Notify::new()),
+            picking_up: Arc::new(Mutex::new(())),
             declared: Declarations::default(),
             procedures,
             mcp,
