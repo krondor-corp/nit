@@ -420,11 +420,13 @@ impl Agent {
     }
 
     pub fn sh(&self, command: &str) -> String {
+        self.try_sh(command).unwrap()
+    }
+
+    /// A shell command that may fail: what it printed, or its error.
+    pub fn try_sh(&self, command: &str) -> Result<String, String> {
         self.ask(json!({ "op": "sh", "command": command }))
-            .unwrap()
-            .as_str()
-            .unwrap_or_default()
-            .to_string()
+            .map(|out| out.as_str().unwrap_or_default().to_string())
     }
 
     /// It exits, ending its session.

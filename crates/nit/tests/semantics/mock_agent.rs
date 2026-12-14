@@ -5,9 +5,10 @@
 //!
 //! - it runs the hooks in `$CLAUDE_CONFIG_DIR/settings.json` (what
 //!   `nit config agent setup` installed) at the moments Claude would:
-//!   UserPromptSubmit on a prompt, PostToolUse after a tool, Stop when it
-//!   stops (and carries on with the reason when a Stop hook blocks), and
-//!   Notification on a permission prompt;
+//!   UserPromptSubmit on a prompt, PreToolUse before a tool and
+//!   PostToolUse (PostToolUseFailure, if it failed) after it, Stop when
+//!   it stops (and carries on with the reason when a Stop hook blocks),
+//!   and Notification on a permission prompt;
 //! - it starts the MCP server its `--mcp-config` names and makes tool
 //!   calls through it;
 //! - a line typed into its session is a prompt;
@@ -122,6 +123,8 @@ struct State {
     hooks: Vec<Value>,
     session: Option<String>,
     resumed: bool,
+    /// Tool calls made: what the next one's id is made from.
+    calls: u64,
 }
 
 /// Where Claude keeps session `id` for the directory it runs in.
@@ -355,6 +358,38 @@ fn hooks(
     said
 }
 
+/// A tool call, as Claude makes one: PreToolUse, the tool, then
+/// PostToolUse with its result or PostToolUseFailure with its error.
+fn tool_call<T>(
+    state: &Arc<Mutex<State>>,
+    tool: &str,
+    input: Value,
+    run: impl FnOnce() -> Result<T, String>,
+    response: impl Fn(&T) -> Value,
+) -> Result<T, String> {
+    let id = {
+        let mut s = state.lock().unwrap();
+        s.calls += 1;
+        format!("toolu_{}", s.calls)
+    };
+    let call = json!({ "tool_name": tool, "tool_input": input, "tool_use_id": id });
+    hooks(state, "PreToolUse", Some(tool), call.clone());
+    let result = run();
+    let mut ended = call;
+    match &result {
+        Ok(done) => {
+            ended["tool_response"] = response(done);
+            hooks(state, "PostToolUse", Some(tool), ended);
+        }
+        Err(error) => {
+            ended["error"] = json!(error);
+            ended["is_interrupt"] = json!(false);
+            hooks(state, "PostToolUseFailure", Some(tool), ended);
+        }
+    }
+    result
+}
+
 /// Do what the test says. The answer, and whether to exit after it.
 fn act(state: &Arc<Mutex<State>>, mcp: &mut Option<Mcp>, request: &Value) -> (Value, bool) {
     let ok = |v: Value| (json!({ "ok": v }), false);
@@ -422,17 +457,18 @@ fn act(state: &Arc<Mutex<State>>, mcp: &mut Option<Mcp>, request: &Value) -> (Va
                 client.request("tools/list", json!({}))
             } else {
                 let name = request["tool"].as_str().unwrap_or_default();
-                let answer = client.request(
-                    "tools/call",
-                    json!({ "name": name, "arguments": request["args"] }),
-                );
-                hooks(
+                tool_call(
                     state,
-                    "PostToolUse",
-                    Some(&format!("mcp__nit__{name}")),
-                    json!({}),
-                );
-                answer
+                    &format!("mcp__nit__{name}"),
+                    request["args"].clone(),
+                    || {
+                        client.request(
+                            "tools/call",
+                            json!({ "name": name, "arguments": request["args"] }),
+                        )
+                    },
+                    |answer| answer["content"].clone(),
+                )
             };
             match answer {
                 Ok(v) => ok(v),
@@ -441,21 +477,27 @@ fn act(state: &Arc<Mutex<State>>, mcp: &mut Option<Mcp>, request: &Value) -> (Va
         }
         // A shell command in its worktree, as its Bash tool would.
         "sh" => {
-            let out = Command::new("sh")
-                .args(["-c", request["command"].as_str().unwrap_or("true")])
-                .output();
-            hooks(
+            let command = request["command"].as_str().unwrap_or("true");
+            let ran = tool_call(
                 state,
-                "PostToolUse",
-                Some("Bash"),
-                json!({ "tool_name": "Bash" }),
+                "Bash",
+                json!({ "command": command }),
+                || {
+                    let out = Command::new("sh")
+                        .args(["-c", command])
+                        .output()
+                        .map_err(|e| e.to_string())?;
+                    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                    match out.status.success() {
+                        true => Ok(stdout),
+                        false => Err(String::from_utf8_lossy(&out.stderr).to_string()),
+                    }
+                },
+                |stdout| json!({ "stdout": stdout, "stderr": "", "interrupted": false }),
             );
-            match out {
-                Ok(out) if out.status.success() => {
-                    ok(json!(String::from_utf8_lossy(&out.stdout).to_string()))
-                }
-                Ok(out) => err(String::from_utf8_lossy(&out.stderr).to_string()),
-                Err(e) => err(e.to_string()),
+            match ran {
+                Ok(stdout) => ok(json!(stdout)),
+                Err(e) => err(e),
             }
         }
         "exit" => (json!({ "ok": null }), true),
