@@ -675,12 +675,12 @@ impl Worktree {
         self.reload(db).await
     }
 
-    /// What the agent's hook says it is doing, and the session it says
-    /// it from, when its harness gave the session its id: nit's own for
-    /// it is replaced.
+    /// What the agent's hook says it is doing (`None`: what it was), and
+    /// the session it says it from, when its harness gave the session its
+    /// id: nit's own for it is replaced.
     pub async fn report(
         &mut self,
-        activity: Activity,
+        activity: Option<Activity>,
         session: Option<Uuid>,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
@@ -691,10 +691,10 @@ impl Worktree {
             || session.is_some()
             || !self.run().is_some_and(|run| run.provider.names_sessions());
         sqlx::query(
-            "UPDATE sessions SET activity = ?, session_used = ?, \
+            "UPDATE sessions SET activity = COALESCE(?, activity), session_used = ?, \
              harness_session = COALESCE(?, harness_session) WHERE worktree_id = ?",
         )
-        .bind(activity.as_str())
+        .bind(activity.map(Activity::as_str))
         .bind(i64::from(used))
         .bind(session.map(|id| id.to_string()))
         .bind(self.id)

@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::step::Step;
 use crate::worktrees::Activity;
 use crate::Method;
 
@@ -13,11 +14,18 @@ pub const NAME: &str = "worker_report";
 pub struct WorkerReport {
     /// The worker's id: `NIT_WORKER` in its session.
     pub worker: String,
-    pub activity: Activity,
+    /// What it is doing now; left out for a step that says nothing of
+    /// that (its conversation compacted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
     /// The session the hook ran in, when its harness, not nit, gave the
     /// session its id: what the worker is resumed by from then on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What it did, kept with the worker's steps. A tool call's end is
+    /// the step its start began, matched by `tool_use_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<Step>,
 }
 
 impl Method for WorkerReport {
@@ -27,7 +35,9 @@ impl Method for WorkerReport {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerReportOutput {
-    pub activity: Activity,
+    /// What the worker is doing now, as nit has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
     /// Set when the agent may not stop yet: what it is to do first
     /// (answer threads it was given, or take up new ones). The hook
     /// gives this to the harness, which keeps the agent going.

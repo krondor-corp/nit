@@ -62,15 +62,25 @@ impl Client {
 
     /// Call a procedure: `client.call(&ServerInfo {})`.
     pub fn call<M: Method>(&self, input: &M) -> Result<M::Output, ClientError> {
+        self.call_within(input, TIMEOUT)
+    }
+
+    /// Call a procedure, giving up after `timeout`: for a caller that must
+    /// not be held up by a slow daemon (a hook a tool waits for).
+    pub fn call_within<M: Method>(
+        &self,
+        input: &M,
+        timeout: Duration,
+    ) -> Result<M::Output, ClientError> {
         let params = serde_json::to_value(input).map_err(ClientError::Encode)?;
-        let result = self.jsonrpc("/rpc", M::NAME, params)?;
+        let result = self.jsonrpc("/rpc", M::NAME, params, timeout)?;
         serde_json::from_value(result).map_err(ClientError::Decode)
     }
 
     /// One JSON-RPC request to the MCP endpoint (`tools/list`, say): what
     /// an agent connected there would get.
     pub fn mcp(&self, method: &str, params: Value) -> Result<Value, ClientError> {
-        self.jsonrpc("/mcp", method, params)
+        self.jsonrpc("/mcp", method, params, TIMEOUT)
     }
 
     /// Hand one MCP message, as an agent sent it, to the daemon's `/mcp`,
@@ -94,11 +104,18 @@ impl Client {
         Ok(Some(answer))
     }
 
-    fn jsonrpc(&self, path: &str, method: &str, params: Value) -> Result<Value, ClientError> {
+    fn jsonrpc(
+        &self,
+        path: &str,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, ClientError> {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
         let response = self
             .http
             .post(format!("{BASE}{path}"))
+            .timeout(timeout)
             .json(&body)
             .send()
             .map_err(|error| self.transport(error))?;

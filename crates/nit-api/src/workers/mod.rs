@@ -11,6 +11,8 @@ pub mod prompt;
 pub mod report;
 pub mod send;
 pub mod spawn;
+pub mod step;
+pub mod steps;
 
 pub use look::{WorkerLook, WorkerLooked};
 pub use open::{WorkerOpen, WorkerOpenOutput};
@@ -19,6 +21,8 @@ pub use prompt::{WorkerPrompt, WorkerPromptOutput};
 pub use report::{WorkerReport, WorkerReportOutput};
 pub use send::{WorkerSend, WorkerSendOutput};
 pub use spawn::WorkerSpawn;
+pub use step::{Step, StepInfo, StepKind, StepParseError, StepStatus};
+pub use steps::{WorkerSteps, WorkerStepsOutput, MAX_STEPS};
 
 /// The header a worker's MCP bridge (`nit mcp serve`) sends its worker's
 /// id in, so the daemon knows whose session a tool call comes from.

@@ -1,4 +1,7 @@
-//! `worker_report` — an agent's hook saying what it is doing.
+//! `worker_report` — an agent's hook saying what it is doing, and what it
+//! did.
+
+use std::time::Instant;
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -8,6 +11,7 @@ use nit_api::workers::WorkerReportOutput;
 use nit_api::worktrees::Activity;
 
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
+use crate::steps::{Secrets, Step};
 use crate::threads::Delivery;
 use crate::worktrees::{Worktree, WorktreeError};
 
@@ -16,12 +20,12 @@ pub use nit_api::workers::WorkerReport;
 #[async_trait]
 impl Procedure for WorkerReport {
     fn description() -> &'static str {
-        "Records what a worker's agent is doing: working, idle, or waiting on a person. Called \
-         by the agent's hooks (`nit hook`), not by hand. When the agent is stopping (`idle`) \
-         and has threads it was given and has not answered, or threads are waiting for it, \
-         `hold` says what it is to do first, and the hook keeps it going. A harness that gives \
-         its sessions their ids says the `session` the hook ran in, and the worker is resumed \
-         by it."
+        "Records what a worker's agent is doing (working, idle, or waiting on a person) and the \
+         step it took, if one: a prompt, a tool call, a stop. Called by the agent's hooks (`nit \
+         hook`), not by hand. When the agent is stopping (`idle`) and has threads it was given \
+         and has not answered, or threads are waiting for it, `hold` says what it is to do \
+         first, and the hook keeps it going. A harness that gives its sessions their ids says \
+         the `session` the hook ran in, and the worker is resumed by it."
     }
 
     fn input_schema() -> Value {
@@ -29,6 +33,7 @@ impl Procedure for WorkerReport {
     }
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerReportOutput, ProcedureError> {
+        let started = Instant::now();
         let db = &ctx.state.db;
         let id = Uuid::parse_str(&self.worker).map_err(|_| {
             ProcedureError::InvalidParams(format!("worker: `{}` is not an id", self.worker))
@@ -42,17 +47,41 @@ impl Procedure for WorkerReport {
         let mut worker = Worktree::find_by_id(id, db)
             .await?
             .ok_or(WorktreeError::UnknownId(id))?;
+        if let Some(step) = &self.step {
+            let secrets = Secrets::known(&worker, ctx.state).await;
+            Step::record(&worker, step, &secrets, db)
+                .await
+                .map_err(ProcedureError::internal)?;
+        }
         // An agent that is stopping is kept going while it has threads to
         // answer or take up: it is working, not idle.
         let hold = match self.activity {
-            Activity::Idle => Delivery::at_stop(&mut worker, ctx.state).await?,
+            Some(Activity::Idle) => Delivery::at_stop(&mut worker, ctx.state).await?,
             _ => None,
         };
         let activity = match hold {
-            Some(_) => Activity::Working,
+            Some(_) => Some(Activity::Working),
             None => self.activity,
         };
         worker.report(activity, session, db).await?;
-        Ok(WorkerReportOutput { activity, hold })
+        // A tool waits for its PreToolUse hook, so what a report costs is
+        // what every tool call is slowed by: logged, to be seen.
+        tracing::info!(
+            worker = %worker.branch(),
+            activity = activity.map(Activity::as_str).unwrap_or("-"),
+            step = self.step.as_ref().map(|s| s.kind.as_str()).unwrap_or("-"),
+            status = self
+                .step
+                .as_ref()
+                .and_then(|s| s.status)
+                .map(|s| s.as_str())
+                .unwrap_or("-"),
+            ms = started.elapsed().as_secs_f64() * 1000.0,
+            "worker report"
+        );
+        Ok(WorkerReportOutput {
+            activity: worker.activity(),
+            hold,
+        })
     }
 }
