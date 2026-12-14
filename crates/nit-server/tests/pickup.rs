@@ -76,11 +76,7 @@ async fn started_in_linear(server: &Server, id: &str) -> Value {
 
 /// One look for issues to pick up, as the `PickUp` job makes it.
 async fn pick_up(server: &Server) -> Value {
-    let acted = Survey::take(&server.state)
-        .await
-        .unwrap()
-        .act(&server.state)
-        .await;
+    let acted = Survey::pick_up(&server.state).await.unwrap();
     let ids = |ids: &[_]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
     json!({
         "started": acted.started.iter().map(|s| json!({
@@ -404,8 +400,20 @@ async fn an_issue_filed_blocked_by_another_is_picked_up_only_once_that_one_is_do
         decisions(&listed["projects"][0]).contains(&(second.clone(), "rule 2 sonnet".to_string())),
         "{listed}"
     );
+    // Filing it for a rule queued a pickup of its own, which may have
+    // run since: whichever pickup started it, it has one worker, and
+    // nothing failed.
     let ran = pick_up(&server).await;
-    assert_eq!(ran["started"][0]["issue"], second, "{ran}");
+    assert_eq!(ran["failed"], json!([]), "{ran}");
+    let listed = server.ok("worktree_ls", json!({ "repo": "app" })).await;
+    let workers: Vec<&Value> = listed["worktrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| w["issue"] == second)
+        .collect();
+    assert_eq!(workers.len(), 1, "{listed}");
+    assert_eq!(workers[0]["picked_up"], true, "{listed}");
 }
 
 #[tokio::test]
