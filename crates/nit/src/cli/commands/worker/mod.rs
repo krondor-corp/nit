@@ -1,6 +1,7 @@
 //! `nit worker …` — the worktrees that have an agent in them. Starting
-//! one is `nit spawn`.
+//! one is `nit spawn`, or `nit worker attach` for one made outside nit.
 
+pub mod attach;
 pub mod ls;
 pub mod rm;
 pub mod send;
@@ -23,6 +24,9 @@ crate::command_enum! {
     (Ls, ls::Ls),
     /// Type a message into a worker's session
     (Send, send::Send),
+    /// Make a worktree made outside nit a worker, resuming the agent's
+    /// session there
+    (Attach, attach::Attach),
     /// End a worker's session and remove its worktree (the branch is kept)
     (Rm, rm::Rm),
 }

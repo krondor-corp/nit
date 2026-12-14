@@ -320,6 +320,61 @@ impl World {
         thread["id"].as_str().unwrap().to_string()
     }
 
+    /// A worktree of the repo made by hand, outside it (`git worktree
+    /// add`), on a new branch `branch`; `None` for a detached HEAD.
+    pub fn worktree_by_hand(&self, name: &str, branch: Option<&str>) -> PathBuf {
+        let path = self.root.join(name);
+        let path_text = path.display().to_string();
+        match branch {
+            Some(branch) => git(
+                &self.repo,
+                &["worktree", "add", "-q", "-b", branch, &path_text],
+            ),
+            None => git(
+                &self.repo,
+                &["worktree", "add", "-q", "--detach", &path_text],
+            ),
+        }
+        path
+    }
+
+    /// A session had by hand in `cwd`, under the harness's config dir, as
+    /// Claude keeps one: its transcript, of one prompt.
+    pub fn session_by_hand(&self, cwd: &Path, id: &str, prompt: &str) {
+        let named: String = cwd
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let dir = self.root.join("cc/projects").join(named);
+        fs::create_dir_all(&dir).unwrap();
+        let line = json!({ "via": "start", "text": prompt });
+        fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    }
+
+    /// Another git repo, not registered with nit: one of its worktrees.
+    pub fn unregistered_worktree(&self) -> PathBuf {
+        let other = self.root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("a"), "a").unwrap();
+        git(&other, &["init", "-q", "-b", "main"]);
+        git(&other, &["add", "."]);
+        git(&other, &["commit", "-qm", "first"]);
+        let path = self.root.join("other-feat");
+        git(
+            &other,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feat",
+                &path.display().to_string(),
+            ],
+        );
+        path
+    }
+
     pub fn worktree(&self, agent: &Agent) -> PathBuf {
         PathBuf::from(self.worker(&agent.worker)["path"].as_str().unwrap())
     }
