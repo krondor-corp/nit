@@ -251,6 +251,23 @@ lock, not the only one. Where a
 thread's status is worked out (`Doing`, `Group`) is in both clients
 today: a crate they share would hold it.
 
+### Proposed, not decided (2026-12-14)
+
+Two designs in pack, filed as backlog with no pickup rule until they
+are agreed:
+
+- **Seeing an agent work, live** (`/nit/roadmap/live-activity.md`):
+  the stream of changes above (KRO-357); each tool call recorded as a
+  step from the agent's hooks (KRO-358); a worker's timeline of steps
+  and threads, and `nit worker watch` (KRO-360); what a Claude agent
+  says, read from its transcript (KRO-361).
+- **Attaching a worktree and its conversation**
+  (`/nit/roadmap/attaching-worktrees.md`): `nit worker attach <path>`
+  makes a worktree made outside nit a worker in place, resuming its
+  Claude session (KRO-359); finding and copying that session
+  (KRO-362); attaching from the TUI and web (KRO-363). It would change
+  "nit tracks the worktrees it made" to "made or was given".
+
 ### 2. Stacks (to try in the playground; not decided)
 
 The want: break an issue into dependent steps and launch a stack of
