@@ -32,6 +32,9 @@ pub enum Reported {
     Working,
     Idle,
     Waiting,
+    /// Did something that changes nothing of what it is doing: its step
+    /// is recorded, and that is all.
+    Step,
 }
 
 impl Reported {
@@ -41,6 +44,7 @@ impl Reported {
             Reported::Working => "working",
             Reported::Idle => "idle",
             Reported::Waiting => "waiting",
+            Reported::Step => "step",
         }
     }
 }
@@ -80,9 +84,18 @@ struct Hook {
 }
 
 /// NOTE(canonical): the whole of what nit asks Claude Code to tell it.
+/// Each also gives the daemon its step (`Provider::step_of`): a tool call
+/// is recorded as it starts, and the same step finished as it ends.
 const HOOKS: &[Hook] = &[
     Hook {
         event: "UserPromptSubmit",
+        matcher: None,
+        reported: Reported::Working,
+    },
+    // The tool waits for this hook: `nit hook` gives up fast on a slow
+    // daemon, and the daemon logs how long each report took.
+    Hook {
+        event: "PreToolUse",
         matcher: None,
         reported: Reported::Working,
     },
@@ -90,6 +103,11 @@ const HOOKS: &[Hook] = &[
     // once a tool has run.
     Hook {
         event: "PostToolUse",
+        matcher: None,
+        reported: Reported::Working,
+    },
+    Hook {
+        event: "PostToolUseFailure",
         matcher: None,
         reported: Reported::Working,
     },
@@ -102,6 +120,13 @@ const HOOKS: &[Hook] = &[
         event: "Notification",
         matcher: Some("permission_prompt|elicitation_dialog"),
         reported: Reported::Waiting,
+    },
+    // Compacting happens in a turn or between them: it is a step, and
+    // says nothing of whether the agent is working.
+    Hook {
+        event: "PreCompact",
+        matcher: None,
+        reported: Reported::Step,
     },
 ];
 

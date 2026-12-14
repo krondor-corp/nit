@@ -63,6 +63,7 @@ mod pickup;
 mod profile;
 mod project;
 mod repo;
+mod step;
 mod system_prompt;
 mod template;
 
@@ -91,6 +92,7 @@ use profile::ProfileEntry;
 pub use project::Project;
 use project::{Draft, ProjectEntry};
 pub use repo::RepoConfig;
+pub use step::{Step, StepKind, StepStatus};
 use repo::RepoEntry;
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
