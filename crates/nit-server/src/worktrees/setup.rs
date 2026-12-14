@@ -123,6 +123,27 @@ pub fn check_start(
     }
 }
 
+/// What a new worker in `repo` would be started with: the agent `named`,
+/// else the repo's, else the default, its harness checked startable.
+/// Blocking: runs the harness's program.
+pub fn choose_run(
+    paths: &AppPaths,
+    repo: &RepoName,
+    named: Option<&AgentName>,
+) -> Result<AgentRun, String> {
+    let chosen = Chosen::choose(paths, repo, named)?;
+    Ok(AgentRun {
+        agent: chosen.name.to_string(),
+        harness: chosen.harness.to_string(),
+        provider: chosen.provider,
+        bin: chosen.bin,
+        config_dir: chosen.config_dir,
+        key_file: chosen.key_file,
+        line: chosen.line,
+        model: chosen.model,
+    })
+}
+
 /// A failed worktree phase: what to say, and whether a worktree was made
 /// anyway.
 struct Unmade {
@@ -286,22 +307,12 @@ impl Worktree {
                 let paths = state.paths.clone();
                 let repo = self.repo().clone();
                 let named = self.agent().cloned();
-                let chosen = spawn_blocking(move || Chosen::choose(&paths, &repo, named.as_ref()))
+                let run = spawn_blocking(move || choose_run(&paths, &repo, named.as_ref()))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
-                let chosen = match chosen {
-                    Ok(chosen) => chosen,
+                let run = match run {
+                    Ok(run) => run,
                     Err(error) => return self.fail(&error, db).await,
-                };
-                let run = AgentRun {
-                    agent: chosen.name.to_string(),
-                    harness: chosen.harness.to_string(),
-                    provider: chosen.provider,
-                    bin: chosen.bin,
-                    config_dir: chosen.config_dir,
-                    key_file: chosen.key_file,
-                    line: chosen.line,
-                    model: chosen.model,
                 };
                 let id = Uuid::new_v4();
                 self.record_run(&run, id, db).await?;

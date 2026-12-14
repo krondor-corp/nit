@@ -605,7 +605,9 @@ mod tests {
         );
         assert_eq!(
             file,
-            Some(PathBuf::from("/cc/projects/-home-ada-app-wt-feat-x/s1.jsonl"))
+            Some(PathBuf::from(
+                "/cc/projects/-home-ada-app-wt-feat-x/s1.jsonl"
+            ))
         );
         assert_eq!(
             Provider::Antigravity.session_file(Some(Path::new("/cc")), Path::new("/a"), "s1"),
