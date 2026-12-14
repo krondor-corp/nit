@@ -4,40 +4,35 @@ slug: linear
 date: 2026-12-05
 ---
 
-nit reads issues from Linear, and the documents they link to, with one API key, which it keeps nowhere. Name a file holding it in the config:
-
-```toml
-linear_key_file = "~/.config/nit/linear-key"   # top of config.toml; keep it 0600
-```
-
-A daemon started with `LINEAR_API_KEY` in its environment uses that instead.
-
-## Several workspaces
-
-One daemon can work in several Linear workspaces: a profile for each,
-with its own key and the team a repo in it is in when it names none.
+nit reads issues from Linear, and the documents they link to. A Linear workspace nit works in is a profile: an API key, which nit keeps nowhere but in the file the profile names (read at each use, so a new key needs no restart), and the team and pickup rules a project in it has when it names none of its own. One daemon can work in several workspaces, a profile for each.
 
 ```toml
 [profiles.krondor]
-key_file = "~/.config/nit/linear-krondor"
+key_file = "~/.config/nit/linear-krondor"   # keep it 0600
 team = "KRO"
+pickup = ["opus", "bot"]        # every project in it that lists none
 
 [profiles.work]
 key_file = "~/.config/nit/linear-work"
 team = "WEB"
-
-[repos.nit]
-profile = "krondor"             # the only profile, if left out
 ```
 
-A repo's issues are read, filed and changed with its profile's key, and
-`me` is that key's owner. A call that names only an issue (`issue get`,
-`issue set`, `issue ls --team`) finds the profile by the issue's team:
-the one the config puts that team in, else the one whose workspace has
-it. Where two have a team of that key, it is refused, naming them: say
-which with `--profile`. With `[profiles]`, the keys are the profiles'
-(`linear_key_file` and `LINEAR_API_KEY` are not used); without, nothing
-changes.
+## Projects
+
+A project is where issues are in Linear, apart from where they are worked: a profile, a team, a Linear project, and optionally a repo and its own pickup rules.
+
+```toml
+[projects.nit]
+profile = "krondor"             # the only profile, if left out
+linear_project = "nit"          # left out: every issue of the team
+team = "KRO"                    # the profile's, if left out
+repo = "nit"                    # a repo nit knows; left out, it only files
+pickup = ["bot"]                # its own list: replaces the profile's whole
+```
+
+Several projects may name one repo. One whose repo is left out, or is not on this machine, files and changes issues, but nothing is spawned for it.
+
+A project's issues are read, filed and changed with its profile's key, and `me` is that key's owner. A call that names only an issue (`issue get`, `issue set`, `issue ls --team`) finds the profile by the issue's team: the one the config puts that team in, else the one whose workspace has it. Where two have a team of that key, it is refused, naming them: say which with `--profile`.
 
 ## Issues
 
@@ -52,7 +47,7 @@ A spawn on an issue gives the agent the issue and the text of every Linear docum
 
 ## Picking issues up
 
-A repo can take issues on by itself. In the config, rules are defined once, by name; each gives the issues it matches to an agent. A repo names where its issues are and lists the rules it uses, in the order they are tried:
+A project can take issues on by itself. In the config, rules are defined once, by name; each gives the issues it matches to an agent. A project (or its profile) lists the rules it uses, in the order they are tried:
 
 ```toml
 max_workers = 5                      # top of the file; counts only what pickup starts
@@ -74,13 +69,14 @@ any = [
   { assignee = "me" },
 ]
 
-[repos.zim]
+[projects.zim]
 team = "KRO"
-project = "zim"
+linear_project = "zim"
+repo = "zim"
 pickup = ["opus", "bot"]             # the first rule that matches takes the issue
 ```
 
-One rule can be listed by any number of repos. A name a repo lists with no rule under `[rules]`, or a rule naming an agent that isn't there, is refused when the config is read. An entry of `pickup` may also be a rule written in place (`[[repos.zim.pickup]]`, as before rules had names); it goes by its place in the list, counting from 1.
+One rule can be listed by any number of projects. A name with no rule under `[rules]`, or a rule naming an agent that isn't there, is refused when the config is read.
 
 The conditions on a rule must all hold; `any` lists alternatives of which one must. Conditions are `labels`, `not_labels`, `assignee` (`me`, `none`, `any`, or a person's email or name), `min_priority` and `max_priority` (`none`, `low`, `medium`, `high`, `urgent`).
 
@@ -98,9 +94,9 @@ nit issue new "Someday" --status Backlog
 nit issue new "Add a thing" --assignee nit-bot --label bot --priority high
 ```
 
-`nit issue new` files an issue for the repo you are in (or `--repo`), in its team and project. With `--rule` (a rule's name, or the number of one written in place) it is filed with what that pickup rule takes: its labels (one Linear hasn't got is made), its assignee, a priority in its range. The rule's agent then starts on it. nit refuses when an earlier rule would take it first.
+`nit issue new` files an issue for the project of the repo you are in (or `--project`, or `--repo`), in its team and Linear project. With `--rule` (a rule's name) it is filed with what that pickup rule takes: its labels (one Linear hasn't got is made), its assignee, a priority in its range. The rule's agent then starts on it. nit refuses when an earlier rule would take it first.
 
-`--assignee`, `--label` (repeatable) and `--priority` file it with those, rule or none, so a daemon with no rules can file for rules that run elsewhere. The assignee is `me` (whoever the daemon's Linear key is) or one user's email or name, bot users included; each label must be one Linear has. A wrong one is refused, naming it, and nothing is filed. With `--rule`, labels add to the rule's, and an assignee or priority replaces its own.
+`--assignee`, `--label` (repeatable) and `--priority` file it with those, rule or none, so a daemon with no rules can file for rules that run elsewhere. The assignee is `me` (whoever the project's profile's key is) or one user's email or name, bot users included; each label must be one Linear has. A wrong one is refused, naming it, and nothing is filed. With `--rule`, labels add to the rule's, and an assignee or priority replaces its own.
 
 Agents file the same way, with nit's `issue_new` tool, and are told to file work outside their task rather than do it. In the terminal UI, new work (`S`) has an **issue** line that walks through status and rule, then opens your editor.
 

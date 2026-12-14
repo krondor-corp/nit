@@ -1,11 +1,10 @@
 //! `nit repo …` — the checkouts on the server's machine that work is
-//! spawned in. Server commands: each is one procedure.
+//! spawned in. Server commands: each is one procedure. A repo is set in
+//! the config, and nowhere else.
 
-pub mod add;
 pub mod issues;
 pub mod ls;
 pub mod prune;
-pub mod rm;
 
 use std::env;
 use std::path::Path;
@@ -25,15 +24,11 @@ pub struct Repo {
 }
 
 crate::command_enum! {
-    /// Register a checkout on the server's machine, by name
-    (Add, add::Add),
     /// List the registered repos
     #[command(visible_alias = "list")]
     (Ls, ls::Ls),
     /// List a repo's open Linear issues and pickup rules (see `nit issue pickup` for all repos)
     (Issues, issues::Issues),
-    /// Forget a repo (nothing on disk is touched)
-    (Rm, rm::Rm),
     /// Let go of the snapshots of its removed workers (their threads' diffs)
     (Prune, prune::Prune),
 }

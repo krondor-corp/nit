@@ -1,7 +1,7 @@
 //! `nit config …` — everything the user sets, in one place: the
-//! config file (harnesses, agents, each repo's pickup rules), the system
-//! prompt workers are given, and nit's hooks in each harness. (The
-//! Linear key is the daemon's environment: `LINEAR_API_KEY`.) All of it is the daemon's to read and write; these
+//! config file (harnesses, agents, Linear profiles, rules, repos and
+//! projects), the system prompt workers are given, and nit's hooks in
+//! each harness. All of it is the daemon's to read and write; these
 //! commands ask it to.
 
 pub mod agent;

@@ -6,7 +6,7 @@ date: 2026-12-05
 
 ## Repos and worktrees
 
-A **repo** is a checkout on your machine that nit knows by name (`nit repo add app ~/code/app`). nit makes **worktrees** in it, one per branch, under `.nit/<branch>`. A worktree made by hand with git is not nit's: it is never listed and never removed.
+A **repo** is a checkout on your machine that nit knows by name, declared in the config (`[repos.app]` with its `origin` and `path`). nit makes **worktrees** in it, one per branch, under `.nit/<branch>`. A worktree made by hand with git is not nit's: it is never listed and never removed.
 
 ## Agents and harnesses
 

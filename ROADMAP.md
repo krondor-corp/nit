@@ -44,15 +44,17 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   (2026-12-11).
 - **Antigravity runs on the Gemini API, by key, only** (2026-12-10):
   nit says so in each session, over the account's own settings. The key
-  is a file its harness names, or the daemon's environment, as Linear's
-  is.
+  is a file its harness names, or the daemon's environment.
 - **One daemon, several Linear workspaces** (2026-12-11): a Linear
   profile is a key, a default team and default pickup rules. Two
   daemons on one account were only ever for two keys. Rules defined
   once by name came with it (KRO-348), then repos declared in the
-  config (KRO-352) and projects (KRO-349); removing the old places for
-  these settings follows (KRO-350, pack
-  `/nit/roadmap/profiles-projects-rules.md`).
+  config (KRO-352) and projects (KRO-349); then the old places for
+  these settings were removed outright, with no warning period
+  (KRO-350, 2026-12-14, pack `/nit/roadmap/profiles-projects-rules.md`):
+  a config still using one is refused, the message writing out what
+  replaces it. A Linear key is only a profile's `key_file`: the
+  daemon's `LINEAR_API_KEY` is not read (2026-12-14).
 - **Projects, apart from repos** (2026-12-11, KRO-349): a project is
   where issues are in Linear (a profile, a team, a Linear project, its
   own rules or its profile's, never merged), and may name the repo they
@@ -60,8 +62,8 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   checkouts. Several may share a repo. One with no repo on this machine
   files and changes issues, is never spawned for, and pickup shows it as
   away, not failed. Issue procedures take a `project`; a `repo` still
-  works where it has one project. A repo's own Linear settings are read
-  as a project of its name until KRO-350.
+  works where it has one project. `linear_project` may be left out, for
+  the team's every issue (2026-12-14).
 - **A worker keeps to its own profile** (2026-12-11, KRO-354): its
   project is its repo's (the one in its issue's team, where the repo
   has several). It files there when it names no project, may name
@@ -83,10 +85,11 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   given, through nit.
 - **Everything the user sets is under `nit config`**: `config.toml`
   (harnesses, agents, repos (which checkouts this machine has, by
-  origin and path, 2026-12-11) and their pickup rules) and the system
-  prompt. Nothing is read from a repo (no `nit.toml`, 2026-11-30).
-  Secrets are not config: the Linear key is a file the config names, or
-  the daemon's environment; GitHub's is `gh`'s.
+  origin and path, 2026-12-11; the only place a repo is set,
+  2026-12-14), Linear profiles, projects and pickup rules) and the
+  system prompt. Nothing is read from a repo (no `nit.toml`,
+  2026-11-30). Secrets are not config: a Linear key is a file a profile
+  names; GitHub's is `gh`'s.
 - **Migrations are append-only from the first release** (2026-12-10,
   replacing one initial migration edited in place, 2026-11-30): a host's
   database has applied every migration its release has, so a released
@@ -129,8 +132,9 @@ config by `origin` and `path` (2026-12-11), which the daemon reconciles
 when it starts and when the config changes (registered if the path is a
 checkout of that origin, cloned there if nothing is, refused and left
 alone if something else is; forgotten when the entry goes, deleting
-nothing, unless it has worktrees), or added by `nit repo add` until
-KRO-350 removes it;
+nothing, unless it has worktrees). The config is the one place a repo
+is set: `nit repo add` and `nit repo rm` are gone, and a spawn in a
+checkout the config doesn't declare is refused (KRO-350, 2026-12-14);
 worktrees under `.nit/` in the repo, made from an existing, remote or
 new branch; each repo's `base`, `copy`, `on_create` and `agent` in its
 section of the config; a failed setup kept with its output. Snapshots
@@ -164,14 +168,15 @@ each a key file, a default team and default rules, a project in one
 (`profile`) and `me` its key's owner; projects (KRO-349) where issues
 are, each optionally worked in a repo; a call naming only an issue finds the profile by its
 team, refused where two have that team key until one is named
-(`--profile`). With no `[profiles]`, one unnamed profile: `linear_key_file`,
-or `LINEAR_API_KEY`. Issues
+(`--profile`). A key is only ever a profile's `key_file`: no
+`linear_key_file`, no unnamed profile, and the daemon's `LINEAR_API_KEY`
+is not read (KRO-350, 2026-12-14). Issues
 with their documents; a spawn on an issue takes Linear's branch name and
 gives the agent the issue and its documents; any spawn on an issue moves
 it to In Progress (Linear's GitHub integration moves it on from there).
 Pickup: rules defined once by name in the config (`[rules.<name>]`),
-each project (or its profile) listing the ones it uses in the order they are tried (one
-written in place is still read, named by its number; 2026-12-11),
+each project (or its profile) listing the ones it uses in the order they are tried
+(rules written in place, and named by number, are gone: KRO-350),
 eligibility fixed at unstarted and unblocked, the first matching rule
 wins, `max_workers`, board order; `nit issue pickup` shows what the
 rules would do.
@@ -471,8 +476,7 @@ you, stale reads, and its copy. Left, in the order I would take them:
   running.** Claude Code's trust prompt in a new worktree comes before
   any hook, so that worker reads `running` with no activity.
 - **A daemon started on demand has its starting shell's environment**:
-  its `PATH`, `CLAUDE_CONFIG_DIR`, and `LINEAR_API_KEY` if set. The key
-  file in the config avoids the last.
+  its `PATH` and `CLAUDE_CONFIG_DIR`.
 - **Only the hook events chosen**: Claude Code's `UserPromptSubmit`,
   `PostToolUse`, `Stop`, and `Notification` for a permission prompt;
   Antigravity's `SessionStart` (told the system prompt, having no

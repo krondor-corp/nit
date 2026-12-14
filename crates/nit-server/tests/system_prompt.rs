@@ -23,9 +23,7 @@ fn given(server: &Server, id: &str) -> String {
 async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
     let server = Server::new().await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
 
     let shipped = server.ok("prompt_get", json!({})).await;
     assert_eq!(shipped["shipped"], true);
@@ -55,9 +53,7 @@ async fn a_worker_is_told_where_it_is_by_the_prompt_nit_ships() {
 async fn the_user_s_own_prompt_is_what_the_next_worker_gets() {
     let server = Server::new().await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
 
     let before = server.call("prompt_get", json!({})).await["result"].clone();
     let mine = "You are in {repo} on {branch}. Ask before deleting anything.";

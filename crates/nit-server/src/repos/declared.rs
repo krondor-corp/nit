@@ -9,8 +9,8 @@
 //! * nothing is at its path: it is cloned there, then registered;
 //! * something else is there: it is refused, and nothing there changes.
 //!
-//! A declared repo whose entry is gone is forgotten (nothing on disk is
-//! deleted), unless nit still tracks worktrees in it.
+//! A registered repo the config does not declare is forgotten (nothing on
+//! disk is deleted), unless nit still tracks worktrees in it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -93,7 +93,7 @@ impl Declarations {
         let gone = match Repo::ls(db).await {
             Ok(repos) => repos
                 .into_iter()
-                .filter(|repo| repo.is_declared() && !declared.contains(repo.name()))
+                .filter(|repo| !declared.contains(repo.name()))
                 .collect(),
             Err(e) => {
                 tracing::warn!("repos: could not list the registered repos: {e}");

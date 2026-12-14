@@ -1,20 +1,16 @@
 //! Repo wire contracts: the checkouts on the server's machine that work
 //! is spawned in, by name.
 
-pub mod add;
 pub mod issues;
 pub mod ls;
 pub mod prune;
-pub mod rm;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use add::RepoAdd;
 pub use issues::RepoIssues;
 pub use ls::{DeclaredRepo, RepoLs, RepoLsOutput, Standing};
 pub use prune::{RepoPrune, RepoPruneOutput};
-pub use rm::{RepoRm, RepoRmOutput};
 
 /// A repo registered in the workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

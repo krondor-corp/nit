@@ -31,7 +31,7 @@ impl Procedure for WorktreeCreate {
             repo: self.repo.as_deref(),
             path: self.path.as_deref(),
         };
-        let repo = place.resolve_or_register(ctx).await?;
+        let repo = place.resolve(ctx).await?;
         let new = NewWorktree {
             repo: &repo,
             branch: &branch,

@@ -114,7 +114,7 @@ impl Surveyed {
             .map_err(|e| e.to_string())?;
         Ok(found
             .is_none()
-            .then(|| format!("its repo `{repo}` is not on this machine (`nit repo add`)")))
+            .then(|| format!("its repo `{repo}` is not on this machine (`nit repo ls`)")))
     }
 
     /// Look at `project`: its issues in these `states`, in board order,

@@ -18,14 +18,13 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # These go here, above the first [section].
 # default = "claude"                # the agent a spawn gets if it names none
 # max_workers = 3                   # the most picked-up workers at once (see below)
-# linear_key_file = "~/.config/nit/linear-key"   # the Linear API key; keep it 0600
 # mux = "tmux"                      # where workers' sessions go: rex (if left out) or tmux
 
-# Working in more than one Linear workspace: a profile for each, with its
-# own key (then no linear_key_file above). A project names its profile,
-# and its team and rules are the profile's unless it names its own.
+# A Linear workspace nit works in is a profile: its key, and the team and
+# rules its projects have unless they name their own. One for each
+# workspace; a project names its profile when there is more than one.
 # [profiles.home]
-# key_file = "~/.config/nit/linear-home"
+# key_file = "~/.config/nit/linear-home"   # the Linear API key; keep it 0600
 # team = "ENG"
 # pickup = ["bot"]                  # rules for every project in it that lists none
 
@@ -70,9 +69,13 @@ harness = "claude"
 #   { assignee = "me" },
 # ]
 #
+# A repo is a checkout on this machine, and is set only here: the daemon
+# registers it, cloning it to `path` if nothing is there, and forgets it
+# when its entry is taken out (deleting nothing).
+#
 # [repos.app]                       # a repo's name, as in `nit repo ls`
-# origin = "acme/app"               # with `path`: the daemon clones it there if
-# path = "~/code/app"               #   nothing is, and registers it
+# origin = "acme/app"               # the repo on its host
+# path = "~/code/app"               # its checkout here, in full
 # base = "origin/main"              # what new branches fork from
 # copy = [".env"]                   # untracked files copied into a new worktree
 # on_create = "npm install"         # run in a new worktree, after the copy
@@ -80,7 +83,7 @@ harness = "claude"
 #
 # [projects.app]                    # where issues are in Linear
 # profile = "home"                  # its Linear profile, if there are [profiles]
-# linear_project = "App"
+# linear_project = "App"           # left out: every issue of the team
 # team = "ENG"                      # the profile's, if left out
 # repo = "app"                      # where they are worked; left out, it only files
 # pickup = ["bot"]                  # its rules, by name, in the order they are tried

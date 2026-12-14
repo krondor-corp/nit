@@ -168,10 +168,6 @@ async fn an_entry_taken_out_is_forgotten_but_not_while_nit_tracks_work_in_it() {
     let declared = declaring(&server, &[("app", &origin, &path)]);
     start_with(&server, &declared).await;
 
-    // Only the config forgets it.
-    let rm = server.refused("repo_rm", json!({ "name": "app" })).await;
-    assert!(rm.contains("declared in the config"), "{rm}");
-
     server
         .ok(
             "worktree_create",
@@ -196,26 +192,24 @@ async fn an_entry_taken_out_is_forgotten_but_not_while_nit_tracks_work_in_it() {
 }
 
 #[tokio::test]
-async fn repos_added_by_command_and_their_settings_work_as_before() {
+async fn a_registered_repo_the_config_does_not_declare_is_forgotten() {
     let server = Server::new().await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
-    // A section with no origin and path is that repo's settings.
+    server.register("app", &path).await;
+    // A section with no origin and path declares nothing.
     let text = format!("{}[repos.app]\nbase = \"main\"\n", harness(&server));
-    server.ok("config_set", json!({ "toml": text })).await;
     start_with(&server, &text).await;
-    let ls = listed(&server).await;
-    assert_eq!(ls["repos"][0]["name"], "app");
-    assert!(ls["repos"][0].get("origin").is_none(), "{ls}");
-    assert_eq!(ls["declared"], json!([]));
-    server.ok("repo_rm", json!({ "name": "app" })).await;
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    assert_eq!(listed(&server).await["repos"], json!([]));
+    // Nothing on disk is deleted.
+    assert!(Path::new(&path).join("README.md").exists());
+}
 
-    // Declared with another path, it is a mistake naming both.
+#[tokio::test]
+async fn a_repo_declared_at_another_path_than_nit_has_it_is_a_mistake_naming_both() {
+    let server = Server::new().await;
+    let path = server.git_repo("app");
+    server.register("app", &path).await;
+
     let elsewhere = server.dir.path().canonicalize().unwrap().join("elsewhere");
     let origin = remote(&server, "upstream");
     let text = declaring(&server, &[("app", &origin, &elsewhere)]);
@@ -231,7 +225,7 @@ async fn repos_added_by_command_and_their_settings_work_as_before() {
     assert!(trouble.as_str().unwrap().contains(&path), "{trouble}");
     assert!(!elsewhere.exists());
 
-    // Declared where it is, it is declared from now on.
+    // Declared where it is, all is well.
     let text = declaring(
         &server,
         &[("app", "https://example.com/x/app", Path::new(&path))],
@@ -239,8 +233,6 @@ async fn repos_added_by_command_and_their_settings_work_as_before() {
     start_with(&server, &text).await;
     let ls = listed(&server).await;
     assert!(ls["repos"][0].get("trouble").is_none(), "{ls}");
-    let rm = server.refused("repo_rm", json!({ "name": "app" })).await;
-    assert!(rm.contains("declared in the config"), "{rm}");
 }
 
 #[tokio::test]

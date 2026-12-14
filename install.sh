@@ -82,5 +82,5 @@ esac
 echo
 echo "Next, once:"
 echo "  nit config agent setup        # nit's hooks, into Claude Code's config"
-echo "  nit repo add <name> <path>    # a repo to work in"
+echo "  nit config edit               # a repo to work in, under [repos.<name>]"
 echo "  nit                           # the terminal UI"

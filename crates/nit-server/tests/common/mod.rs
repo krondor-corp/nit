@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,10 +24,12 @@ use tower::ServiceExt;
 
 use nit_api::workers::WORKER_HEADER;
 use nit_core::config::{Config, Hooks};
+use nit_core::names::RepoName;
 use nit_core::paths::AppPaths;
 use nit_server::database::Database;
 use nit_server::environment::Environment;
 use nit_server::mux::{Memory, Multiplexer};
+use nit_server::repos::Repo;
 use nit_server::runtime::Service;
 use nit_server::server::http;
 use nit_server::state::AppState;
@@ -49,6 +51,9 @@ pub struct Server {
     router: Router,
     /// Dropped with the server, which stops its job workers.
     stop: watch::Sender<()>,
+    /// The file holding the Linear key it was started with, if any: the
+    /// `key_file` of [`Server::profile`].
+    key_file: Option<PathBuf>,
 }
 
 /// What came back: the status, the headers that matter, the body.
@@ -91,12 +96,20 @@ impl Server {
         Self::with_linear_key(url, Some(LINEAR_KEY)).await
     }
 
-    /// A server that takes `url` for Linear's API, started with `key`.
+    /// A server that takes `url` for Linear's API, with `key` in a file
+    /// for [`Server::profile`] to name.
     pub async fn with_linear_key(url: &str, key: Option<&str>) -> Self {
-        let mux = Arc::new(Memory::default());
-        let server = Self::build(mux.clone(), mux, url, key, NO_GITHUB).await;
+        let server = Self::with_linear_key_idle(url, key).await;
         server.start_tasks();
         server
+    }
+
+    /// [`Server::with_linear_key`], with its job workers not started:
+    /// a pickup a call queues waits, so the only pickup that runs is the
+    /// one the test makes.
+    pub async fn with_linear_key_idle(url: &str, key: Option<&str>) -> Self {
+        let mux = Arc::new(Memory::default());
+        Self::build(mux.clone(), mux, url, key, NO_GITHUB).await
     }
 
     /// A server that takes `url` for GitHub's API.
@@ -138,26 +151,62 @@ impl Server {
             github_url: github_url.to_string(),
             github_token: Some("gh-test".to_string()),
             pickup_interval_secs: 3600,
-            linear_key: linear_key.map(str::to_string),
         };
         let state = AppState::new(db, paths, environment, mux);
         let (stop, _) = watch::channel(());
+        let key_file = linear_key.map(|key| {
+            let file = root.join("linear-key");
+            fs::write(&file, format!("{key}\n")).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+            file
+        });
         let server = Self {
             router: http::router(state.clone()),
             state,
             mux: memory,
             dir,
             stop,
+            key_file,
         };
         // One harness, `agent`, and so one agent of that name. Its
-        // settings are the test's own: never the user's.
+        // settings are the test's own: never the user's. With a key, one
+        // Linear profile, in KRO.
         let bin = server.harness("agent", "9.9.9");
         let settings = server.claude_dir();
+        let profile = match server.key_file {
+            Some(_) => server.profile("KRO"),
+            None => String::new(),
+        };
         server.agents(&format!(
-            "[harnesses.agent]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n\
+            "{profile}[harnesses.agent]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n\
              config_dir = \"{settings}\"\n"
         ));
         server
+    }
+
+    /// `[profiles.linear]`, in `team`, with the key the server was started
+    /// with: the config's one Linear workspace.
+    pub fn profile(&self, team: &str) -> String {
+        let file = self
+            .key_file
+            .as_ref()
+            .expect("a profile needs the server started with a Linear key");
+        format!(
+            "[profiles.linear]\nkey_file = \"{}\"\nteam = \"{team}\"\n",
+            file.display()
+        )
+    }
+
+    /// Register the checkout at `path` as `name`, as the daemon does for a
+    /// repo the config declares there.
+    pub async fn register(&self, name: &str, path: &str) {
+        Repo::declare(
+            &RepoName::parse(name).unwrap(),
+            Path::new(path),
+            &self.state.db,
+        )
+        .await
+        .unwrap();
     }
 
     /// A stand-in for a harness's program, under the test's directory,

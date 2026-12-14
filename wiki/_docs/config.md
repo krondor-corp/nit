@@ -19,7 +19,6 @@ nit config prompt show | edit | reset     # what every worker's agent is told fi
 ```toml
 default = "opus"                 # the agent a spawn gets if it names none
 max_workers = 3                  # the most picked-up workers at once
-linear_key_file = "~/.config/nit/linear-key"   # or a key per workspace: [profiles]
 mux = "tmux"                     # where workers' sessions go: rex (if left out) or tmux
 
 [harnesses.claude]
@@ -44,21 +43,31 @@ key_file = "~/.config/nit/gemini-key"   # its Gemini API key; keep it 0600
 harness = "agy"
 model = "gemini-4-neon-high"     # `agy models` lists them
 
-[repos.app]
+[repos.app]                      # a checkout, set here and nowhere else
+origin = "acme/app"              # the repo on its host: `owner/name` on GitHub, or a URL
+path = "~/code/app"              # its checkout on this machine; cloned there if nothing is
 base = "origin/main"             # what new branches fork from
 copy = [".env"]                  # untracked files to copy into a new worktree
 on_create = "npm install"        # run in a new worktree, after the copy
 agent = "opus"                   # which agent works on this repo
-team = "KRO"                     # its Linear team
-project = "app"                  # and project
-pickup = ["bot"]                 # its rules, by name: see Linear and pickup
+
+[profiles.acme]                  # a Linear workspace: see Linear and pickup
+key_file = "~/.config/nit/linear-acme"   # its API key; keep it 0600
+team = "ENG"
 
 [rules.bot]                      # a pickup rule, defined once
 agent = "opus"
 labels = ["bot"]
+
+[projects.app]                   # where issues are in Linear
+linear_project = "App"
+repo = "app"                     # where they are worked
+pickup = ["bot"]                 # its rules, by name
 ```
 
 With no file there is one harness and one agent, both `claude`.
+
+A setting the config no longer has (`linear_key_file`, or `team`, `project` and `pickup` in a repo's section) is refused, and the message writes out what replaces it.
 
 `effort` is nit's word, the same for every harness; left out, it is the harness's own.
 
@@ -82,5 +91,4 @@ The hooks are how a worker reports what it is doing; they do nothing in a sessio
 | `NIT_CONFIG_DIR`, `NIT_DATA_DIR`, `NIT_SOCKET` | where nit's files are (see [The daemon](/docs/daemon/)) |
 | `NIT_MUX`, `NIT_MUX_SERVER` | the multiplexer, over the config's, and which of its servers |
 | `NIT_NO_AUTOSTART` | commands never start a daemon themselves |
-| `LINEAR_API_KEY`, `LINEAR_API_KEY_FILE` | the Linear key, for the daemon |
 | `GH_TOKEN` | the GitHub token, for the daemon; else `gh auth token` |

@@ -28,9 +28,7 @@ async fn worker(github: &GitHub, mode: &str) -> (Server, Value) {
         Path::new(&path),
         &["remote", "add", "origin", "git@github.com:k/app.git"],
     );
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     let spawn = json!({ "repo": "app", "branch": "a", "prompt": "add subtract", "pr_mode": mode });
     server.ok("worker_spawn", spawn).await;
     let worker = server.settled("app", "a").await;

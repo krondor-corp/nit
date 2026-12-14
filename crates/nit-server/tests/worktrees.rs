@@ -26,9 +26,7 @@ use nit_server::worktrees::{AgentRun, Worktree};
 async fn with_repo() -> Server {
     let server = Server::new().await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     server
 }
 
@@ -56,66 +54,6 @@ fn runs(command: &str, started: &str, prompt: &str) -> bool {
 
 fn spawn(branch: &str) -> Value {
     json!({ "repo": "app", "branch": branch })
-}
-
-#[tokio::test]
-async fn a_repo_is_registered_by_name_at_its_checkout_s_root() {
-    let server = Server::new().await;
-    let path = server.git_repo("app");
-    fs::create_dir_all(Path::new(&path).join("src")).unwrap();
-
-    // From anywhere inside it.
-    let added = server
-        .ok(
-            "repo_add",
-            json!({ "name": "app", "path": format!("{path}/src") }),
-        )
-        .await;
-    assert_eq!(added["path"], path);
-
-    let listed = server.ok("repo_ls", json!({})).await;
-    assert_eq!(listed["repos"][0]["name"], "app");
-}
-
-#[tokio::test]
-async fn a_repo_that_is_not_one_is_refused_with_the_reason() {
-    let server = Server::new().await;
-    let path = server.git_repo("app");
-
-    let relative = server
-        .refused("repo_add", json!({ "name": "app", "path": "app" }))
-        .await;
-    assert!(relative.contains("not absolute"), "{relative}");
-
-    let missing = server
-        .refused(
-            "repo_add",
-            json!({ "name": "app", "path": "/no/such/checkout" }),
-        )
-        .await;
-    assert!(
-        missing.contains("/no/such/checkout is not a directory"),
-        "{missing}"
-    );
-
-    let plain = server.dir.path().canonicalize().unwrap();
-    let not_git = server
-        .refused("repo_add", json!({ "name": "app", "path": plain }))
-        .await;
-    assert!(not_git.contains("not inside a git repository"), "{not_git}");
-
-    let bad_name = server
-        .refused("repo_add", json!({ "name": "My App", "path": path }))
-        .await;
-    assert!(bad_name.contains("not a repo name"), "{bad_name}");
-
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
-    let twice = server
-        .refused("repo_add", json!({ "name": "app", "path": path }))
-        .await;
-    assert!(twice.contains("already a repo"), "{twice}");
 }
 
 /// Two harnesses of the stand-in program and an agent on each, with
@@ -365,9 +303,19 @@ async fn an_agent_that_exited_can_be_started_again_in_the_same_worktree() {
 #[tokio::test]
 async fn a_worktree_can_be_asked_for_by_a_directory_in_the_repo() {
     let server = Server::new().await;
-    // Not registered: it is, under its directory's name.
     let path = server.git_repo("side-project");
     fs::create_dir_all(Path::new(&path).join("src")).unwrap();
+    // A checkout the config does not declare is not one nit knows.
+    let unknown = server
+        .refused(
+            "worktree_create",
+            json!({ "path": format!("{path}/src"), "branch": "a" }),
+        )
+        .await;
+    assert!(unknown.contains("declare it in the config"), "{unknown}");
+    assert_eq!(server.ok("repo_ls", json!({})).await["repos"], json!([]));
+
+    server.register("side-project", &path).await;
     let made = server
         .ok(
             "worktree_create",
@@ -771,9 +719,13 @@ async fn removing_a_worker_ends_its_session_and_worktree_but_keeps_work_unless_f
     assert!(kept.contains("--force"), "{kept}");
     assert!(path.join("notes.txt").is_file());
 
-    // The repo can't be forgotten from under it either.
-    let in_use = server.refused("repo_rm", json!({ "name": "app" })).await;
-    assert!(in_use.contains("1 worktree"), "{in_use}");
+    // The repo isn't forgotten from under it either, though the config
+    // doesn't declare it.
+    reconcile(&server).await;
+    let listed = server.ok("repo_ls", json!({})).await;
+    assert_eq!(listed["repos"][0]["name"], "app");
+    let trouble = listed["repos"][0]["trouble"].as_str().unwrap();
+    assert!(trouble.contains("1 worktree"), "{trouble}");
 
     let mut forced = rm;
     forced["force"] = json!(true);
@@ -790,7 +742,20 @@ async fn removing_a_worker_ends_its_session_and_worktree_but_keeps_work_unless_f
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&branches.stdout).contains('a'));
-    server.ok("repo_rm", json!({ "name": "app" })).await;
+    reconcile(&server).await;
+    let listed = server.ok("repo_ls", json!({})).await;
+    assert_eq!(listed["repos"], json!([]));
+}
+
+/// Reconcile the repos with the config, as the daemon does when it
+/// changes.
+async fn reconcile(server: &Server) {
+    let config = server.state.config().await.unwrap();
+    server
+        .state
+        .declared
+        .reconcile(&config, &server.state.db)
+        .await;
 }
 
 #[tokio::test]
@@ -824,9 +789,7 @@ async fn a_worker_runs_in_a_real_tmux_session() {
     let tmux: Arc<dyn Multiplexer> = Arc::new(Tmux::new(Some(socket.clone())));
     let server = Server::on(tmux).await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
 
     // The stand-in harness writes what it was told and what it is typed.
     let params = json!({

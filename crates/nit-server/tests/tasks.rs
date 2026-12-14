@@ -15,9 +15,7 @@ use nit_server::tasks::PruneJobs;
 async fn a_setup_queued_while_no_worker_runs_is_done_when_one_starts() {
     let server = Server::without_tasks().await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     let made = server
         .ok("worktree_create", json!({ "repo": "app", "branch": "a" }))
         .await;
