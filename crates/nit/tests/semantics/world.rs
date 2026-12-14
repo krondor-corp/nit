@@ -320,6 +320,11 @@ impl World {
         thread["id"].as_str().unwrap().to_string()
     }
 
+    /// The repo's own checkout, where nit never works.
+    pub fn main_checkout(&self) -> PathBuf {
+        self.root.join("app")
+    }
+
     /// A worktree of the repo made by hand, outside it (`git worktree
     /// add`), on a new branch `branch`; `None` for a detached HEAD.
     pub fn worktree_by_hand(&self, name: &str, branch: Option<&str>) -> PathBuf {
@@ -327,11 +332,11 @@ impl World {
         let path_text = path.display().to_string();
         match branch {
             Some(branch) => git(
-                &self.repo,
+                &self.main_checkout(),
                 &["worktree", "add", "-q", "-b", branch, &path_text],
             ),
             None => git(
-                &self.repo,
+                &self.main_checkout(),
                 &["worktree", "add", "-q", "--detach", &path_text],
             ),
         }

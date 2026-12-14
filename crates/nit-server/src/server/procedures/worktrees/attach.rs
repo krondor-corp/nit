@@ -43,7 +43,7 @@ impl Procedure for WorktreeAttach {
     }
 }
 
-/// The worktree at `path`, made outside nit, and its registered repo:
+/// The worktree at `path`, made outside nit, and the repo the config declares it of:
 /// refused if it is in none, is the main checkout, has no branch, or is
 /// on a branch nit already tracks.
 pub(crate) async fn given(path: &str, ctx: &Ctx<'_>) -> Result<(Repo, Stray), ProcedureError> {
@@ -65,7 +65,7 @@ pub(crate) async fn given(path: &str, ctx: &Ctx<'_>) -> Result<(Repo, Stray), Pr
         .find(|repo| same_place(repo.path(), stray.checkout.root()))
     else {
         return Err(ProcedureError::Failed(format!(
-            "{} is a worktree of {}, which is not a registered repo: see `nit repo ls`",
+            "{} is a worktree of {}, which is not a repo the config declares: see `nit repo ls`",
             stray.path.display(),
             stray.checkout.root().display()
         )));

@@ -687,7 +687,7 @@ fn nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_sessio
     let world = World::new();
     let attach = |args: serde_json::Value| world.try_rpc("worker_attach", args).unwrap_err();
 
-    let refused = attach(json!({ "path": world.repo, "new": true }));
+    let refused = attach(json!({ "path": world.main_checkout(), "new": true }));
     assert!(refused.contains("main checkout"), "{refused}");
 
     let detached = world.worktree_by_hand("detached", None);
@@ -696,7 +696,10 @@ fn nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_sessio
 
     let elsewhere = world.unregistered_worktree();
     let refused = attach(json!({ "path": elsewhere, "new": true }));
-    assert!(refused.contains("not a registered repo"), "{refused}");
+    assert!(
+        refused.contains("not a repo the config declares"),
+        "{refused}"
+    );
 
     let path = world.worktree_by_hand("by-hand", Some("feat"));
     let refused = attach(json!({

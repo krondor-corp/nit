@@ -220,8 +220,8 @@ multiplexer itself. A setup that fails is recorded on the worker with
 what was said, and what it made is kept.
 
 Work started outside nit can be given to it. `nit worker attach <path>`
-takes a worktree of a registered repo made some other way (`git
-worktree add`, say), where it is, and resumes the Claude Code session
+takes a worktree made some other way (`git worktree add`, say) of a
+repo the config declares, where it is, and resumes the Claude Code session
 had there (`--session <id>`, which must be in the config dir of the
 agent's harness), or starts a new one (`--new`). Its setup is not run.
 Its issue is `--issue`, else the one its branch names; its task thread
