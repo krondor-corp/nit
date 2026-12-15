@@ -21,9 +21,9 @@ use std::io;
 use std::time::Duration;
 
 use clap::{Args, ValueEnum};
-use nit_api::workers::{Step, StepKind, StepStatus, WorkerPrompt, WorkerReport};
+use nit_api::workers::{Step, StepKind, WorkerPrompt, WorkerReport};
 use nit_api::worktrees::Activity;
-use nit_core::config::{self, Provider, WORKER_ENV};
+use nit_core::config::{Provider, WORKER_ENV};
 use serde_json::Value;
 
 use crate::cli::op::Op;
@@ -104,30 +104,9 @@ impl Given {
         provider.session_of(&self.0).map(str::to_string)
     }
 
-    /// The step it describes, in the wire's words.
+    /// The step it describes.
     fn step(&self, provider: Provider) -> Option<Step> {
-        let step = provider.step_of(&self.0)?;
-        Some(Step {
-            kind: match step.kind {
-                config::StepKind::Prompt => StepKind::Prompt,
-                config::StepKind::Tool => StepKind::Tool,
-                config::StepKind::Stopped => StepKind::Stopped,
-                config::StepKind::Waiting => StepKind::Waiting,
-                config::StepKind::Compacted => StepKind::Compacted,
-            },
-            tool: step.tool,
-            subject: step.subject,
-            status: step.status.map(|status| match status {
-                config::StepStatus::Running => StepStatus::Running,
-                config::StepStatus::Ok => StepStatus::Ok,
-                config::StepStatus::Failed => StepStatus::Failed,
-            }),
-            text: step.text,
-            input: step.input,
-            output: step.output,
-            session: step.session,
-            tool_use_id: step.tool_use_id,
-        })
+        provider.step_of(&self.0)
     }
 }
 

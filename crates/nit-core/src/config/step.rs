@@ -1,5 +1,6 @@
-//! [`Step`] — one thing a worker's agent did, as its hook saw it: in
-//! nit's words, whichever harness it was.
+//! [`Provider::step_of`] — one thing a worker's agent did, as its hook
+//! saw it, read into nit's words whichever harness it was. The step is
+//! the wire's [`Step`]: it is defined once, there, and reported as read.
 //!
 //! A hook is given what happened on its input, in its harness's words
 //! ([`Provider::step_of`] reads it). What is for showing (`subject`) is
@@ -9,56 +10,10 @@
 
 use std::path::Path;
 
+use nit_api::workers::{Step, StepKind, StepStatus};
 use serde_json::Value;
 
 use super::harness::Provider;
-
-/// What kind of thing an agent did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepKind {
-    /// It was given a prompt.
-    Prompt,
-    /// It called a tool.
-    Tool,
-    /// It finished its turn.
-    Stopped,
-    /// It stopped on something only a person can answer.
-    Waiting,
-    /// Its conversation was compacted.
-    Compacted,
-}
-
-/// How a tool call stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepStatus {
-    Running,
-    Ok,
-    Failed,
-}
-
-/// One thing an agent did.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Step {
-    pub kind: StepKind,
-    /// The tool called, as the harness names it.
-    pub tool: Option<String>,
-    /// One line that says what it was about, for showing: a command's
-    /// first line, a path, a pattern.
-    pub subject: Option<String>,
-    /// For a tool call.
-    pub status: Option<StepStatus>,
-    /// A prompt, whole.
-    pub text: Option<String>,
-    /// A tool call's whole input, as the harness gave it.
-    pub input: Option<Value>,
-    /// A tool call's whole result, as the harness gave it.
-    pub output: Option<Value>,
-    /// The harness's session it happened in.
-    pub session: Option<String>,
-    /// The harness's id for a tool call: what its end is matched to its
-    /// start by.
-    pub tool_use_id: Option<String>,
-}
 
 /// How long a subject may be, in characters.
 const SUBJECT_CHARS: usize = 200;
@@ -79,68 +34,66 @@ const SUBJECT_FIELDS: &[&str] = &[
     "prompt",
 ];
 
-impl Step {
-    /// A step of `kind` and nothing else, in `session`.
-    fn of(kind: StepKind, session: Option<String>) -> Self {
-        Self {
-            kind,
-            tool: None,
-            subject: None,
-            status: None,
-            text: None,
-            input: None,
-            output: None,
-            session,
-            tool_use_id: None,
-        }
+/// A step of `kind` and nothing else, in `session`.
+fn bare(kind: StepKind, session: Option<String>) -> Step {
+    Step {
+        kind,
+        tool: None,
+        subject: None,
+        status: None,
+        text: None,
+        input: None,
+        output: None,
+        session,
+        tool_use_id: None,
     }
+}
 
-    /// The step a Claude Code hook was given, by its event; `None` for
-    /// an event that is not one.
-    fn of_claude_code(hook: &Value) -> Option<Self> {
-        let session = text(&hook["session_id"]);
-        let event = hook["hook_event_name"].as_str()?;
-        let step = match event {
-            "UserPromptSubmit" => {
-                let prompt = text(&hook["prompt"]);
-                Self {
-                    subject: prompt.as_deref().and_then(subject),
-                    text: prompt,
-                    ..Self::of(StepKind::Prompt, session)
-                }
+/// The step a Claude Code hook was given, by its event; `None` for an
+/// event that is not one.
+fn claude_code_step(hook: &Value) -> Option<Step> {
+    let session = text(&hook["session_id"]);
+    let event = hook["hook_event_name"].as_str()?;
+    let step = match event {
+        "UserPromptSubmit" => {
+            let prompt = text(&hook["prompt"]);
+            Step {
+                subject: prompt.as_deref().and_then(subject),
+                text: prompt,
+                ..bare(StepKind::Prompt, session)
             }
-            "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
-                let input = hook.get("tool_input").cloned();
-                let cwd = hook["cwd"].as_str().map(Path::new);
-                let (status, output) = match event {
-                    "PreToolUse" => (StepStatus::Running, None),
-                    "PostToolUse" => (StepStatus::Ok, hook.get("tool_response").cloned()),
-                    _ => (StepStatus::Failed, failure(hook)),
-                };
-                Self {
-                    tool: text(&hook["tool_name"]),
-                    subject: input.as_ref().and_then(|input| subject_of(input, cwd)),
-                    status: Some(status),
-                    input,
-                    output,
-                    tool_use_id: text(&hook["tool_use_id"]),
-                    ..Self::of(StepKind::Tool, session)
-                }
+        }
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
+            let input = hook.get("tool_input").cloned();
+            let cwd = hook["cwd"].as_str().map(Path::new);
+            let (status, output) = match event {
+                "PreToolUse" => (StepStatus::Running, None),
+                "PostToolUse" => (StepStatus::Ok, hook.get("tool_response").cloned()),
+                _ => (StepStatus::Failed, failure(hook)),
+            };
+            Step {
+                tool: text(&hook["tool_name"]),
+                subject: input.as_ref().and_then(|input| subject_of(input, cwd)),
+                status: Some(status),
+                input,
+                output,
+                tool_use_id: text(&hook["tool_use_id"]),
+                ..bare(StepKind::Tool, session)
             }
-            "Stop" => Self::of(StepKind::Stopped, session),
-            "Notification" => Self {
-                subject: hook["message"].as_str().and_then(subject),
-                ..Self::of(StepKind::Waiting, session)
-            },
-            "PreCompact" => Self {
-                subject: hook["trigger"].as_str().and_then(subject),
-                text: text(&hook["custom_instructions"]),
-                ..Self::of(StepKind::Compacted, session)
-            },
-            _ => return None,
-        };
-        Some(step)
-    }
+        }
+        "Stop" => bare(StepKind::Stopped, session),
+        "Notification" => Step {
+            subject: hook["message"].as_str().and_then(subject),
+            ..bare(StepKind::Waiting, session)
+        },
+        "PreCompact" => Step {
+            subject: hook["trigger"].as_str().and_then(subject),
+            text: text(&hook["custom_instructions"]),
+            ..bare(StepKind::Compacted, session)
+        },
+        _ => return None,
+    };
+    Some(step)
 }
 
 impl Provider {
@@ -150,7 +103,7 @@ impl Provider {
     /// yet).
     pub fn step_of(self, hook: &Value) -> Option<Step> {
         match self {
-            Provider::ClaudeCode => Step::of_claude_code(hook),
+            Provider::ClaudeCode => claude_code_step(hook),
             Provider::Antigravity => None,
         }
     }
@@ -320,7 +273,7 @@ mod tests {
         let stop = Provider::ClaudeCode
             .step_of(&hook("Stop", json!({ "stop_hook_active": false })))
             .unwrap();
-        assert_eq!(stop, Step::of(StepKind::Stopped, Some("s1".into())));
+        assert_eq!(stop, bare(StepKind::Stopped, Some("s1".into())));
 
         let waiting = Provider::ClaudeCode
             .step_of(&hook(
