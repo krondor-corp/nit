@@ -82,9 +82,7 @@ impl Stream {
 async fn with_repo() -> Server {
     let server = Server::new().await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     server
 }
 
