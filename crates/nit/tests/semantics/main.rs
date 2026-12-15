@@ -101,6 +101,9 @@ tests![
     an_agent_cannot_answer_another_worker_s_thread,
     an_agent_lists_only_its_own_worker_s_threads,
     a_nudge_is_the_next_message_in_the_task_and_is_answered_there,
+    a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is,
+    a_new_agent_is_started_in_a_worktree_given_to_nit,
+    nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_session_it_cannot_resume,
 ];
 
 /// The notice an agent got names `thread`.
@@ -622,4 +625,95 @@ fn a_nudge_is_the_next_message_in_the_task_and_is_answered_there() {
     let messages = world.thread(&task)["messages"].clone();
     assert_eq!(messages.as_array().unwrap().len(), 4, "{messages}");
     assert_eq!(messages[2]["body"], "also negatives");
+}
+
+fn a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is() {
+    let world = World::new();
+    let path = world.worktree_by_hand("by-hand", Some("feat"));
+    let session = "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40";
+    world.session_by_hand(&path, session, "rename two");
+    let worker = world.rpc(
+        "worker_attach",
+        json!({ "path": path.join("src"), "session": session }),
+    );
+    assert_eq!(worker["branch"], "feat", "{worker}");
+    let agent = world.agent(worker["id"].as_str().unwrap());
+    let resumed = agent.prompt(2);
+    assert!(
+        told(&resumed, "resume", "You are now a nit worker"),
+        "{resumed}"
+    );
+    let look = agent.look();
+    assert_eq!(look["session"], session, "{look}");
+    assert_eq!(look["resumed"], true, "{look}");
+    // What it was told by hand is still its own.
+    assert_eq!(look["prompts"][0]["text"], "rename two", "{look}");
+    assert_eq!(look["cwd"].as_str().map(Into::into), Some(path.clone()));
+    assert_eq!(look["env"]["NIT_WORKER"], json!(agent.worker));
+    let system = look["system_prompt"].as_str().unwrap();
+    assert!(system.contains("feat"), "{system}");
+    assert!(agent.tools().iter().any(|t| t == "thread_say"));
+
+    // It is a worker like any other, where it was made.
+    let tracked = world.worker(&agent.worker);
+    assert_eq!(tracked["path"].as_str().map(Into::into), Some(path));
+    assert_eq!(tracked["harness_session"], session, "{tracked}");
+    let task = task(&world, &agent);
+    assert!(names(&resumed, &task), "{resumed}");
+    let held = agent.stop().expect("let stop with its task unanswered");
+    assert!(held.contains(&task), "{held}");
+}
+
+fn a_new_agent_is_started_in_a_worktree_given_to_nit() {
+    let world = World::new();
+    let path = world.worktree_by_hand("by-hand", Some("feat"));
+    let worker = world.rpc(
+        "worker_attach",
+        json!({ "path": path, "new": true, "say": "take it from here" }),
+    );
+    let agent = world.agent(worker["id"].as_str().unwrap());
+    assert!(
+        told(&agent.prompt(1), "start", "take it from here"),
+        "{}",
+        agent.look()
+    );
+    assert_eq!(agent.look()["resumed"], false);
+    let task = world.thread(&task(&world, &agent));
+    assert_eq!(task["messages"][0]["author"], "you", "{task}");
+}
+
+fn nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_session_it_cannot_resume()
+{
+    let world = World::new();
+    let attach = |args: serde_json::Value| world.try_rpc("worker_attach", args).unwrap_err();
+
+    let refused = attach(json!({ "path": world.main_checkout(), "new": true }));
+    assert!(refused.contains("main checkout"), "{refused}");
+
+    let detached = world.worktree_by_hand("detached", None);
+    let refused = attach(json!({ "path": detached, "new": true }));
+    assert!(refused.contains("detached HEAD"), "{refused}");
+
+    let elsewhere = world.unregistered_worktree();
+    let refused = attach(json!({ "path": elsewhere, "new": true }));
+    assert!(
+        refused.contains("not a repo the config declares"),
+        "{refused}"
+    );
+
+    let path = world.worktree_by_hand("by-hand", Some("feat"));
+    let refused = attach(json!({
+        "path": path, "session": "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40",
+    }));
+    assert!(refused.contains("has no session"), "{refused}");
+    let refused = attach(json!({ "path": path }));
+    assert!(refused.contains("give the `session`"), "{refused}");
+
+    // Nothing of those was tracked.
+    let listed = world.rpc("worktree_ls", json!({}));
+    assert_eq!(listed["worktrees"], json!([]), "{listed}");
+
+    world.rpc("worktree_attach", json!({ "path": path }));
+    let refused = attach(json!({ "path": path, "new": true }));
+    assert!(refused.contains("already tracks"), "{refused}");
 }

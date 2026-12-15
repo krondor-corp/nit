@@ -19,9 +19,14 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   trusted by file permission: no port, no keys, no login. It is HTTP on
   that socket, so a port can come back if a machine's nit ever needs to
   be looked at from another.
-- **nit tracks the worktrees it made**, in its database, never by
-  scanning repos. A worktree has at most one worker: an agent's session,
-  continued (resumed, never replaced) until the worktree is removed.
+- **nit tracks the worktrees it made or was given**, in its database,
+  never by scanning repos: a worktree made outside nit is tracked because
+  someone attached it (2026-12-14, KRO-359). A worktree has at most one
+  worker: an agent's session, continued (resumed, never replaced) until
+  the worktree is removed. An attached worker ends as any other, when its
+  PR merges; the main checkout is never attached: nit always works in a
+  worktree, and a conversation had in the main checkout comes in through
+  a new one (KRO-366). Pack `/nit/roadmap/attaching-worktrees.md`.
 - **Agents**: a provider (an agent command line nit knows: Claude Code,
   Antigravity), a harness (one installed here, with its config
   directory), an agent (a harness and a model). A worker keeps the agent
@@ -147,7 +152,12 @@ installed, new enough and with nit's hooks current; the session in Rex
 or tmux; hooks reporting working, idle and waiting on you; a worker
 resumed in its own session (`--resume`) when anything is said to it
 after it exited. Its MCP bridge says which worker it is, and an agent
-answers only its own worker's threads.
+answers only its own worker's threads. A worktree made outside nit
+attached where it is (`nit worker attach <path> --session <id> | --new`,
+`nit worktree attach <path>`), its setup not run, resuming the Claude
+Code session given, which must be in the harness's config dir; finding
+the newest session, copying one from another config dir and refusing
+while one runs are KRO-362.
 
 **Threads.** A thread is one concern: the task (opened at spawn,
 nudges go in it), the worker, a file, lines of a snapshot, or a GitHub

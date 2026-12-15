@@ -148,71 +148,106 @@ impl Procedure for WorkerSpawn {
             agent: agent.as_ref(),
         };
         worktree.want_agent(&wanted, from, db).await?;
-        // It is `starting` now, and only its setup job moves it on: if
-        // that is never queued, it is failed here rather than left so.
-        let queued = async {
-            // The task is a thread on the worker, opened with what the
-            // agent is told; a spawn on a worker that has one says it
-            // there.
-            let mut task = match &prompt {
-                Some(text) => Some(task(&worktree, text, issue_id.is_some(), ctx).await?),
-                None => None,
-            };
-            let prompt = match (&prompt, &task) {
-                (Some(text), Some(thread)) => Some(format!(
-                    "{text}\n\n{}\n\n{}",
-                    task_line(thread),
-                    pr_line(pr_mode)
-                )),
-                _ => prompt.clone(),
-            };
-            if let Some(thread) = &mut task {
-                thread.given_at_start(db).await?;
-            }
-            if let Some(issue) = &issue_id {
-                worktree.set_issue(issue, db).await?;
-            }
-            worktree
-                .queue_set_up(Want::Agent { prompt }, ctx.state)
-                .await?;
-            Ok::<(), ProcedureError>(())
-        }
-        .await;
-        if let Err(error) = queued {
-            let why = format!("its setup was never started: {error}");
-            if let Err(e) = worktree.fail(&why, db).await {
-                tracing::warn!(
-                    "{}: {why} (and it could not be marked failed: {e})",
-                    worktree.label()
-                );
-            }
-            return Err(error);
-        }
-        // Someone is on it now: Linear says so. Queued once the worker
-        // is, so an issue is never left started with nobody on it.
-        if let Some(issue) = issue_id {
-            let move_it = StartIssue {
-                repo: repo.name().clone(),
-                issue,
-            };
-            if let Err(e) = ctx.state.tasks.push(move_it).await {
-                tracing::warn!("a worker is on it, but it will not be moved in Linear: {e}");
-            }
-        }
+        let task = prompt.as_deref().map(|text| Task {
+            text,
+            author: if issue_id.is_some() {
+                Author::Nit
+            } else {
+                Author::You
+            },
+            aside: None,
+        });
+        start(&mut worktree, task, issue_id, pr_mode, ctx).await?;
         Ok(WorktreeInfo::from(&worktree))
     }
 }
 
-/// The worker's task thread, opened with `text` (by nit, when it is an
-/// issue's brief); or, when it has one, `text` said in it.
-async fn task(
+/// What a worker is told as it starts: its task thread is opened with
+/// `text`, said by `author`; the agent is given that, then `aside`, then
+/// what nit says of the thread and of its PR.
+pub(super) struct Task<'a> {
+    pub text: &'a str,
+    pub author: Author,
+    /// Told to the agent, not kept in the thread.
+    pub aside: Option<String>,
+}
+
+/// Start the agent of a worker just taken (`starting`), told `task` if
+/// there is one, on `issue`: its task thread, its setup job, and Linear
+/// told someone is on the issue. A worker whose setup could not be queued
+/// has failed: nothing would ever move it on.
+pub(super) async fn start(
+    worktree: &mut Worktree,
+    task: Option<Task<'_>>,
+    issue: Option<IssueId>,
+    pr_mode: PrMode,
+    ctx: &Ctx<'_>,
+) -> Result<(), ProcedureError> {
+    let db = &ctx.state.db;
+    let queued = async {
+        // The task is a thread on the worker, opened with what the agent
+        // is told; a worker that has one says it there.
+        let (prompt, mut thread) = match &task {
+            Some(task) => {
+                let thread = task_thread(worktree, task.text, task.author, ctx).await?;
+                let mut prompt = task.text.to_string();
+                if let Some(aside) = &task.aside {
+                    prompt.push_str(&format!("\n\n{aside}"));
+                }
+                prompt.push_str(&format!(
+                    "\n\n{}\n\n{}",
+                    task_line(&thread),
+                    pr_line(pr_mode)
+                ));
+                (Some(prompt), Some(thread))
+            }
+            None => (None, None),
+        };
+        if let Some(thread) = &mut thread {
+            thread.given_at_start(db).await?;
+        }
+        if let Some(issue) = &issue {
+            worktree.set_issue(issue, db).await?;
+        }
+        worktree
+            .queue_set_up(Want::Agent { prompt }, ctx.state)
+            .await?;
+        Ok::<(), ProcedureError>(())
+    }
+    .await;
+    if let Err(error) = queued {
+        let why = format!("its setup was never started: {error}");
+        if let Err(e) = worktree.fail(&why, db).await {
+            tracing::warn!(
+                "{}: {why} (and it could not be marked failed: {e})",
+                worktree.label()
+            );
+        }
+        return Err(error);
+    }
+    // Someone is on it now: Linear says so. Queued once the worker is, so
+    // an issue is never left started with nobody on it.
+    if let Some(issue) = issue {
+        let move_it = StartIssue {
+            repo: worktree.repo().clone(),
+            issue,
+        };
+        if let Err(e) = ctx.state.tasks.push(move_it).await {
+            tracing::warn!("a worker is on it, but it will not be moved in Linear: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// The worker's task thread, opened with `text` by `author`; or, when it
+/// has one, `text` said in it.
+async fn task_thread(
     worktree: &Worktree,
     text: &str,
-    from_issue: bool,
+    author: Author,
     ctx: &Ctx<'_>,
 ) -> Result<Thread, ProcedureError> {
     let db = &ctx.state.db;
-    let author = if from_issue { Author::Nit } else { Author::You };
     if let Some(mut thread) = Thread::task_of(worktree.id(), db).await? {
         thread.follow_up(&Said::just(author, text), db).await?;
         return Ok(thread);

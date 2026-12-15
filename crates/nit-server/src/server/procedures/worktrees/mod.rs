@@ -1,6 +1,7 @@
-//! Worktree procedures: making, listing and removing the worktrees nit
-//! tracks. Starting an agent in one is `worker_spawn` ([`super::workers`]).
+//! Worktree procedures: making (or being given), listing and removing
+//! the worktrees nit tracks. Starting an agent in one is `worker_spawn` ([`super::workers`]).
 
+pub mod attach;
 pub mod create;
 pub mod diff;
 pub mod ls;

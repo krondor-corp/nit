@@ -100,7 +100,8 @@ reboot, is not built yet.
 
 ## Worktrees
 
-nit tracks the worktrees it makes. In any git repository:
+nit tracks the worktrees it makes, and those it is given (`nit wt
+attach <path>`). In any git repository:
 
 ```bash
 nit wt create feat/login          # a new branch, in .nit/feat/login
@@ -203,6 +204,7 @@ nit spawn app fix/ux "first pass at the form" --draft   # its PR opens as a draf
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
 nit worker send app fix/login "also cover the empty-password case"   # said in its task thread
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
+nit worker attach ../app-wip --session 3f2b8c1e-…   # a worktree made by hand, and the Claude session in it
 ```
 
 A spawn starts the agent in the worktree nit tracks for the branch,
@@ -216,6 +218,18 @@ worker a window in it named for its branch; with `NIT_MUX=tmux` each
 worker is a session, `nit-<repo>-<branch>`. Attach to one with the
 multiplexer itself. A setup that fails is recorded on the worker with
 what was said, and what it made is kept.
+
+Work started outside nit can be given to it. `nit worker attach <path>`
+takes a worktree made some other way (`git worktree add`, say) of a
+repo the config declares, where it is, and resumes the Claude Code session
+had there (`--session <id>`, which must be in the config dir of the
+agent's harness), or starts a new one (`--new`). Its setup is not run.
+Its issue is `--issue`, else the one its branch names; its task thread
+opens with `--say`, else with nit telling the agent it is a nit worker
+now. It ends as any worker: when its PR merges, its session, the
+worktree and its local branch go. The main checkout, a detached HEAD
+and a branch nit already tracks are refused. `nit worktree attach
+<path>` takes one with no agent.
 
 A repo is a checkout on this machine, and is set in the config and
 nowhere else: its section (`nit config edit`). Where its issues are in

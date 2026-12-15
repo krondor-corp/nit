@@ -1,6 +1,8 @@
-//! Worker procedures: starting an agent in a worktree, typing into its
-//! session, saying how to open it, and taking its reports.
+//! Worker procedures: starting an agent in a worktree (or in one made
+//! outside nit, given to it), typing into its session, saying how to
+//! open it, and taking its reports.
 
+pub mod attach;
 pub mod look;
 pub mod open;
 pub mod prompt;

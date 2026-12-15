@@ -11,7 +11,7 @@ pub use commit::Commit;
 pub use declared::Found;
 pub use setup::Setup;
 pub use snapshot::{Snapshot, SnapshotError};
-pub use worktree::{CheckoutError, CreateOptions, Created, GitWorktree, Source};
+pub use worktree::{CheckoutError, CreateOptions, Created, GitWorktree, Source, Stray};
 
 use std::fs;
 use std::io::ErrorKind;
