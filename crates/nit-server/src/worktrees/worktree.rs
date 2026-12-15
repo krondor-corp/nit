@@ -426,7 +426,9 @@ impl Worktree {
             .await?;
         }
         tx.commit().await?;
-        Ok(Self::by_id(id, db).await?)
+        let made = Self::by_id(id, db).await?;
+        made.say_changed(db);
+        Ok(made)
     }
 
     async fn by_id(id: DbUuid, db: &Database) -> Result<Self, sqlx::Error> {
