@@ -13,7 +13,7 @@ pub mod report;
 pub mod send;
 pub mod spawn;
 
-pub use attach::WorkerAttach;
+pub use attach::{ResumedSession, WorkerAttach, WorkerAttached};
 pub use look::{WorkerLook, WorkerLooked};
 pub use open::{WorkerOpen, WorkerOpenOutput};
 pub use pr_mode::{PrMode, PrModeParseError};

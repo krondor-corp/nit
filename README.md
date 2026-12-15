@@ -204,7 +204,7 @@ nit spawn app fix/ux "first pass at the form" --draft   # its PR opens as a draf
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
 nit worker send app fix/login "also cover the empty-password case"   # said in its task thread
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
-nit worker attach ../app-wip --session 3f2b8c1e-…   # a worktree made by hand, and the Claude session in it
+nit worker attach ../app-wip      # a worktree made by hand, and the newest Claude session in it
 ```
 
 A spawn starts the agent in the worktree nit tracks for the branch,
@@ -222,8 +222,13 @@ what was said, and what it made is kept.
 Work started outside nit can be given to it. `nit worker attach <path>`
 takes a worktree made some other way (`git worktree add`, say) of a
 repo the config declares, where it is, and resumes the Claude Code session
-had there (`--session <id>`, which must be in the config dir of the
-agent's harness), or starts a new one (`--new`). Its setup is not run.
+had there: `--session <id>`, else the newest, said with when it was last
+written and what was first said in it, so a wrong guess is seen. It is
+looked for in the config dir of the agent's harness, else your own, and
+one found in your own is copied into the harness's (yours is left as it
+was). `--new` starts a new one instead. It is refused while the
+harness's program (`claude`) still runs in the worktree: stop it first.
+Its setup is not run.
 Its issue is `--issue`, else the one its branch names; its task thread
 opens with `--say`, else with nit telling the agent it is a nit worker
 now. It ends as any worker: when its PR merges, its session, the

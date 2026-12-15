@@ -16,10 +16,12 @@ pub struct WorkerAttach {
     /// on a branch nit does not already track.
     pub path: String,
     /// The agent's session to resume there: a Claude Code session id, or
-    /// an Antigravity conversation's. Give this or `new`.
+    /// an Antigravity conversation's. Omit this and `new` for the newest
+    /// Claude Code session had there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// Start a new session there instead of resuming one.
+    /// Start a new session there instead of resuming one. Not with
+    /// `session`.
     #[serde(default)]
     pub new: bool,
     /// The Linear issue it is for: `KRO-12`. Omit for the one its branch
@@ -42,5 +44,37 @@ pub struct WorkerAttach {
 
 impl Method for WorkerAttach {
     const NAME: &'static str = NAME;
-    type Output = WorktreeInfo;
+    type Output = WorkerAttached;
+}
+
+/// The worker, and the session it resumed.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerAttached {
+    #[serde(flatten)]
+    pub worker: WorktreeInfo,
+    /// The session it resumes; none for a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<ResumedSession>,
+}
+
+/// A session a worker given to nit resumes.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ResumedSession {
+    pub id: String,
+    /// It was not named: it is the newest had there.
+    pub newest: bool,
+    /// Where its transcript is, in the config dir of the agent's harness.
+    /// Absent where nit does not know where its harness keeps sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// When its transcript was last written, RFC 3339.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_at: Option<String>,
+    /// The first line of the first thing said in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_prompt: Option<String>,
+    /// Its transcript was had under another config dir than the
+    /// harness's, and copied from there: that file, left as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_from: Option<String>,
 }
