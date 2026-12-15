@@ -292,7 +292,10 @@ impl Provider {
     /// nit knows where to find: `<id>.jsonl` in its
     /// [`sessions_dir`](Provider::sessions_dir).
     pub fn session_file(self, config_dir: Option<&Path>, cwd: &Path, id: &str) -> Option<PathBuf> {
-        Some(self.sessions_dir(config_dir, cwd)?.join(format!("{id}.jsonl")))
+        Some(
+            self.sessions_dir(config_dir, cwd)?
+                .join(format!("{id}.jsonl")),
+        )
     }
 
     /// The sessions had in `cwd` under a config directory (`None`: the
@@ -755,7 +758,10 @@ mod tests {
             ]
         );
         assert_eq!(found[0].file, dir.join("new.jsonl"));
-        assert_eq!(Provider::Antigravity.sessions_in(Some(cc.path()), cwd), None);
+        assert_eq!(
+            Provider::Antigravity.sessions_in(Some(cc.path()), cwd),
+            None
+        );
     }
 
     #[test]

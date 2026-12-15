@@ -6,7 +6,7 @@
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -320,6 +320,11 @@ impl World {
         thread["id"].as_str().unwrap().to_string()
     }
 
+    /// Where everything of this world is.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The repo's own checkout, where nit never works.
     pub fn main_checkout(&self) -> PathBuf {
         self.root.join("app")
@@ -345,16 +350,51 @@ impl World {
 
     /// A session had by hand in `cwd`, under the harness's config dir, as
     /// Claude keeps one: its transcript, of one prompt.
-    pub fn session_by_hand(&self, cwd: &Path, id: &str, prompt: &str) {
+    pub fn session_by_hand(&self, cwd: &Path, id: &str, prompt: &str) -> PathBuf {
+        self.session_by_hand_in("cc", cwd, id, prompt)
+    }
+
+    /// A session had by hand in `cwd` under the config dir `cc` of this
+    /// world: its transcript, of one prompt, written as Claude writes one
+    /// and read back as the mock agent does.
+    pub fn session_by_hand_in(&self, cc: &str, cwd: &Path, id: &str, prompt: &str) -> PathBuf {
         let named: String = cwd
             .to_string_lossy()
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .collect();
-        let dir = self.root.join("cc/projects").join(named);
+        let dir = self.root.join(cc).join("projects").join(named);
         fs::create_dir_all(&dir).unwrap();
-        let line = json!({ "via": "start", "text": prompt });
-        fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+        let line = json!({
+            "type": "user",
+            "message": { "role": "user", "content": prompt },
+            "via": "start",
+            "text": prompt,
+        });
+        let file = dir.join(format!("{id}.jsonl"));
+        fs::write(&file, format!("{line}\n")).unwrap();
+        file
+    }
+
+    /// A program named `name` started in `cwd`, as a person's own agent
+    /// would be: it sleeps until killed.
+    pub fn program_in(&self, name: &str, cwd: &Path) -> Child {
+        let bin = self.root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let program = bin.join(name);
+        if !program.exists() {
+            let sleep = Command::new("sh")
+                .args(["-c", "command -v sleep"])
+                .output()
+                .unwrap();
+            let sleep = String::from_utf8(sleep.stdout).unwrap();
+            symlink(sleep.trim(), &program).unwrap();
+        }
+        Command::new(&program)
+            .arg("60")
+            .current_dir(cwd)
+            .spawn()
+            .unwrap()
     }
 
     /// Another git repo, not registered with nit: one of its worktrees.
