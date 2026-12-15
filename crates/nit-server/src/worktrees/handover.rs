@@ -217,10 +217,13 @@ pub fn running_in(run: &AgentRun, path: &Path) -> Option<(u32, String)> {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let programs = programs_of(run.provider, &run.bin);
     let me = process::id();
-    processes()
-        .into_iter()
-        .find(|p| p.pid != me && p.cwd.starts_with(&path) && programs.contains(&p.name))
-        .map(|p| (p.pid, p.name))
+    processes().into_iter().find_map(|p| {
+        if p.pid == me || !p.cwd.starts_with(&path) {
+            return None;
+        }
+        let name = p.names.into_iter().find(|name| programs.contains(name))?;
+        Some((p.pid, name))
+    })
 }
 
 /// The names a harness's program runs under: its provider's, and the
@@ -236,7 +239,10 @@ fn programs_of(provider: Provider, bin: &str) -> Vec<String> {
 /// A process, with its working directory and the name it runs under.
 struct Process {
     pid: u32,
-    name: String,
+    /// The names it runs under: the one its program was run by, and the
+    /// kernel's (a script's own name, where the first is its
+    /// interpreter's).
+    names: Vec<String>,
     cwd: PathBuf,
 }
 
@@ -252,22 +258,20 @@ fn processes() -> Vec<Process> {
             let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
             let dir = entry.path();
             let cwd = fs::read_link(dir.join("cwd")).ok()?;
-            // The name its program was run by, else the kernel's (cut to
-            // 15 bytes).
-            let name = fs::read(dir.join("cmdline"))
+            let run_by = fs::read(dir.join("cmdline")).ok().and_then(|line| {
+                let first = line.split(|b| *b == 0).next()?;
+                let first = String::from_utf8_lossy(first).to_string();
+                Some(Path::new(&first).file_name()?.to_string_lossy().to_string())
+            });
+            let comm = fs::read_to_string(dir.join("comm"))
                 .ok()
-                .and_then(|line| {
-                    let first = line.split(|b| *b == 0).next()?;
-                    let first = String::from_utf8_lossy(first).to_string();
-                    let name = Path::new(&first).file_name()?.to_string_lossy().to_string();
-                    (!name.is_empty()).then_some(name)
-                })
-                .or_else(|| {
-                    fs::read_to_string(dir.join("comm"))
-                        .ok()
-                        .map(|comm| comm.trim().to_string())
-                })?;
-            Some(Process { pid, name, cwd })
+                .map(|comm| comm.trim().to_string());
+            let names = run_by
+                .into_iter()
+                .chain(comm)
+                .filter(|n| !n.is_empty())
+                .collect();
+            Some(Process { pid, names, cwd })
         })
         .collect()
 }
@@ -292,7 +296,7 @@ fn processes() -> Vec<Process> {
                 if let Some(pid) = pid {
                     found.push(Process {
                         pid,
-                        name: name.clone(),
+                        names: vec![name.clone()],
                         cwd: PathBuf::from(value),
                     });
                 }

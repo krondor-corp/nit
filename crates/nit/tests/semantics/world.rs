@@ -6,7 +6,7 @@
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -377,24 +377,14 @@ impl World {
     }
 
     /// A program named `name` started in `cwd`, as a person's own agent
-    /// would be: it sleeps until killed.
+    /// would be: a script, waiting until killed.
     pub fn program_in(&self, name: &str, cwd: &Path) -> Child {
         let bin = self.root.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let program = bin.join(name);
-        if !program.exists() {
-            let sleep = Command::new("sh")
-                .args(["-c", "command -v sleep"])
-                .output()
-                .unwrap();
-            let sleep = String::from_utf8(sleep.stdout).unwrap();
-            symlink(sleep.trim(), &program).unwrap();
-        }
-        Command::new(&program)
-            .arg("60")
-            .current_dir(cwd)
-            .spawn()
-            .unwrap()
+        fs::write(&program, "#!/bin/sh\nwhile :; do sleep 1; done\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        Command::new(&program).current_dir(cwd).spawn().unwrap()
     }
 
     /// Another git repo, not registered with nit: one of its worktrees.
