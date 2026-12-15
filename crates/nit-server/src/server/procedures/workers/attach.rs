@@ -1,23 +1,22 @@
 //! `worker_attach` — a worktree made outside nit, and the agent's
 //! session in it, become a worker, where they are.
 
-use std::path::Path;
-
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
 use nit_api::threads::Author;
-use nit_api::workers::PrMode;
+use nit_api::workers::{PrMode, ResumedSession, WorkerAttached};
 use nit_api::worktrees::WorktreeInfo;
-use nit_core::config::Config;
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
 use super::spawn::{start, Task};
 use crate::linear::Issue;
 use crate::server::procedures::worktrees::attach::given;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::worktrees::{choose_run, AgentRun, Attached, AttachedWorker, Worktree, WorktreeError};
+use crate::worktrees::handover::{self, SessionChoice};
+use crate::worktrees::{choose_run, Attached, AttachedWorker, Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerAttach;
 
@@ -37,10 +36,13 @@ const TAKE_OVER: &str = "You are a nit worker, in a worktree that was made outsi
 impl Procedure for WorkerAttach {
     fn description() -> &'static str {
         "Makes a worktree made outside nit a worker, where it is, resuming the agent's \
-         session there (`session`: a Claude Code session id) or starting a new one (`new`). \
-         `path` is any directory in it. Its repo must be registered; the repo's main \
-         checkout, a detached HEAD, a branch nit already tracks, and a session the agent's \
-         harness does not have are refused. Its setup (copied files, on_create) is not run. \
+         session there (`session`: a Claude Code session id; omitted, the newest had \
+         there) or starting a new one (`new`). A session is looked for in the config dir \
+         of the agent's harness, else the user's own, and one found in the user's own is \
+         copied into the harness's (the original left as it was). `path` is any directory \
+         in it. Its repo must be registered; the repo's main checkout, a detached HEAD, a \
+         branch nit already tracks, a session not found, and a worktree the harness's \
+         program still runs in are refused. Its setup (copied files, on_create) is not run. \
          It is given its issue (`issue`, else the one its branch names) and a task thread, \
          opened with `say`, and ends as any worker: when its branch's PR merges, its \
          session, its worktree and its local branch go. Returns at once with the worker \
@@ -51,23 +53,28 @@ impl Procedure for WorkerAttach {
         input_schema_of::<Self>()
     }
 
-    async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeInfo, ProcedureError> {
+    async fn run(self, ctx: &Ctx<'_>) -> Result<WorkerAttached, ProcedureError> {
         let db = &ctx.state.db;
-        let session = match (&self.session, self.new) {
-            (Some(id), false) => Some(Uuid::parse_str(id.trim()).map_err(|_| {
-                ProcedureError::InvalidParams(format!("`{id}` is not a session id"))
-            })?),
+        let choice = match (&self.session, self.new) {
+            (Some(id), false) => {
+                let id = Uuid::parse_str(id.trim()).map_err(|_| {
+                    ProcedureError::InvalidParams(format!("`{id}` is not a session id"))
+                })?;
+                Some(SessionChoice::Id(id.to_string()))
+            }
+            (None, false) => Some(SessionChoice::Newest),
             (None, true) => None,
-            _ => {
+            (Some(_), true) => {
                 return Err(ProcedureError::InvalidParams(
-                    "give the `session` to resume, or `new` for a new one".to_string(),
+                    "give the `session` to resume, or `new` for a new one: not both".to_string(),
                 ))
             }
         };
         let agent = self.agent.as_deref().map(AgentName::parse).transpose()?;
         let (repo, stray) = given(&self.path, ctx).await?;
 
-        // The agent, and that its harness has the session to resume.
+        // The agent; that nothing of its harness runs there; and the
+        // session it resumes, in its harness's config dir.
         let config = ctx.state.config().await.map_err(ProcedureError::failed)?;
         if let Some(name) = &agent {
             config.get(name).map_err(ProcedureError::failed)?;
@@ -75,14 +82,34 @@ impl Procedure for WorkerAttach {
         let paths = ctx.state.paths.clone();
         let name = repo.name().clone();
         let cwd = stray.path.clone();
-        let run = ProcedureError::blocking(move || {
+        let (run, handed) = ProcedureError::blocking(move || {
             let run = choose_run(&paths, &name, agent.as_ref()).map_err(ProcedureError::Failed)?;
-            if let Some(id) = session {
-                resumable(&run, &config, &cwd, &id.to_string()).map_err(ProcedureError::Failed)?;
+            if let Some((pid, program)) = handover::running_in(&run, &cwd) {
+                return Err(ProcedureError::Failed(format!(
+                    "{program} (pid {pid}) is running in {}: stop it first, so the \
+                     conversation is not carried on by two at once",
+                    cwd.display()
+                )));
             }
-            Ok(run)
+            let handed = choice
+                .map(|choice| handover::session_for(&run, &config, &cwd, &choice))
+                .transpose()
+                .map_err(ProcedureError::Failed)?;
+            Ok((run, handed))
         })
         .await?;
+        let session = handed
+            .as_ref()
+            .map(|handed| {
+                Uuid::parse_str(&handed.id).map_err(|_| {
+                    ProcedureError::Failed(format!(
+                        "the session found, `{}`, is not named by a session id: give the \
+                         `session` to resume",
+                        handed.id
+                    ))
+                })
+            })
+            .transpose()?;
 
         let issue = issue_of(self.issue.as_deref(), repo.name(), &stray.branch, ctx).await?;
         let pr_mode = self.pr_mode.unwrap_or(PrMode::Ready);
@@ -118,45 +145,20 @@ impl Procedure for WorkerAttach {
             aside,
         };
         start(&mut worktree, Some(task), issue.map(|i| i.id), pr_mode, ctx).await?;
-        Ok(WorktreeInfo::from(&worktree))
+        Ok(WorkerAttached {
+            worker: WorktreeInfo::from(&worktree),
+            session: handed.map(|handed| ResumedSession {
+                id: handed.id,
+                newest: handed.newest,
+                file: handed.file.map(|file| file.display().to_string()),
+                written_at: handed
+                    .written
+                    .map(|at| DateTime::<Utc>::from(at).to_rfc3339()),
+                first_prompt: handed.first_prompt,
+                copied_from: handed.copied_from.map(|file| file.display().to_string()),
+            }),
+        })
     }
-}
-
-/// That `run`'s harness can resume session `id` in `cwd`. Where nit knows
-/// how its harness keeps sessions, the session must be there; where it
-/// does not, it must not be another harness's.
-fn resumable(run: &AgentRun, config: &Config, cwd: &Path, id: &str) -> Result<(), String> {
-    let provider = run.provider;
-    if let Some(file) = provider.session_file(run.config_dir.as_deref(), cwd, id) {
-        if file.exists() {
-            return Ok(());
-        }
-        return Err(format!(
-            "agent `{}` runs in {}, which has no session `{id}` for {}: looked for {}",
-            run.agent,
-            provider.title(),
-            cwd.display(),
-            file.display()
-        ));
-    }
-    for (_, harness) in config.harnesses() {
-        let other = harness.provider();
-        if other == provider {
-            continue;
-        }
-        let file = other.session_file(harness.config_dir(), cwd, id);
-        if file.is_some_and(|file| file.exists()) {
-            return Err(format!(
-                "`{id}` is a {} session, and agent `{}` runs in {}: name an agent of {} \
-                 (`agent`)",
-                other.title(),
-                run.agent,
-                provider.title(),
-                other.title()
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// The issue a worktree given to nit is for: the one `asked`, which must
