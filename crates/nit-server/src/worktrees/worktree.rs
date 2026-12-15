@@ -2,7 +2,7 @@
 //!
 //! State is the row. It is changed as things happen (each change is a
 //! method here) and never inferred by scanning a repo: a worktree made
-//! by hand is not nit's.
+//! by hand is not nit's until it is given to nit ([`Worktree::attach`]).
 
 use std::path::Path;
 
@@ -100,6 +100,30 @@ pub struct NewWorktree<'a> {
     pub base: Option<&'a str>,
     /// The Linear issue it is for.
     pub issue: Option<&'a IssueId>,
+}
+
+/// A worktree made outside nit, given to it where it is.
+pub struct Attached<'a> {
+    pub repo: &'a Repo,
+    pub branch: &'a Branch,
+    /// Where it is: its top directory.
+    pub path: &'a Path,
+    /// The Linear issue it is for.
+    pub issue: Option<&'a IssueId>,
+    /// Its worker, when it is given one; `None` for a worktree with no
+    /// agent.
+    pub worker: Option<AttachedWorker<'a>>,
+}
+
+/// The worker of a worktree given to nit: the agent it runs, and the
+/// session in its harness it continues.
+pub struct AttachedWorker<'a> {
+    pub run: &'a AgentRun,
+    pub session: Uuid,
+    /// Whether the session is one the harness has, to resume; else it is
+    /// started new under that id.
+    pub used: bool,
+    pub pr_mode: PrMode,
 }
 
 /// A worktree's PR, as last read.
@@ -339,6 +363,65 @@ impl Worktree {
             }),
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// Record a worktree made outside nit, where it is: `ready`, or with
+    /// a worker, `starting` at its session (its setup phases are not
+    /// nit's to run), with the agent it runs and the session it
+    /// continues. Written together, or not at all. A branch nit already
+    /// tracks is [`WorktreeError::Taken`].
+    pub async fn attach(new: &Attached<'_>, db: &Database) -> Result<Self, WorktreeError> {
+        let id = DbUuid::new();
+        let now = Utc::now();
+        let (state, phase) = match &new.worker {
+            Some(_) => (WorktreeState::Starting, Some(Phase::Session)),
+            None => (WorktreeState::Ready, None),
+        };
+        let mut tx = db.begin_write().await?;
+        let inserted = sqlx::query(
+            r#"
+            INSERT INTO worktrees (id, repo_id, branch, path, issue, state, phase, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(id)
+        .bind(DbUuid::from(new.repo.id()))
+        .bind(new.branch.as_str())
+        .bind(new.path.to_string_lossy().as_ref())
+        .bind(new.issue.map(IssueId::to_string))
+        .bind(state.as_str())
+        .bind(phase.map(Phase::as_str))
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await;
+        match inserted {
+            Ok(_) => {}
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+                return Err(WorktreeError::Taken {
+                    repo: new.repo.name().clone(),
+                    branch: new.branch.clone(),
+                })
+            }
+            Err(e) => return Err(e.into()),
+        }
+        if let Some(worker) = &new.worker {
+            let run = serde_json::to_string(worker.run).expect("an AgentRun is JSON");
+            sqlx::query(
+                "INSERT INTO sessions (worktree_id, agent, run, harness_session, session_used, \
+                 pr_mode) VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(&worker.run.agent)
+            .bind(run)
+            .bind(worker.session.to_string())
+            .bind(i64::from(worker.used))
+            .bind(worker.pr_mode.as_str())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(Self::by_id(id, db).await?)
     }
 
     async fn by_id(id: DbUuid, db: &Database) -> Result<Self, sqlx::Error> {

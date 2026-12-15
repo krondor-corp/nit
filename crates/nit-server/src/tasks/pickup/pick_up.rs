@@ -42,7 +42,7 @@ async fn look(state: &AppState) -> Result<(), String> {
     if !config.picks_up() {
         return Ok(());
     }
-    let acted = Survey::take(state).await?.act(state).await;
+    let acted = Survey::pick_up(state).await?;
     for started in &acted.started {
         tracing::info!(
             "pickup: {} -> {} in {} on {}",

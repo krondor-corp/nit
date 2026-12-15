@@ -16,7 +16,7 @@ nit daemon stop        # workers' sessions carry on
 
 ## Foreground or background
 
-The first command that needs a daemon starts one in the background, with the environment of the shell that ran it: its `PATH`, its `CLAUDE_CONFIG_DIR`, its `LINEAR_API_KEY`. It logs to `daemon.log` in its data directory.
+The first command that needs a daemon starts one in the background, with the environment of the shell that ran it: its `PATH`, its `CLAUDE_CONFIG_DIR`. It logs to `daemon.log` in its data directory.
 
 Or run `nit serve` yourself in a terminal you keep, such as a tmux or Rex pane. A daemon in the foreground is restarted where it runs, not by `nit daemon restart`: one started from another shell would have that shell's environment.
 

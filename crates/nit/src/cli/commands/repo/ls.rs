@@ -18,7 +18,7 @@ impl Render for RepoLsOutput {
             return write!(
                 f,
                 "no repos: declare one in the config (`origin` and `path` under \
-                 [repos.<name>]), or add one with `nit repo add <name> <path>`"
+                 [repos.<name>], `nit config edit`)"
             );
         }
         let names = self.repos.iter().map(|r| r.name.len());

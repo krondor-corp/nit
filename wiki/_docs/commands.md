@@ -12,7 +12,7 @@ date: 2026-12-05
 | `nit spawn <repo> [branch] [prompt]` | start a worker: `--agent`, `--issue`, `--draft`, `--base` |
 | `nit worker ls` / `send` / `rm` | the workers: list, say something in a task thread, remove |
 | `nit wt create` / `ls` / `path` / `rm` | worktrees with no agent |
-| `nit repo add` / `ls` / `rm` / `prune` | the repos work is spawned in; `prune` clears removed workers' snapshots |
+| `nit repo ls` / `issues` / `prune` | the repos the config declares; `prune` clears removed workers' snapshots |
 | `nit issue ls` / `show` / `new` / `pickup` | Linear issues: list, read, file, and what pickup would do |
 | `nit config show` / `edit` | the config file |
 | `nit config agent ls` / `setup` / `status` / `remove` | harnesses, agents, and nit's hooks in each harness |

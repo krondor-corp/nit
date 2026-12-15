@@ -9,7 +9,7 @@ use nit_api::linear::IssueInfo;
 use nit_core::git::git;
 use nit_core::names::{IssueId, ProfileName, RepoName};
 
-use super::Found;
+use super::{linear_for, Found};
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::worktrees::Worktree;
 
@@ -52,7 +52,8 @@ impl Procedure for IssueGet {
         "Returns a Linear issue: its title, description, state, labels, what blocks it, and \
          the full text of the Linear documents attached to it or linked from its description. \
          `issue` is an id like KRO-12, or a branch name that contains one. With `path` and no \
-         `issue`, it is the issue the worktree or branch at that path is for."
+         `issue`, it is the issue the worktree or branch at that path is for. A worker reaches \
+         only the issues of its own Linear profile."
     }
 
     fn input_schema() -> Value {
@@ -81,14 +82,7 @@ impl Procedure for IssueGet {
             }
         };
         // A worktree nit made is in a repo, and so in its profile.
-        let linear = match (&repo, &profile) {
-            (Some(repo), None) => ctx.state.linear_in_repo(repo, id.team()).await?,
-            _ => {
-                ctx.state
-                    .linear_for_team(id.team(), profile.as_ref())
-                    .await?
-            }
-        };
+        let linear = linear_for(ctx, id.team(), profile.as_ref(), repo.as_ref()).await?;
         let (issue, documents) = Found::find(&linear, &id).await?;
         Ok(Found::info(issue, documents))
     }

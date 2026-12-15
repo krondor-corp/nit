@@ -74,8 +74,7 @@ pub struct PickupProject {
 /// A pickup rule, in brief.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RuleInfo {
-    /// Its name under `[rules]`; one written in place in a repo's list
-    /// goes by its number there, counting from 1.
+    /// Its name under `[rules]`.
     pub rule: String,
     pub agent: String,
     /// Its workers open their PRs as drafts.

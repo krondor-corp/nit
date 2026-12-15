@@ -22,9 +22,7 @@ use nit_server::threads::reduce;
 async fn worker() -> (Server, Value) {
     let server = Server::new().await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     server
         .ok("worker_spawn", json!({ "repo": "app", "branch": "a" }))
         .await;

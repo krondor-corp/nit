@@ -1,0 +1,100 @@
+//! `nit worker attach PATH (--session ID | --new)`.
+
+use std::env;
+use std::fmt;
+use std::path::Path;
+
+use clap::Args;
+use nit_api::workers::{PrMode, WorkerAttach};
+use nit_api::worktrees::WorktreeInfo;
+
+use crate::cli::commands::ServerError;
+use crate::cli::op::{Op, Output, Render};
+use crate::context::{AppCtx, Ctx};
+
+/// Make a worktree made outside nit a worker, where it is, resuming the
+/// agent's session there
+#[derive(Args, Debug, Clone)]
+#[command(group(clap::ArgGroup::new("conversation").required(true).args(["session", "new"])))]
+pub struct Attach {
+    /// The worktree: any directory in it. Never the repo's main checkout
+    pub path: String,
+
+    /// The agent's session to resume there (Claude Code's session id)
+    #[arg(short, long)]
+    pub session: Option<String>,
+
+    /// Start a new session there instead
+    #[arg(long)]
+    pub new: bool,
+
+    /// The Linear issue it is for (default: the one its branch names)
+    #[arg(short, long)]
+    pub issue: Option<String>,
+
+    /// Which agent runs it (default: the repo's in the config, else the
+    /// default); it must be of the harness the session was had in
+    #[arg(short, long)]
+    pub agent: Option<String>,
+
+    /// The agent opens its PR as a draft, and hears it only while it is
+    /// one (default: ready for review, heard while open)
+    #[arg(long)]
+    pub draft: bool,
+
+    /// The first message of its task thread (default: nit's, that it is
+    /// a nit worker now and should carry on)
+    #[arg(long)]
+    pub say: Option<String>,
+}
+
+/// What `attach` prints: the worker, and how it ends.
+#[derive(Debug)]
+pub struct Attached(pub WorktreeInfo);
+
+impl serde::Serialize for Attached {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl Render for Attached {
+    fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.render(f)?;
+        write!(
+            f,
+            "\nit ends as any worker: when its PR merges, its session, this worktree and its \
+             local branch go"
+        )
+    }
+}
+
+impl Op for Attach {
+    type Context = Ctx;
+    type Error = ServerError;
+    type Output = Output<Attached>;
+
+    fn build_context(&self, app: AppCtx) -> Result<Ctx, ServerError> {
+        Ok(Ctx::connect(app)?)
+    }
+
+    fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
+        Ok(Output(Attached(ctx.client.call(&WorkerAttach {
+            path: absolute(&self.path)?,
+            session: self.session.clone(),
+            new: self.new,
+            issue: self.issue.clone(),
+            agent: self.agent.clone(),
+            pr_mode: self.draft.then_some(PrMode::Draft),
+            say: self.say.clone(),
+        })?)))
+    }
+}
+
+/// `path`, from the current directory if it is relative: the daemon has
+/// its own.
+pub fn absolute(path: &str) -> Result<String, ServerError> {
+    let cwd = env::current_dir()
+        .map_err(|e| ServerError::Usage(format!("could not read the current directory: {e}")))?;
+    Ok(cwd.join(Path::new(path)).to_string_lossy().to_string())
+}

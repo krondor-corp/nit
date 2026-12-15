@@ -38,14 +38,14 @@ It needs, on the `PATH` of whatever starts the daemon:
 Then, once:
 
 ```bash
-nit config edit                 # agents, `mux`, repos, and projects' Linear teams and pickup rules
+nit config edit                 # agents, `mux`, repos, Linear profiles, projects and pickup rules
 nit config agent setup          # nit's hooks and MCP server, into Claude Code's config
 nit                             # the terminal UI
 ```
 
-Linear is optional: with no key, everything but issues works. The key
-is `LINEAR_API_KEY` in the daemon's environment, or `linear_key_file`
-in the config; one per workspace with `[profiles]` (see Linear).
+Linear is optional: with no profile, everything but issues works. A
+profile is a Linear workspace, and its key is a file the config names
+(see Linear).
 
 ### Where things live
 
@@ -100,7 +100,8 @@ reboot, is not built yet.
 
 ## Worktrees
 
-nit tracks the worktrees it makes. In any git repository:
+nit tracks the worktrees it makes, and those it is given (`nit wt
+attach <path>`). In any git repository:
 
 ```bash
 nit wt create feat/login          # a new branch, in .nit/feat/login
@@ -195,7 +196,7 @@ so. The file and each harness's settings are the daemon's to read and
 write; these commands ask it to.
 
 ```bash
-nit repo add app ~/code/app        # a checkout on this machine, by name
+nit repo ls                        # the checkouts the config declares, and how each stands
 nit repo prune app --dry-run       # snapshots of removed workers (their threads' diffs): what would go
 nit spawn app fix/login "the login form loses its error on resubmit"
 nit spawn app fix/slow "the list page is slow" --agent sonnet
@@ -203,6 +204,7 @@ nit spawn app fix/ux "first pass at the form" --draft   # its PR opens as a draf
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
 nit worker send app fix/login "also cover the empty-password case"   # said in its task thread
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
+nit worker attach ../app-wip --session 3f2b8c1e-…   # a worktree made by hand, and the Claude session in it
 ```
 
 A spawn starts the agent in the worktree nit tracks for the branch,
@@ -217,9 +219,22 @@ worker is a session, `nit-<repo>-<branch>`. Attach to one with the
 multiplexer itself. A setup that fails is recorded on the worker with
 what was said, and what it made is kept.
 
-A repo's settings are its section of the config (`nit config edit`);
-where its issues are in Linear is a project's (see Linear). Nothing is
-read from the repo itself:
+Work started outside nit can be given to it. `nit worker attach <path>`
+takes a worktree made some other way (`git worktree add`, say) of a
+repo the config declares, where it is, and resumes the Claude Code session
+had there (`--session <id>`, which must be in the config dir of the
+agent's harness), or starts a new one (`--new`). Its setup is not run.
+Its issue is `--issue`, else the one its branch names; its task thread
+opens with `--say`, else with nit telling the agent it is a nit worker
+now. It ends as any worker: when its PR merges, its session, the
+worktree and its local branch go. The main checkout, a detached HEAD
+and a branch nit already tracks are refused. `nit worktree attach
+<path>` takes one with no agent.
+
+A repo is a checkout on this machine, and is set in the config and
+nowhere else: its section (`nit config edit`). Where its issues are in
+Linear is a project's (see Linear). Nothing is read from the repo
+itself:
 
 ```toml
 [repos.app]
@@ -237,9 +252,8 @@ that origin at the path is registered; where nothing is, the repo is
 cloned there (with `gh` for GitHub) and registered; anything else there
 is refused and left alone. `nit repo ls` shows how each stands. Taking
 the entry out makes nit forget the repo, deleting nothing, though not
-while it tracks worktrees in it. A section without them is the settings
-of a repo added with `nit repo add`; a name added by command and
-declared at another path is refused, naming both.
+while it tracks worktrees in it. Work is spawned only in a repo the
+config declares.
 
 ## The web app
 
@@ -389,27 +403,16 @@ prompt, or a Linear issue and its documents) is given after it.
 
 ## Linear
 
-nit reads issues from Linear, and the documents they link to, with one
-API key, which nit keeps nowhere. Name a file holding it in the config,
-read each time it is needed (a new key needs no restart):
-
-```toml
-linear_key_file = "~/.config/nit/linear-key"   # top of config.toml; keep it 0600
-```
-
-A daemon started with `LINEAR_API_KEY` (or `LINEAR_API_KEY_FILE`) in its
-environment uses that instead. One started in the background has the
-environment of the shell that started it.
-
-### Several workspaces
-
-One daemon can work in several Linear workspaces: a profile for each,
-with its own key, and the team and pickup rules a project in it has
-when it names none of its own.
+nit reads issues from Linear, and the documents they link to. A Linear
+workspace nit works in is a profile: an API key, which nit keeps
+nowhere but in the file the profile names (read each time it is needed,
+so a new key needs no restart), and the team and pickup rules a project
+in it has when it names none of its own. One daemon can work in several
+workspaces, a profile for each.
 
 ```toml
 [profiles.krondor]
-key_file = "~/.config/nit/linear-krondor"
+key_file = "~/.config/nit/linear-krondor"   # keep it 0600
 team = "KRO"
 pickup = ["opus", "bot"]        # every project in it that lists none
 
@@ -427,7 +430,7 @@ its own pickup rules.
 ```toml
 [projects.nit]
 profile = "krondor"             # the only profile, if left out
-linear_project = "nit"
+linear_project = "nit"          # left out: every issue of the team
 team = "KRO"                    # the profile's, if left out
 repo = "nit"                    # a repo nit knows; left out, it only files
 pickup = ["bot"]                # its own list: replaces the profile's whole
@@ -441,19 +444,14 @@ repo = "nit"
 Several projects may name one repo; a project names at most one. One
 whose repo is left out, or is not registered on this machine, files and
 changes issues, but nothing is spawned for it: pickup passes over it,
-and says it is not on this machine. `[repos.<name>]` with a `profile`,
-`team`, `project` or `pickup` is read as a project of the repo's name,
-as it was before there were projects; a name written both ways is
-refused.
+and says it is not on this machine.
 
 A project's issues are read, filed and changed with its profile's key, and
 `me` is that key's owner. A call that names only an issue (`issue get`,
 `issue set`, `issue ls --team`) finds the profile by the issue's team:
 the one the config puts that team in, else the one whose workspace has
 it. Where two have a team of that key, it is refused, naming them: say
-which with `--profile`. With `[profiles]`, the keys are the profiles'
-(`linear_key_file` and `LINEAR_API_KEY` are not used); without, nothing
-changes.
+which with `--profile`.
 
 ```bash
 nit issue ls --team KRO --project zim --state unstarted --label bot
@@ -464,7 +462,7 @@ nit issue new "Plan it" --project plans                # for a project, its repo
 nit issue new "Add a thing" --assignee me --label bot --priority high   # or say what it is filed with
 nit issue set KRO-12 --state canceled                  # change one: only what is named changes
 nit issue set KRO-12 --assignee me --label bot --unlabel docs
-nit issue new "Then this" --rule 2 --blocked-by KRO-12   # picked up once KRO-12 is done
+nit issue new "Then this" --rule opus --blocked-by KRO-12   # picked up once KRO-12 is done
 nit issue set KRO-13 --blocked-by KRO-12 --unblocked-by KRO-9
 nit spawn zim --issue KRO-12   # an agent on the issue, on the branch Linear names for it
 ```
@@ -537,10 +535,7 @@ pickup = ["opus", "bot"]             # the first rule that matches takes the iss
 
 One rule can be listed by any number of projects. A name with no rule
 under `[rules]`, or a rule naming an agent that isn't there, is refused
-when the config is read. In a repo's own section, an entry of `pickup`
-may also be a rule written in place (`[[repos.zim.pickup]]`, as before
-rules had names); it goes by
-its place in the list, counting from 1.
+when the config is read.
 
 The conditions on a rule must all hold; `any` lists alternatives of
 which one must. Conditions are `labels`, `not_labels`, `assignee` (`me`,

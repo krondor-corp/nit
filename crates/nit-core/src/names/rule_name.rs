@@ -5,10 +5,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-/// What a pickup rule is called: letters, digits, `-` and `_`. A rule
-/// under `[rules.<name>]` goes by that name; one written in place in a
-/// repo's `pickup` goes by its place there, counting from 1. It is what
-/// `nit issue new --rule` takes.
+/// What a pickup rule is called, under `[rules.<name>]`: letters,
+/// digits, `-` and `_`. It is what `nit issue new --rule` takes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct RuleName(String);
@@ -32,17 +30,6 @@ impl RuleName {
             && raw
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    }
-
-    /// The name of the rule written in place at `at` in a repo's
-    /// `pickup`, counting from 1.
-    pub fn numbered(at: usize) -> Self {
-        Self(at.to_string())
-    }
-
-    /// Whether it is a number, as only a rule written in place is.
-    pub fn is_number(&self) -> bool {
-        self.0.chars().all(|c| c.is_ascii_digit())
     }
 
     pub fn as_str(&self) -> &str {

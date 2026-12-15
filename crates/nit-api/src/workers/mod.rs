@@ -4,6 +4,7 @@
 //! reports. Listing and removing are the worktree's
 //! ([`crate::worktrees`]).
 
+pub mod attach;
 pub mod look;
 pub mod open;
 pub mod pr_mode;
@@ -14,6 +15,7 @@ pub mod spawn;
 pub mod step;
 pub mod steps;
 
+pub use attach::WorkerAttach;
 pub use look::{WorkerLook, WorkerLooked};
 pub use open::{WorkerOpen, WorkerOpenOutput};
 pub use pr_mode::{PrMode, PrModeParseError};

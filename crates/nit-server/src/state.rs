@@ -4,7 +4,7 @@ use std::fs;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use tokio::sync::Notify;
+use tokio::sync::{Mutex, Notify};
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
@@ -59,6 +59,9 @@ pub struct AppState {
     pub stop: Arc<Notify>,
     /// Enqueues background jobs.
     pub tasks: TaskProducer,
+    /// Held by a pickup from its survey to its last spawn, so two never
+    /// overlap (see [`crate::pickup::Survey::pick_up`]).
+    pub picking_up: Arc<Mutex<()>>,
     /// How each repo the config declares stands.
     pub declared: Declarations,
     /// Every procedure, served raw over `/rpc`.
@@ -85,6 +88,7 @@ impl AppState {
             run: Uuid::new_v4(),
             mux,
             stop: Arc::new(Notify::new()),
+            picking_up: Arc::new(Mutex::new(())),
             declared: Declarations::default(),
             procedures,
             mcp,
@@ -94,14 +98,10 @@ impl AppState {
     /// The machine's config, as the file says now: an edit needs no
     /// restart. Reading it runs nothing, but it is file work, so it is
     /// done off the async threads.
-    /// Linear with `profile`'s key, read now (so a new key needs no
-    /// restart). The unnamed profile's is the daemon's `LINEAR_API_KEY`
-    /// if it was started with one, else the config's `linear_key_file`.
+    /// Linear with `profile`'s key, read now from its `key_file` (so a
+    /// new key needs no restart).
     pub async fn linear(&self, profile: &Profile) -> Result<Linear, ProfileError> {
-        if let (None, Some(key)) = (profile.name(), &self.environment.linear_key) {
-            return Ok(Linear::new(&self.environment.linear_url, key));
-        }
-        let path = profile.key_file().ok_or(ProfileError::None)?.to_path_buf();
+        let path = profile.key_file().to_path_buf();
         let read = fs::read_to_string(&path).map_err(|error| ProfileError::Unreadable {
             path: path.clone(),
             error,
@@ -153,8 +153,10 @@ impl AppState {
         if let Some(name) = named {
             return self.linear(config.profile(name)?).await;
         }
-        if let [only] = config.profiles() {
-            return self.linear(only).await;
+        match config.profiles() {
+            [] => return Err(ProfileError::None),
+            [only] => return self.linear(only).await,
+            _ => {}
         }
         let mut placed = config.profiles_with_team(team);
         if placed.is_empty() {

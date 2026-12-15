@@ -2,7 +2,7 @@
 //! repositories.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use tempfile::TempDir;
@@ -340,11 +340,73 @@ fn remove_refuses_uncommitted_work_unless_forced() {
 }
 
 #[test]
-fn remove_never_takes_a_checkout_nit_did_not_make() {
+fn remove_never_takes_the_main_checkout() {
     let (_dir, repo) = repo();
     assert!(matches!(
         repo.remove_worktree(&branch("main"), true),
         Err(CheckoutError::NotFound(_))
+    ));
+    assert!(repo.root().exists());
+}
+
+/// A worktree made by hand, outside the repo: `git worktree add`.
+fn by_hand(repo: &Checkout, name: &str) -> (TempDir, PathBuf) {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join(name);
+    git(
+        repo.root(),
+        &["worktree", "add", "-q", "-b", name, &path.to_string_lossy()],
+    )
+    .unwrap();
+    (dir, path)
+}
+
+#[test]
+fn a_worktree_made_by_hand_is_found_from_inside_it_with_its_branch() {
+    let (_dir, repo) = repo();
+    let (_place, path) = by_hand(&repo, "feat");
+    fs::create_dir_all(path.join("src")).unwrap();
+    let stray = Checkout::worktree_at(&path.join("src")).unwrap();
+    assert_eq!(
+        stray.checkout.root().canonicalize().unwrap(),
+        repo.root().canonicalize().unwrap()
+    );
+    assert_eq!(
+        stray.path.canonicalize().unwrap(),
+        path.canonicalize().unwrap()
+    );
+    assert_eq!(stray.branch, branch("feat"));
+}
+
+#[test]
+fn the_main_checkout_and_a_detached_head_are_never_given_to_nit() {
+    let (_dir, repo) = repo();
+    assert!(matches!(
+        Checkout::worktree_at(repo.root()),
+        Err(CheckoutError::MainCheckout(_))
+    ));
+    let place = TempDir::new().unwrap();
+    let path = place.path().join("detached");
+    git(
+        repo.root(),
+        &["worktree", "add", "-q", "--detach", &path.to_string_lossy()],
+    )
+    .unwrap();
+    assert!(matches!(
+        Checkout::worktree_at(&path),
+        Err(CheckoutError::Detached(_))
+    ));
+}
+
+#[test]
+fn a_worktree_given_to_nit_is_removed_as_one_it_made() {
+    let (_dir, repo) = repo();
+    let (_place, path) = by_hand(&repo, "feat");
+    repo.remove_worktree(&branch("feat"), false).unwrap();
+    assert!(!path.exists());
+    assert!(git_ok(
+        repo.root(),
+        &["show-ref", "--verify", "--quiet", "refs/heads/feat"]
     ));
 }
 

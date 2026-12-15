@@ -32,19 +32,13 @@
 //! pickup = ["bot"]                     # the first rule that matches takes the issue
 //! ```
 //!
-//! A repo's own Linear settings, `[repos.zim]` with `pickup`, are read as
-//! a project of its name. There an entry of `pickup` may also be a rule
-//! written in place, as `[[repos.zim.pickup]]` tables were before rules
-//! had names; such a rule goes by its place in the list, counting from 1.
-//!
 //! The conditions on a rule must all hold; `any` lists alternatives of
 //! which one must. What is eligible at all (an unstarted issue with
 //! nothing open blocking it) is not a rule's to say.
 
 use std::collections::BTreeMap;
 
-use serde::de::{self, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 
 use crate::names::{AgentName, RuleName};
 
@@ -297,74 +291,32 @@ pub struct Meets {
     pub priority: Priority,
 }
 
-/// An entry of a repo's `pickup`, as the file has it: a rule by its name,
-/// or one written in place.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Attach {
-    Named(RuleName),
-    InPlace(Rule),
-}
-
-impl<'de> Deserialize<'de> for Attach {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Either;
-
-        impl<'de> Visitor<'de> for Either {
-            type Value = Attach;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a rule's name, or a rule written in place")
-            }
-
-            fn visit_str<E: de::Error>(self, raw: &str) -> Result<Attach, E> {
-                RuleName::parse(raw).map(Attach::Named).map_err(E::custom)
-            }
-
-            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Attach, M::Error> {
-                Rule::deserialize(de::value::MapAccessDeserializer::new(map)).map(Attach::InPlace)
-            }
-        }
-
-        deserializer.deserialize_any(Either)
-    }
-}
-
 /// A rule as a project has it: what it goes by there, and what it says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attached {
-    /// Its name under `[rules]`, or its place in the list it was written
-    /// in.
+    /// Its name under `[rules]`.
     pub name: RuleName,
     pub rule: Rule,
 }
 
-/// Each rule `entries` list found: by name in `rules`, or by its place if
-/// written in place. Why not, if one isn't there or is listed twice.
+/// Each rule `names` lists, found in `rules`. Why not, if one isn't
+/// there or is listed twice.
 pub fn attach(
-    entries: Vec<Attach>,
+    names: &[RuleName],
     rules: &BTreeMap<RuleName, Rule>,
 ) -> Result<Vec<Attached>, String> {
     let mut pickup: Vec<Attached> = Vec::new();
-    for (at, entry) in entries.into_iter().enumerate() {
-        let attached = match entry {
-            Attach::InPlace(rule) => Attached {
-                name: RuleName::numbered(at + 1),
-                rule,
-            },
-            Attach::Named(name) => {
-                let Some(rule) = rules.get(&name) else {
-                    return Err(format!("there is no rule `{name}` under [rules]"));
-                };
-                if pickup.iter().any(|a| a.name == name) {
-                    return Err(format!("it lists the rule `{name}` twice"));
-                }
-                Attached {
-                    rule: rule.clone(),
-                    name,
-                }
-            }
+    for name in names {
+        let Some(rule) = rules.get(name) else {
+            return Err(format!("there is no rule `{name}` under [rules]"));
         };
-        pickup.push(attached);
+        if pickup.iter().any(|a| &a.name == name) {
+            return Err(format!("it lists the rule `{name}` twice"));
+        }
+        pickup.push(Attached {
+            name: name.clone(),
+            rule: rule.clone(),
+        });
     }
     Ok(pickup)
 }
@@ -516,11 +468,11 @@ mod tests {
     fn repo(text: &str, rules: &str) -> Result<Vec<Attached>, String> {
         #[derive(Deserialize)]
         struct List {
-            pickup: Vec<Attach>,
+            pickup: Vec<RuleName>,
         }
         let list: List = toml::from_str(text).unwrap();
         let rules: BTreeMap<RuleName, Rule> = toml::from_str(rules).unwrap();
-        attach(list.pickup, &rules)
+        attach(&list.pickup, &rules)
     }
 
     fn rule_for<'a>(rules: &'a [Attached], issue: &Candidate<'_>) -> Option<&'a Attached> {
@@ -528,50 +480,17 @@ mod tests {
     }
 
     #[test]
-    fn the_first_rule_that_matches_takes_the_issue() {
-        let repo = repo(
-            "[[pickup]]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
-             [[pickup]]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n",
-            "",
-        )
-        .unwrap();
-        let both = labels(&["bot", "hard"]);
-        let taken = rule_for(&repo, &issue(&both, Priority::None, None)).unwrap();
-        assert_eq!(
-            (taken.name.as_str(), taken.rule.agent.as_str()),
-            ("1", "opus")
-        );
-        let bot = labels(&["bot"]);
-        let taken = rule_for(&repo, &issue(&bot, Priority::None, None)).unwrap();
-        assert_eq!(
-            (taken.name.as_str(), taken.rule.agent.as_str()),
-            ("2", "sonnet")
-        );
-        assert!(rule_for(&repo, &issue(&[], Priority::None, None)).is_none());
-    }
-
-    #[test]
-    fn a_repo_lists_rules_by_name_in_the_order_they_are_tried() {
+    fn a_project_lists_rules_by_name_and_the_first_that_matches_takes_the_issue() {
         let rules = "[opus]\nagent = \"opus\"\nlabels = [\"hard\"]\n\
                      [bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n";
         let repo = repo("pickup = [\"opus\", \"bot\"]\n", rules).unwrap();
         let both = labels(&["bot", "hard"]);
         let taken = rule_for(&repo, &issue(&both, Priority::None, None)).unwrap();
         assert_eq!(taken.name.as_str(), "opus");
+        assert!(rule_for(&repo, &issue(&[], Priority::None, None)).is_none());
         let flipped = self::repo("pickup = [\"bot\", \"opus\"]\n", rules).unwrap();
         let taken = rule_for(&flipped, &issue(&both, Priority::None, None)).unwrap();
         assert_eq!(taken.name.as_str(), "bot");
-    }
-
-    #[test]
-    fn a_rule_by_name_and_one_in_place_mix_and_the_one_in_place_goes_by_its_place() {
-        let repo = repo(
-            "pickup = [\"bot\", { agent = \"opus\", labels = [\"hard\"] }]\n",
-            "[bot]\nagent = \"sonnet\"\nlabels = [\"bot\"]\n",
-        )
-        .unwrap();
-        let names: Vec<&str> = repo.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["bot", "2"]);
     }
 
     #[test]

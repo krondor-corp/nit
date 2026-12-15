@@ -27,7 +27,6 @@ pub struct World {
     nit: PathBuf,
     mux_server: String,
     daemon: Child,
-    pub repo: PathBuf,
 }
 
 /// Wait until `f` gives something.
@@ -72,6 +71,7 @@ impl World {
         git(&repo, &["init", "-q", "-b", "main"]);
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-qm", "first"]);
+        git(&repo, &["remote", "add", "origin", APP_ORIGIN]);
 
         let mut world = Self {
             daemon: Command::new("true").spawn().unwrap(),
@@ -79,7 +79,6 @@ impl World {
             root,
             nit,
             mux_server,
-            repo,
         };
         world.daemon = world
             .command("serve")
@@ -91,8 +90,11 @@ impl World {
             world.try_rpc("server_info", json!({})).ok()
         });
         world.nit(&["config", "agent", "setup"]);
-        let repo = world.repo.display().to_string();
-        world.nit(&["repo", "add", "app", &repo]);
+        // The daemon registers the repo the config declares.
+        eventually("the repo `app` is registered", || {
+            let ls = world.try_rpc("repo_ls", json!({})).ok()?;
+            (ls["repos"][0]["name"] == "app").then_some(())
+        });
         world
     }
 
@@ -318,6 +320,66 @@ impl World {
         thread["id"].as_str().unwrap().to_string()
     }
 
+    /// The repo's own checkout, where nit never works.
+    pub fn main_checkout(&self) -> PathBuf {
+        self.root.join("app")
+    }
+
+    /// A worktree of the repo made by hand, outside it (`git worktree
+    /// add`), on a new branch `branch`; `None` for a detached HEAD.
+    pub fn worktree_by_hand(&self, name: &str, branch: Option<&str>) -> PathBuf {
+        let path = self.root.join(name);
+        let path_text = path.display().to_string();
+        match branch {
+            Some(branch) => git(
+                &self.main_checkout(),
+                &["worktree", "add", "-q", "-b", branch, &path_text],
+            ),
+            None => git(
+                &self.main_checkout(),
+                &["worktree", "add", "-q", "--detach", &path_text],
+            ),
+        }
+        path
+    }
+
+    /// A session had by hand in `cwd`, under the harness's config dir, as
+    /// Claude keeps one: its transcript, of one prompt.
+    pub fn session_by_hand(&self, cwd: &Path, id: &str, prompt: &str) {
+        let named: String = cwd
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let dir = self.root.join("cc/projects").join(named);
+        fs::create_dir_all(&dir).unwrap();
+        let line = json!({ "via": "start", "text": prompt });
+        fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    }
+
+    /// Another git repo, not registered with nit: one of its worktrees.
+    pub fn unregistered_worktree(&self) -> PathBuf {
+        let other = self.root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("a"), "a").unwrap();
+        git(&other, &["init", "-q", "-b", "main"]);
+        git(&other, &["add", "."]);
+        git(&other, &["commit", "-qm", "first"]);
+        let path = self.root.join("other-feat");
+        git(
+            &other,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feat",
+                &path.display().to_string(),
+            ],
+        );
+        path
+    }
+
     pub fn worktree(&self, agent: &Agent) -> PathBuf {
         PathBuf::from(self.worker(&agent.worker)["path"].as_str().unwrap())
     }
@@ -457,14 +519,21 @@ fn harness_program(root: &Path, flavor: &str) -> PathBuf {
 
 /// A config whose one agent, `mock`, runs in `harness`: flavour
 /// `flavor`'s program, config dir `cc`.
+/// The config: the harness `harness` (program `flavor`, config dir `cc`),
+/// the agent `mock` in it, and the repo `app` at `root/app`.
 fn config(root: &Path, harness: &str, flavor: &str, cc: &str) -> String {
     format!(
         "default = \"mock\"\n[harnesses.{harness}]\nprovider = \"claude-code\"\n\
-         bin = \"{}\"\nconfig_dir = \"{}\"\n[agents.mock]\nharness = \"{harness}\"\n",
+         bin = \"{}\"\nconfig_dir = \"{}\"\n[agents.mock]\nharness = \"{harness}\"\n\
+         [repos.app]\norigin = \"{APP_ORIGIN}\"\npath = \"{}\"\n",
         root.join(format!("agent-{flavor}")).display(),
-        root.join(cc).display()
+        root.join(cc).display(),
+        root.join("app").display()
     )
 }
+
+/// Where the repo `app` is a checkout of.
+const APP_ORIGIN: &str = "https://example.com/test/app";
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")

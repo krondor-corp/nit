@@ -17,7 +17,7 @@ use std::process::Command;
 
 use super::setup::Setup;
 use super::{Checkout, WORKTREES_DIR};
-use crate::git::{git_ok, GitError};
+use crate::git::{git, git_ok, GitError};
 use crate::names::Branch;
 
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +34,10 @@ pub enum CheckoutError {
     CheckedOutElsewhere { branch: String, path: PathBuf },
     #[error("no nit worktree for '{0}'")]
     NotFound(String),
+    #[error("{0} is the repo's main checkout: nit works only in a worktree of its own")]
+    MainCheckout(PathBuf),
+    #[error("{0} has a detached HEAD: a worker is on a branch, so check one out there first")]
+    Detached(PathBuf),
     #[error("base '{0}' does not exist: pass --base, or set the repo's `base` in the config")]
     UnknownBase(String),
     #[error("{path}: {error}")]
@@ -60,8 +64,9 @@ pub struct GitWorktree {
     pub branch: Option<String>,
     /// The commit it is on, abbreviated.
     pub head: String,
-    /// Whether nit made it (it lives under `.nit/`). The main checkout and
-    /// worktrees made by hand elsewhere are listed but never removed.
+    /// Whether nit made it (it lives under `.nit/`). One made elsewhere
+    /// is nit's only once it is given to nit (`nit worktree attach`); the
+    /// main checkout never is.
     pub managed: bool,
 }
 
@@ -85,6 +90,17 @@ pub struct CreateOptions {
     pub setup: Setup,
     /// Skip the copy and `on_create` steps.
     pub no_setup: bool,
+}
+
+/// A worktree nit did not make, found at a path: see
+/// [`Checkout::worktree_at`].
+#[derive(Debug, Clone)]
+pub struct Stray {
+    /// The repo it is a worktree of.
+    pub checkout: Checkout,
+    /// Its top directory.
+    pub path: PathBuf,
+    pub branch: Branch,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,11 +266,39 @@ impl Checkout {
         Ok(worktrees)
     }
 
-    /// The nit worktree for `branch`.
+    /// The worktree at `dir`, made outside nit, as it would be given to
+    /// it: its repo, where its top is, and its branch. Refused: a
+    /// directory in no repo, the repo's main checkout (nit removes a
+    /// worktree when its work ends, and never a checkout), and a detached
+    /// HEAD.
+    pub fn worktree_at(dir: &Path) -> Result<Stray, CheckoutError> {
+        let checkout = Self::discover(dir)?;
+        let top = PathBuf::from(git(dir, &["rev-parse", "--show-toplevel"])?);
+        let main = match (fs::canonicalize(&top), fs::canonicalize(checkout.root())) {
+            (Ok(top), Ok(root)) => top == root,
+            _ => top == checkout.root(),
+        };
+        if main {
+            return Err(CheckoutError::MainCheckout(top));
+        }
+        let Ok(name) = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]) else {
+            return Err(CheckoutError::Detached(top));
+        };
+        let branch = Branch::parse(&name).map_err(|_| CheckoutError::InvalidBranch(name))?;
+        Ok(Stray {
+            checkout,
+            path: top,
+            branch,
+        })
+    }
+
+    /// The worktree for `branch`: one nit made, or one it was given.
+    /// Never the main checkout, which git lists first.
     fn find_worktree(&self, branch: &str) -> Result<GitWorktree, CheckoutError> {
         self.worktrees()?
             .into_iter()
-            .find(|w| w.managed && w.branch.as_deref() == Some(branch))
+            .skip(1)
+            .find(|w| w.branch.as_deref() == Some(branch))
             .ok_or_else(|| CheckoutError::NotFound(branch.to_string()))
     }
 

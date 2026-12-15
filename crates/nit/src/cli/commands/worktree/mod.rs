@@ -5,6 +5,7 @@
 //! `--repo` names a registered repo. Without it the repo is the one the
 //! current directory is in.
 
+pub mod attach;
 pub mod create;
 pub mod ls;
 pub mod path;
@@ -19,7 +20,7 @@ use crate::cli::client::ClientError;
 use crate::cli::op::{LogSink, Op, Render};
 use crate::context::{AppCtx, ContextError};
 
-/// The worktrees nit tracks: make, list, remove
+/// The worktrees nit tracks: make, attach, list, remove
 #[derive(Args, Debug, Clone)]
 pub struct Worktree {
     #[command(subcommand)]
@@ -30,6 +31,8 @@ crate::command_enum! {
     /// Make a worktree for a branch (new, existing, or on the remote)
     #[command(visible_alias = "new")]
     (Create, create::Create),
+    /// Track a worktree made outside nit, where it is, with no agent in it
+    (Attach, attach::Attach),
     /// List the worktrees nit tracks, in every repo
     #[command(visible_alias = "list")]
     (Ls, ls::Ls),

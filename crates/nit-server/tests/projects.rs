@@ -26,18 +26,19 @@ const RULES: &str = "\
 [rules.hard]\nagent = \"claude\"\nlabels = [\"hard\"]\n";
 
 /// A server whose Linear holds `issues`, with the repo `app` registered
-/// and this config, after its harness.
+/// and this config, after its harness. Its job workers are not started:
+/// the only pickup that runs is the test's own, never one a filing
+/// queued.
 async fn with(issues: Vec<Value>, config: &str) -> Server {
     let url = linear(json!(issues), json!([])).await;
-    let server = Server::with_linear_key(&url, Some(LINEAR_KEY)).await;
+    let server = Server::with_linear_key_idle(&url, Some(LINEAR_KEY)).await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     let bin = server.harness("agent", "9.9.9");
     let settings = server.claude_dir();
+    let profile = server.profile("KRO");
     server.agents(&format!(
-        "[harnesses.claude]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n\
+        "{profile}[harnesses.claude]\nprovider = \"claude-code\"\nbin = \"{bin}\"\n\
          config_dir = \"{settings}\"\n{RULES}{config}"
     ));
     server
@@ -98,11 +99,7 @@ async fn an_issue_is_filed_for_a_project_whose_repo_is_not_on_this_machine() {
         assert!(found["error"].is_null(), "{found}");
         assert_eq!(found["issues"], json!([]), "{found}");
     }
-    let acted = Survey::take(&server.state)
-        .await
-        .unwrap()
-        .act(&server.state)
-        .await;
+    let acted = Survey::pick_up(&server.state).await.unwrap();
     assert!(acted.started.is_empty() && acted.failed.is_empty());
 
     // Its issues are still there to be read.
@@ -171,26 +168,20 @@ async fn two_projects_feed_one_repo_each_with_its_own_rules() {
     let error = reply["error"]["message"].as_str().unwrap_or_default();
     assert!(error.contains("has no pickup rule `bot`"), "{reply}");
 
-    // Pickup starts each in the one repo.
-    let acted = Survey::take(&server.state)
-        .await
+    // Pickup starts each in the one repo. Filing for a rule queued a
+    // pickup of its own, which may have started some of them first.
+    let acted = Survey::pick_up(&server.state).await.unwrap();
+    assert!(acted.failed.is_empty(), "{:?}", acted.failed);
+    let listed = server.ok("worktree_ls", json!({ "repo": "app" })).await;
+    let mut picked: Vec<&str> = listed["worktrees"]
+        .as_array()
         .unwrap()
-        .act(&server.state)
-        .await;
-    let mut started: Vec<String> = acted
-        .started
         .iter()
-        .map(|s| format!("{} in {}", s.issue, s.repo))
+        .filter(|w| w["picked_up"] == true)
+        .map(|w| w["issue"].as_str().unwrap())
         .collect();
-    started.sort();
-    assert_eq!(
-        started,
-        [
-            format!("{id} in app"),
-            "KRO-2 in app".to_string(),
-            "KRO-4 in app".to_string()
-        ]
-    );
+    picked.sort();
+    assert_eq!(picked, [id, "KRO-2", "KRO-4"], "{listed}");
 }
 
 #[tokio::test]
@@ -205,9 +196,7 @@ async fn a_profile_wide_pickup_applies_to_a_project_that_sets_none() {
     .await;
     let server = Server::with_linear_key(&url, None).await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     let key = server.dir.path().join("linear-key");
     fs::write(&key, format!("{LINEAR_KEY}\n")).unwrap();
     let bin = server.harness("agent", "9.9.9");
