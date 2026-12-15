@@ -35,7 +35,7 @@ impl Secrets {
     }
 
     /// The secrets the daemon knows of for `worker`: its harness's key,
-    /// as its environment file has it, and every Linear key. One that
+    /// as its environment file has it, and every profile's Linear key. One that
     /// can't be read now is not known.
     pub async fn known(worker: &Worktree, state: &AppState) -> Self {
         let mut values = Vec::new();
@@ -44,9 +44,8 @@ impl Secrets {
                 values.push(key);
             }
         }
-        values.extend(state.environment.linear_key.clone());
         if let Ok(config) = state.config().await {
-            let files = config.profiles().iter().filter_map(|p| p.key_file());
+            let files = config.profiles().iter().map(|p| p.key_file());
             values.extend(files.filter_map(|file| fs::read_to_string(file).ok()));
         }
         Self::new(values)

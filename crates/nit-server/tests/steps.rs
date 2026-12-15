@@ -11,9 +11,7 @@ use common::Server;
 async fn with_repo(linear_key: &str) -> Server {
     let server = Server::with_linear_key("http://127.0.0.1:9/graphql", Some(linear_key)).await;
     let path = server.git_repo("app");
-    server
-        .ok("repo_add", json!({ "name": "app", "path": path }))
-        .await;
+    server.register("app", &path).await;
     server
 }
 
