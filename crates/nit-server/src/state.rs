@@ -21,6 +21,7 @@ use crate::mux::Multiplexer;
 use crate::repos::Declarations;
 use crate::server::http::mcp::McpServer;
 use crate::server::procedures::{self, ProcedureRegistry};
+use crate::steps::Reading;
 use crate::tasks::TaskProducer;
 
 /// NOTE(canonical): the procedures an agent is offered as MCP tools.
@@ -62,6 +63,8 @@ pub struct AppState {
     /// Held by a pickup from its survey to its last spawn, so two never
     /// overlap (see [`crate::pickup::Survey::pick_up`]).
     pub picking_up: Arc<Mutex<()>>,
+    /// Held while a worker's transcript is read, one reader at a time.
+    pub reading: Reading,
     /// How each repo the config declares stands.
     pub declared: Declarations,
     /// Every procedure, served raw over `/rpc`.
@@ -89,6 +92,7 @@ impl AppState {
             mux,
             stop: Arc::new(Notify::new()),
             picking_up: Arc::new(Mutex::new(())),
+            reading: Reading::default(),
             declared: Declarations::default(),
             procedures,
             mcp,

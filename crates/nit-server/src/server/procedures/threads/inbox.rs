@@ -32,7 +32,7 @@ impl Procedure for Inbox {
         }
         let mut stopped = Vec::new();
         for mut worktree in Worktree::ls(db).await? {
-            worktree.observe(ctx.state.mux.as_ref(), db).await;
+            worktree.observe(ctx.state).await;
             if matches!(
                 worktree.state(),
                 WorktreeState::Exited | WorktreeState::Failed
