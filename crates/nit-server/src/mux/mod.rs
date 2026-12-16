@@ -1,9 +1,9 @@
 //! The multiplexer contract: start a session, type into it, tell if it's
-//! alive, end it, and say how a person gets into it.
+//! alive (or list those that are), end it, and say how a person gets into it.
 //!
 //! nit does not carry terminals. A worker's agent runs in a session of a
 //! multiplexer that is already good at being reached from elsewhere; nit
-//! only needs these five things from it.
+//! only needs these things from it.
 //!
 //! NOTE(canonical): everything nit asks of a multiplexer is a method on
 //! [`Multiplexer`]. Supporting another one is another impl, chosen in
@@ -82,6 +82,10 @@ pub trait Multiplexer: Send + Sync {
     /// Whether the session still exists. A session ends when its command
     /// does.
     async fn alive(&self, session: &str) -> Result<bool, MuxError>;
+
+    /// Every session there is now, as [`start`](Self::start) named it:
+    /// one listing, for looking at every worker at once.
+    async fn running(&self) -> Result<Vec<String>, MuxError>;
 
     /// End the session. Ending one that is already gone is not an error.
     async fn kill(&self, session: &str) -> Result<(), MuxError>;

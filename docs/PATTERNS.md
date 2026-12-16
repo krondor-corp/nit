@@ -159,7 +159,12 @@ then) and its session in the harness.
   it (`Worktree::want_agent`), without running its setup again.
 - **Only one request for a branch wins**: the unique constraint decides.
 - **The checkout is made by `nit-core`** (`Checkout::add_worktree`).
-- **Liveness is asked when a worktree is read** (`Worktree::observe`).
+- **Liveness is asked every few seconds, and when worktrees are read**
+  (`Worktree::observe_running`: one multiplexer listing for every
+  running worker), and before a delivery or an open (`Worktree::observe`).
+- **A change is said once it is committed** (`changes.rs`): a worktree
+  or thread that was written says so as it reads itself back, and
+  `GET /events` passes it on. Clients read again with procedures.
 - **A session is told where to report and which worker it is**
   (`SessionFiles`): the socket, its id, and its system prompt, in files
   it reads as it starts.

@@ -20,6 +20,7 @@ nit-server = { path = "crates/nit-server" }
 # Async runtime (server only — the CLI and nit-core are synchronous)
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "fs"] }
 async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }

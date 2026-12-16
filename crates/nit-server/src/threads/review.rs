@@ -4,6 +4,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use nit_api::events::Change;
 use nit_api::reviews::ReviewState;
 use nit_core::names::{Branch, RepoName};
 
@@ -85,7 +86,11 @@ impl Review {
         .execute(&**db)
         .await;
         match inserted {
-            Ok(_) => Self::by_id(id, db).await,
+            Ok(_) => {
+                let review = Self::by_id(id, db).await?;
+                review.say_changed(db);
+                Ok(review)
+            }
             // Another start got there first: that one is the open review.
             Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
                 Self::find_open(worktree.id(), db)
@@ -157,6 +162,7 @@ impl Review {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        self.say_changed(db);
         Ok(gone.rows_affected() as usize)
     }
 
@@ -175,6 +181,16 @@ impl Review {
             .execute(&**db)
             .await?;
         *self = Self::by_id(self.id, db).await?;
+        self.say_changed(db);
         Ok(())
+    }
+
+    /// Say its worker changed: a review is part of what a worker shows.
+    fn say_changed(&self, db: &Database) {
+        db.changes().say(Change::Worker {
+            worker: self.worktree().to_string(),
+            repo: self.repo.to_string(),
+            branch: self.branch.to_string(),
+        });
     }
 }
