@@ -3,6 +3,22 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.3.0 (2026-12-16)
+
+### Added
+
+- **breaking**: Remove the old places for Linear settings (KRO-350) (#39)
+- **worker**: Attach an existing worktree, and the Claude session in it, as a worker (KRO-359) (#38)
+- **workers**: Record each tool call of a worker's agent as a step, whole and for good (KRO-358) (#40)
+
+### Fixed
+
+- **pickup**: Overlapping pickups no longer fail each other's issues (KRO-367) (#37)
+
+### Docs
+
+- **roadmap**: Designs for live agent activity and attaching worktrees (#35)
+
 ## 0.2.1 (2026-12-11)
 
 ### Added
