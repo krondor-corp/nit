@@ -1,5 +1,6 @@
-//! [`Step`] — one thing a worker's agent did, as its hooks report it and
-//! the daemon keeps it: a prompt, a tool call, a stop.
+//! [`Step`] — one thing a worker's agent did, as its hooks report it (or
+//! its transcript says it) and the daemon keeps it: a prompt, a tool
+//! call, what it said, a stop.
 
 use std::fmt;
 use std::str::FromStr;
@@ -16,6 +17,9 @@ pub enum StepKind {
     Prompt,
     /// It called a tool.
     Tool,
+    /// It said something: its text, read from its transcript (no hook
+    /// carries it).
+    Said,
     /// It finished its turn.
     Stopped,
     /// It stopped on something only a person can answer.
@@ -47,7 +51,7 @@ pub struct Step {
     /// For a tool call: running until it ends, then ok or failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<StepStatus>,
-    /// A prompt, whole.
+    /// A prompt, or what the agent said, whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// A tool call's whole input, as the harness gave it.
@@ -103,6 +107,7 @@ impl StepKind {
         match self {
             StepKind::Prompt => "prompt",
             StepKind::Tool => "tool",
+            StepKind::Said => "said",
             StepKind::Stopped => "stopped",
             StepKind::Waiting => "waiting",
             StepKind::Compacted => "compacted",
@@ -117,6 +122,7 @@ impl FromStr for StepKind {
         match raw {
             "prompt" => Ok(StepKind::Prompt),
             "tool" => Ok(StepKind::Tool),
+            "said" => Ok(StepKind::Said),
             "stopped" => Ok(StepKind::Stopped),
             "waiting" => Ok(StepKind::Waiting),
             "compacted" => Ok(StepKind::Compacted),

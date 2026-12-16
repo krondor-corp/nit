@@ -35,7 +35,7 @@ const SUBJECT_FIELDS: &[&str] = &[
 ];
 
 /// A step of `kind` and nothing else, in `session`.
-fn bare(kind: StepKind, session: Option<String>) -> Step {
+pub(super) fn bare(kind: StepKind, session: Option<String>) -> Step {
     Step {
         kind,
         tool: None,
@@ -110,7 +110,7 @@ impl Provider {
 }
 
 /// A string that is there and not empty.
-fn text(value: &Value) -> Option<String> {
+pub(super) fn text(value: &Value) -> Option<String> {
     value.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
@@ -126,7 +126,7 @@ fn failure(hook: &Value) -> Option<Value> {
 
 /// What a tool's input is about: the first of [`SUBJECT_FIELDS`] it
 /// has, a path made relative to `cwd` where it is under it.
-fn subject_of(input: &Value, cwd: Option<&Path>) -> Option<String> {
+pub(super) fn subject_of(input: &Value, cwd: Option<&Path>) -> Option<String> {
     let found = SUBJECT_FIELDS
         .iter()
         .find_map(|field| input[field].as_str().filter(|s| !s.trim().is_empty()))?;
@@ -138,7 +138,7 @@ fn subject_of(input: &Value, cwd: Option<&Path>) -> Option<String> {
 }
 
 /// One line for showing: the first that is not blank, cut short.
-fn subject(text: &str) -> Option<String> {
+pub(super) fn subject(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let mut cut: String = line.chars().take(SUBJECT_CHARS).collect();
     if line.chars().count() > SUBJECT_CHARS {

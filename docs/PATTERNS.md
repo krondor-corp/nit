@@ -237,8 +237,8 @@ or lines of a file as they were in a snapshot.
   nit's MCP tools (`thread_ls`, `thread_get`, `thread_say`,
   `thread_close`), which
   are the same procedures you call: who is
-  calling decides who said it. Nothing is read from the agent's
-  turn or transcript.
+  calling decides who said it. No answer is read from the agent's
+  turn or transcript (its transcript is read for steps alone).
 - **How it is delivered depends on the agent** (`Delivery`): as it
   stops, by the Stop hook keeping it going; typed into its idle session;
   as the prompt its session is resumed with when that has ended. A

@@ -140,6 +140,7 @@ fn step_words(step: &StepInfo, now_ms: f64) -> Option<String> {
                 _ => Some(words),
             }
         }
+        StepKind::Said => reported.subject.clone(),
         StepKind::Prompt => Some("thinking".into()),
         StepKind::Compacted => Some("compacting".into()),
         StepKind::Stopped | StepKind::Waiting => None,

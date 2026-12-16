@@ -125,8 +125,8 @@ pub(super) fn state(worker: &WorktreeInfo) -> (&'static str, Color, String) {
 }
 
 /// What a working agent's latest step says it is doing: the tool and
-/// what it is on, and how long a call has run; `thinking` after a
-/// prompt. `None` for a step that says nothing of a turn.
+/// what it is on, and how long a call has run; the first line of what
+/// it said; `thinking` after a prompt. `None` for a step that says nothing of a turn.
 ///
 /// The web app says the same (`crates/nit-web/src/status.rs`).
 fn step_words(step: &StepInfo, now: DateTime<Utc>) -> Option<String> {
@@ -147,6 +147,7 @@ fn step_words(step: &StepInfo, now: DateTime<Utc>) -> Option<String> {
                 _ => Some(words),
             }
         }
+        StepKind::Said => reported.subject.clone(),
         StepKind::Prompt => Some("thinking".into()),
         StepKind::Compacted => Some("compacting".into()),
         StepKind::Stopped | StepKind::Waiting => None,

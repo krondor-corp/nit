@@ -15,8 +15,9 @@ use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
 use super::run::AgentRun;
 use crate::database::{Database, DbText, DbUuid};
-use crate::mux::Multiplexer;
 use crate::repos::Repo;
+use crate::state::AppState;
+use crate::steps::Transcript;
 
 /// A worktree, with its repo's name and checkout, its worker's session
 /// (the `sessions` row, if it has one) and its parent's branch joined
@@ -28,6 +29,7 @@ const SELECT: &str = r#"
            w.pr_state, w.state, w.phase, w.error,
            s.agent, s.run, s.harness_session,
            COALESCE(s.session_used, 0) AS session_used,
+           s.transcript, COALESCE(s.transcript_read, 0) AS transcript_read,
            COALESCE(s.picked_up, 0) AS picked_up,
            s.mux, s.mux_session AS session, s.activity,
            COALESCE(s.stops_held, 0) AS stops_held,
@@ -62,6 +64,10 @@ pub struct Worktree {
     run: Option<String>,
     harness_session: Option<String>,
     session_used: bool,
+    /// Where its harness keeps the session's transcript, as its hooks
+    /// said, and how many bytes of it have been read.
+    transcript: Option<String>,
+    transcript_read: i64,
     picked_up: bool,
     mux: Option<String>,
     session: Option<String>,
@@ -285,6 +291,49 @@ impl Worktree {
     }
 
     /// Whether pickup started its agent, by a rule, and not a person.
+    /// Where its harness keeps its session's transcript, when a hook has
+    /// said.
+    pub fn transcript(&self) -> Option<&Path> {
+        self.transcript.as_deref().map(Path::new)
+    }
+
+    /// How many bytes of its transcript have been read.
+    pub fn transcript_read(&self) -> u64 {
+        u64::try_from(self.transcript_read).unwrap_or(0)
+    }
+
+    /// Its session's transcript is at `path`: read from its start, if it
+    /// is not the one it was.
+    pub async fn set_transcript(&mut self, path: &str, db: &Database) -> Result<(), sqlx::Error> {
+        if self.transcript.as_deref() == Some(path) {
+            return Ok(());
+        }
+        sqlx::query(
+            "UPDATE sessions SET transcript = ?, transcript_read = 0 WHERE worktree_id = ?",
+        )
+        .bind(path)
+        .bind(self.id)
+        .execute(&**db)
+        .await?;
+        self.reload(db).await
+    }
+
+    /// Its transcript has been read to `read` bytes.
+    pub async fn read_transcript_to(
+        &mut self,
+        read: u64,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        let read = i64::try_from(read).unwrap_or(i64::MAX);
+        sqlx::query("UPDATE sessions SET transcript_read = ? WHERE worktree_id = ?")
+            .bind(read)
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
+        self.transcript_read = read;
+        Ok(())
+    }
+
     pub fn picked_up(&self) -> bool {
         self.picked_up
     }
@@ -787,10 +836,11 @@ impl Worktree {
     }
 
     /// Look at a running worker's session, and record it as exited if it
-    /// is gone. Asked when the worktree is read, not on a timer: nothing
-    /// here can go stale. A multiplexer that can't be asked changes
-    /// nothing.
-    pub async fn observe(&mut self, mux: &dyn Multiplexer, db: &Database) {
+    /// is gone: its transcript is then kept. Asked when the worktree is
+    /// read, not on a timer: nothing here can go stale. A multiplexer
+    /// that can't be asked changes nothing.
+    pub async fn observe(&mut self, state: &AppState) {
+        let (mux, db) = (state.mux.as_ref(), &state.db);
         if self.state() != WorktreeState::Running || self.mux() != Some(mux.name()) {
             return;
         }
@@ -816,8 +866,9 @@ impl Worktree {
                         .await?;
                     self.reload(db).await
                 };
-                if let Err(e) = marked.await {
-                    tracing::warn!("could not record {} as exited: {e}", self.label());
+                match marked.await {
+                    Ok(()) => Transcript::keep(self, state).await,
+                    Err(e) => tracing::warn!("could not record {} as exited: {e}", self.label()),
                 }
             }
             Err(e) => tracing::warn!("could not ask {} about {session}: {e}", mux.name()),

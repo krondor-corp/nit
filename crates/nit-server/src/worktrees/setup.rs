@@ -22,6 +22,7 @@ use super::session::SessionFiles;
 use super::worktree::Worktree;
 use crate::mux::Launch;
 use crate::state::AppState;
+use crate::steps::Transcript;
 use crate::tasks::SetUpWorktree;
 
 /// What a worktree is being set up for.
@@ -379,6 +380,8 @@ impl Worktree {
                     .map_err(|e| RemoveError::Session(e.to_string()))?;
             }
         }
+        // Its session is over: its transcript is kept.
+        Transcript::keep(&mut self.clone(), state).await;
         if self.path().is_some() {
             let root = self.repo_path().to_path_buf();
             let branch = self.branch().clone();
@@ -397,6 +400,7 @@ impl Worktree {
                 Err(e) => return Err(RemoveError::Checkout(e.to_string())),
             }
         }
+        Transcript::forget(&self, state);
         SessionFiles::of(&self, state).remove();
         // Its snapshots are kept: its threads' diffs are drawn from them.
         // `repo_prune` lets them go.

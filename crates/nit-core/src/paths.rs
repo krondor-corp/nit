@@ -171,6 +171,13 @@ impl AppPaths {
         self.data.join("workers")
     }
 
+    /// `transcripts/`: each worker's sessions' transcripts, as their
+    /// harness wrote them, kept when a session ends
+    /// (`transcripts/<worker>/<session>.jsonl`).
+    pub fn transcripts_dir(&self) -> PathBuf {
+        self.data.join("transcripts")
+    }
+
     // ── socket ──
 
     /// The unix socket the daemon listens on and commands call.

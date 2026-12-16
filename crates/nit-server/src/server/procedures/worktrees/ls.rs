@@ -48,7 +48,7 @@ impl Procedure for WorktreeLs {
         }
         let mut listed = Vec::new();
         for worktree in &mut worktrees {
-            worktree.observe(ctx.state.mux.as_ref(), db).await;
+            worktree.observe(ctx.state).await;
             let mut info = WorktreeInfo::from(&*worktree);
             if self.agents {
                 info.last_commit = last_commit(worktree, ctx).await;
