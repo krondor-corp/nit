@@ -26,6 +26,11 @@ pub struct WorkerReport {
     /// the step its start began, matched by `tool_use_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<Step>,
+    /// Where its harness keeps the session's transcript, when it keeps
+    /// one nit reads: what the agent said is read from it, and it is
+    /// kept when the session ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<String>,
 }
 
 impl Method for WorkerReport {
