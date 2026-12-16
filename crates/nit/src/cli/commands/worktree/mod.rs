@@ -189,6 +189,7 @@ mod tests {
             pr_mode: PrMode::Ready,
             pr: None,
             last_commit: None,
+            step: None,
             created_at: String::new(),
             updated_at: String::new(),
         }

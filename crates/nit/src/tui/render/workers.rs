@@ -2,7 +2,8 @@
 //! as a card. Its branch and issue; its state; what the agent is on and
 //! what waits; its PR; the last commit its branch added.
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use nit_api::workers::{StepInfo, StepKind, StepStatus};
 use nit_api::worktrees::{Activity, WorktreeInfo, WorktreeState};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -102,17 +103,62 @@ fn card(worker: &WorktreeInfo, tally: &Tally, width: usize) -> Vec<Line<'static>
     ]
 }
 
-/// The state's glyph, colour and words: `● working`, `◌ exited`.
+/// The state's glyph, colour and words: `● working`, `◌ exited`; for a
+/// working agent, its latest step: `● Bash make check · 40s`.
 pub(super) fn state(worker: &WorktreeInfo) -> (&'static str, Color, String) {
     let colour = palette::worker(worker.state);
     match (worker.state, worker.activity) {
-        (WorktreeState::Running, Some(Activity::Working)) => ("●", colour, "working".into()),
+        (WorktreeState::Running, Some(Activity::Working)) => {
+            let doing = worker
+                .step
+                .as_ref()
+                .and_then(|step| step_words(step, Utc::now()));
+            ("●", colour, doing.unwrap_or_else(|| "working".into()))
+        }
         (WorktreeState::Running, Some(Activity::Waiting)) => {
             ("●", palette::FAILED, "waiting on you".into())
         }
         (WorktreeState::Running, _) => ("○", colour, "idle".into()),
         (WorktreeState::Exited, _) => ("◌", colour, "exited".into()),
         (state, _) => ("◌", colour, state.to_string()),
+    }
+}
+
+/// What a working agent's latest step says it is doing: the tool and
+/// what it is on, and how long a call has run; `thinking` after a
+/// prompt. `None` for a step that says nothing of a turn.
+///
+/// The web app says the same (`crates/nit-web/src/status.rs`).
+fn step_words(step: &StepInfo, now: DateTime<Utc>) -> Option<String> {
+    let reported = &step.step;
+    match reported.kind {
+        StepKind::Tool => {
+            let mut words = reported.tool.clone().unwrap_or_else(|| "a tool".into());
+            if let Some(subject) = &reported.subject {
+                words = format!("{words} {subject}");
+            }
+            match reported.status {
+                Some(StepStatus::Running) => {
+                    let at = DateTime::parse_from_rfc3339(&step.at).ok()?;
+                    let seconds = (now - at.with_timezone(&Utc)).num_seconds().max(0);
+                    Some(format!("{words} · {}", for_how_long(seconds)))
+                }
+                Some(StepStatus::Failed) => Some(format!("{words} · failed")),
+                _ => Some(words),
+            }
+        }
+        StepKind::Prompt => Some("thinking".into()),
+        StepKind::Compacted => Some("compacting".into()),
+        StepKind::Stopped | StepKind::Waiting => None,
+    }
+}
+
+/// `40s`, `3m`, `2h`.
+fn for_how_long(seconds: i64) -> String {
+    match seconds {
+        ..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
     }
 }
 
@@ -124,4 +170,40 @@ fn spread(left: Vec<Span<'static>>, right: String, width: usize) -> Line<'static
     spans.push(Span::raw(" ".repeat(room.max(1))));
     spans.push(Span::styled(right, palette::DIM));
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn step(fields: serde_json::Value) -> StepInfo {
+        let mut step = json!({ "seq": 1, "at": "2026-12-14T12:00:00Z" });
+        step.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        serde_json::from_value(step).unwrap()
+    }
+
+    #[test]
+    fn a_working_agent_is_shown_by_its_latest_step() {
+        let now: DateTime<Utc> = "2026-12-14T12:00:40Z".parse().unwrap();
+        let running = step(json!({
+            "kind": "tool", "tool": "Bash", "subject": "make check", "status": "running",
+        }));
+        assert_eq!(
+            step_words(&running, now).as_deref(),
+            Some("Bash make check · 40s")
+        );
+        let failed = step(json!({ "kind": "tool", "tool": "Bash", "status": "failed" }));
+        assert_eq!(step_words(&failed, now).as_deref(), Some("Bash · failed"));
+        let ok = step(json!({
+            "kind": "tool", "tool": "Edit", "subject": "src/a.rs", "status": "ok",
+        }));
+        assert_eq!(step_words(&ok, now).as_deref(), Some("Edit src/a.rs"));
+        let prompt = step(json!({ "kind": "prompt", "text": "go" }));
+        assert_eq!(step_words(&prompt, now).as_deref(), Some("thinking"));
+        assert_eq!(step_words(&step(json!({ "kind": "stopped" })), now), None);
+    }
 }

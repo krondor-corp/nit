@@ -66,6 +66,7 @@ mod profile;
 mod project;
 mod removed;
 mod repo;
+mod step;
 mod system_prompt;
 mod template;
 
@@ -96,6 +97,7 @@ pub use project::Project;
 use project::ProjectEntry;
 pub use repo::RepoConfig;
 use repo::RepoEntry;
+
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
 

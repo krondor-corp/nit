@@ -4,6 +4,7 @@
 //! clients use holds them.
 
 use nit_api::threads::{ThreadInfo, ThreadState};
+use nit_api::workers::{StepInfo, StepKind, StepStatus};
 use nit_api::worktrees::{Activity, WorktreeInfo, WorktreeState};
 
 /// Where a thread is, as you want to know it.
@@ -98,14 +99,59 @@ impl Group {
     }
 }
 
-/// A worker's state, in words, and the CSS class it is shown with.
+/// A worker's state, in words, and the CSS class it is shown with; for
+/// a working agent, its latest step: `Bash make check · 40s`.
 pub fn worker(worker: &WorktreeInfo) -> (String, &'static str) {
     match (worker.state, worker.activity) {
-        (WorktreeState::Running, Some(Activity::Working)) => ("working".into(), "tone-busy"),
+        (WorktreeState::Running, Some(Activity::Working)) => {
+            let doing = worker
+                .step
+                .as_ref()
+                .and_then(|step| step_words(step, js_sys::Date::now()));
+            (doing.unwrap_or_else(|| "working".into()), "tone-busy")
+        }
         (WorktreeState::Running, Some(Activity::Waiting)) => ("waiting on you".into(), "tone-you"),
         (WorktreeState::Running, _) => ("idle".into(), "tone-wait"),
         (WorktreeState::Failed, _) => ("failed".into(), "tone-bad"),
         (state, _) => (state.to_string(), "tone-done"),
+    }
+}
+
+/// What a working agent's latest step says it is doing (as the TUI's
+/// `render/workers.rs` says it), `now` in milliseconds since the epoch.
+fn step_words(step: &StepInfo, now_ms: f64) -> Option<String> {
+    let reported = &step.step;
+    match reported.kind {
+        StepKind::Tool => {
+            let mut words = reported.tool.clone().unwrap_or_else(|| "a tool".into());
+            if let Some(subject) = &reported.subject {
+                words = format!("{words} {subject}");
+            }
+            match reported.status {
+                Some(StepStatus::Running) => {
+                    let at = js_sys::Date::parse(&step.at);
+                    if at.is_nan() {
+                        return Some(words);
+                    }
+                    let seconds = ((now_ms - at) / 1000.0).max(0.0) as u64;
+                    Some(format!("{words} · {}", for_how_long(seconds)))
+                }
+                Some(StepStatus::Failed) => Some(format!("{words} · failed")),
+                _ => Some(words),
+            }
+        }
+        StepKind::Prompt => Some("thinking".into()),
+        StepKind::Compacted => Some("compacting".into()),
+        StepKind::Stopped | StepKind::Waiting => None,
+    }
+}
+
+/// `40s`, `3m`, `2h`.
+fn for_how_long(seconds: u64) -> String {
+    match seconds {
+        0..=59 => format!("{seconds}s"),
+        60..=3599 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
     }
 }
 

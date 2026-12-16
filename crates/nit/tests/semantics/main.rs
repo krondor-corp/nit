@@ -101,6 +101,7 @@ tests![
     an_agent_cannot_answer_another_worker_s_thread,
     an_agent_lists_only_its_own_worker_s_threads,
     a_nudge_is_the_next_message_in_the_task_and_is_answered_there,
+    an_agent_s_prompts_and_tool_calls_are_kept_as_steps,
     a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is,
     a_new_agent_is_started_in_a_worktree_given_to_nit,
     nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_session_it_cannot_resume,
@@ -625,6 +626,49 @@ fn a_nudge_is_the_next_message_in_the_task_and_is_answered_there() {
     let messages = world.thread(&task)["messages"].clone();
     assert_eq!(messages.as_array().unwrap().len(), 4, "{messages}");
     assert_eq!(messages[2]["body"], "also negatives");
+}
+
+fn an_agent_s_prompts_and_tool_calls_are_kept_as_steps() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let out = agent.sh("echo hello\necho again");
+    assert_eq!(out, "hello\nagain\n");
+    assert!(agent.try_sh("exit 3").is_err());
+    agent.call("thread_ls", json!({})).unwrap();
+
+    let read = world.rpc("worker_steps", json!({ "repo": "app", "branch": "feat" }));
+    let steps = read["steps"].as_array().unwrap();
+    let seen: Vec<(String, String, String)> = steps
+        .iter()
+        .map(|s| {
+            let word = |field: &str| s[field].as_str().unwrap_or("").to_string();
+            (word("kind"), word("tool"), word("status"))
+        })
+        .collect();
+    let seen: Vec<(&str, &str, &str)> = seen
+        .iter()
+        .map(|(k, t, s)| (k.as_str(), t.as_str(), s.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("prompt", "", ""),
+            ("tool", "Bash", "ok"),
+            ("tool", "Bash", "failed"),
+            ("tool", "mcp__nit__thread_ls", "ok"),
+        ],
+        "{read}"
+    );
+    assert!(steps[0]["text"].as_str().unwrap().starts_with("go"));
+    let echo = &steps[1];
+    assert_eq!(echo["subject"], "echo hello");
+    assert_eq!(echo["input"]["command"], "echo hello\necho again");
+    assert_eq!(echo["output"]["stdout"], "hello\nagain\n");
+    assert_eq!(steps[2]["subject"], "exit 3");
+
+    // The card shows the last of them.
+    let card = world.worker(&agent.worker);
+    assert_eq!(card["step"]["tool"], "mcp__nit__thread_ls", "{card}");
 }
 
 fn a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is() {

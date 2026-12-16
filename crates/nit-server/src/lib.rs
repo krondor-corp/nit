@@ -15,6 +15,7 @@
 //! * [`mux`]: what nit asks of a terminal multiplexer.
 //! * [`runtime`]: long-running services and graceful shutdown.
 //! * [`tasks`]: background jobs; [`scheduler`]: when the periodic ones run.
+//! * [`steps`]: what a worker's agent did, kept for good.
 //! * [`state`]: the handle every handler shares.
 //! * [`server`]: HTTP (`/rpc`, `/mcp`) and the procedures behind it.
 
@@ -32,6 +33,7 @@ pub mod runtime;
 pub mod scheduler;
 pub mod server;
 pub mod state;
+pub mod steps;
 pub mod tasks;
 pub mod threads;
 pub mod worktrees;

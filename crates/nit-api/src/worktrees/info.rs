@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::activity::Activity;
 use super::phase::Phase;
 use super::state::WorktreeState;
-use crate::workers::PrMode;
+use crate::workers::{PrMode, StepInfo};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorktreeInfo {
@@ -71,6 +71,11 @@ pub struct WorktreeInfo {
     /// workers are listed (`worktree_ls` with `agents`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_commit: Option<CommitInfo>,
+    /// The last thing its agent did, when workers are listed
+    /// (`worktree_ls` with `agents`): without its input and output, which
+    /// `worker_steps` gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<StepInfo>,
     /// RFC 3339.
     pub created_at: String,
     /// RFC 3339.

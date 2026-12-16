@@ -4,11 +4,13 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tokio::task::spawn_blocking;
 
+use nit_api::workers::StepInfo;
 use nit_api::worktrees::{CommitInfo, WorktreeInfo, WorktreeLsOutput};
 use nit_core::checkout::{Checkout, Commit};
 
 use crate::server::procedures::repos::RepoRef;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
+use crate::steps::Step;
 use crate::worktrees::Worktree;
 
 pub use nit_api::worktrees::WorktreeLs;
@@ -19,7 +21,8 @@ impl Procedure for WorktreeLs {
         "Lists the worktrees nit tracks (one repo's with `repo`; only those with an agent, the \
          workers, with `agents`): each one's branch, state (starting, ready, running, failed, \
          exited), where it is, and for a worker its agent, what the agent last reported doing \
-         (working, idle, waiting on a person) and its multiplexer session. A failed one \
+         (working, idle, waiting on a person), the last step it took, and its multiplexer \
+         session. A failed one \
          carries the phase that failed and what was said."
     }
 
@@ -49,6 +52,11 @@ impl Procedure for WorktreeLs {
             let mut info = WorktreeInfo::from(&*worktree);
             if self.agents {
                 info.last_commit = last_commit(worktree, ctx).await;
+                info.step = Step::latest(worktree.id(), db)
+                    .await
+                    .map_err(ProcedureError::internal)?
+                    .as_ref()
+                    .map(StepInfo::from);
             }
             listed.push(info);
         }

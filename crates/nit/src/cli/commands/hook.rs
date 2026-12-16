@@ -4,6 +4,11 @@
 //! It must never get in an agent's way: outside a worker's session it
 //! does nothing, and it succeeds whatever the server says.
 //!
+//! What its harness gave it on its input is read as a step (a prompt, a
+//! tool call, a stop) and reported with it. A tool waits for the hook
+//! that reports its start, so that report gives up fast on a slow daemon:
+//! the step is lost, the agent is not held up.
+//!
 //! When the agent is stopping and the daemon says it may not yet (it has
 //! threads to answer, or new ones to take up), the hook prints the
 //! harness's answer for that on stdout, and the agent carries on. Each
@@ -13,15 +18,23 @@ use std::convert::Infallible;
 use std::env;
 use std::fmt;
 use std::io;
+use std::time::Duration;
 
 use clap::{Args, ValueEnum};
-use nit_api::workers::{WorkerPrompt, WorkerReport};
+use nit_api::workers::{Step, StepKind, WorkerPrompt, WorkerReport};
 use nit_api::worktrees::Activity;
 use nit_core::config::{Provider, WORKER_ENV};
 use serde_json::Value;
 
 use crate::cli::op::Op;
 use crate::context::{AppCtx, Ctx};
+
+/// How long a tool call's report may take before the hook gives up on
+/// it: the tool waits for it.
+const TOOL_REPORT: Duration = Duration::from_secs(2);
+/// How long any other report may take: the harness gives up on the hook
+/// itself after a few seconds.
+const REPORT: Duration = Duration::from_secs(5);
 
 /// Report what an agent is doing (run by its hooks, not by hand)
 #[derive(Args, Debug, Clone)]
@@ -45,14 +58,17 @@ pub enum Reported {
     Idle,
     /// Stopped on a question only a person can answer
     Waiting,
+    /// Did something that changes nothing of what it is doing: only its
+    /// step is reported
+    Step,
 }
 
 impl Reported {
-    /// What the agent is doing, to the daemon; `None` for a session
-    /// starting, which is not yet doing anything.
+    /// What the agent is doing, to the daemon: `None` for a step that
+    /// says nothing of that.
     fn activity(self) -> Option<Activity> {
         match self {
-            Reported::Started => None,
+            Reported::Started | Reported::Step => None,
             Reported::Working => Some(Activity::Working),
             Reported::Idle => Some(Activity::Idle),
             Reported::Waiting => Some(Activity::Waiting),
@@ -74,16 +90,23 @@ impl fmt::Display for HookOutput {
     }
 }
 
-impl Hook {
-    /// The session the hook ran in, when its harness names its sessions:
-    /// read from what the harness gave the hook on its input.
-    fn session(&self) -> Option<String> {
-        if !self.provider.names_sessions() {
-            return None;
-        }
-        let input = io::read_to_string(io::stdin()).ok()?;
-        let input: Value = serde_json::from_str(&input).ok()?;
-        self.provider.session_of(&input).map(str::to_string)
+/// What the harness gave the hook on its input: JSON, or nothing.
+struct Given(Value);
+
+impl Given {
+    fn read() -> Self {
+        let input = io::read_to_string(io::stdin()).unwrap_or_default();
+        Self(serde_json::from_str(&input).unwrap_or(Value::Null))
+    }
+
+    /// The session the hook ran in, when its harness names its sessions.
+    fn session(&self, provider: Provider) -> Option<String> {
+        provider.session_of(&self.0).map(str::to_string)
+    }
+
+    /// The step it describes.
+    fn step(&self, provider: Provider) -> Option<Step> {
+        provider.step_of(&self.0)
     }
 }
 
@@ -105,22 +128,31 @@ impl Op for Hook {
         };
         // A hook that failed would only be noise in the agent's session;
         // the daemon's own view of the session is the fallback.
-        let answer = match self.activity.activity() {
-            None => ctx
+        let answer = match self.activity {
+            Reported::Started => ctx
                 .client
                 .call(&WorkerPrompt { worker })
                 .ok()
                 .and_then(|told| provider.prompt_answer(&told.prompt)),
-            Some(activity) => ctx
-                .client
-                .call(&WorkerReport {
+            reported => {
+                let given = Given::read();
+                let step = given.step(provider);
+                let within = match &step {
+                    Some(step) if step.kind == StepKind::Tool => TOOL_REPORT,
+                    _ => REPORT,
+                };
+                let report = WorkerReport {
                     worker,
-                    activity,
-                    session: self.session(),
-                })
-                .ok()
-                .and_then(|report| report.hold)
-                .map(|reason| provider.hold_answer(&reason)),
+                    activity: reported.activity(),
+                    session: given.session(provider),
+                    step,
+                };
+                ctx.client
+                    .call_within(&report, within)
+                    .ok()
+                    .and_then(|report| report.hold)
+                    .map(|reason| provider.hold_answer(&reason))
+            }
         };
         Ok(HookOutput(answer.or_else(|| provider.quiet_answer())))
     }

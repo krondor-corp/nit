@@ -9,7 +9,7 @@ is silent, do what they do.
 | Crate | What | Depends on |
 |---|---|---|
 | `nit-api` | The wire: one typed contract per procedure | nothing of ours |
-| `nit-core` | What needs no daemon: names, a checkout, the config | nothing of ours |
+| `nit-core` | What needs no daemon: names, a checkout, the config | `nit-api`, for a wire type it produces |
 | `nit-server` | The daemon, as a library | `nit-api`, `nit-core` |
 | `nit` | The binary: the commands, and `nit serve` | all three |
 

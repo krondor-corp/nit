@@ -82,7 +82,7 @@ nit config agent setup            # adds nit's hooks and MCP server to every har
 nit config agent status           # current | outdated | missing, per settings file
 ```
 
-The hooks are how a worker reports what it is doing; they do nothing in a session nit didn't start. No worker starts or resumes without them.
+The hooks are how a worker reports what it is doing, and each step it takes (a prompt, a tool call with its input and output, a stop), which nit keeps; they do nothing in a session nit didn't start. No worker starts or resumes without them. After upgrading nit, run `nit config agent setup` again to install the hooks a new nit adds.
 
 ## The environment
 

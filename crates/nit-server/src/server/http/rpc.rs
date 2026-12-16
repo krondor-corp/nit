@@ -5,7 +5,7 @@
 //! CLI calls. `http::mcp` is the other surface
 //! over the same procedures.
 
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::routing::post;
 use axum::{Json, Router};
 
@@ -13,8 +13,15 @@ use super::jsonrpc::{JsonRpcRequest, JsonRpcResponse, METHOD_NOT_FOUND};
 use crate::server::procedures::{Caller, Ctx};
 use crate::state::AppState;
 
+/// The most a request may carry. A hook's report brings a tool call's
+/// input and output whole, which the daemon scrubs of secrets and then
+/// cuts (`steps::CAP`): a long log must get here to be cut.
+const MAX_REQUEST: usize = 64 * 1024 * 1024;
+
 pub fn router() -> Router<AppState> {
-    Router::new().route("/", post(handler))
+    Router::new()
+        .route("/", post(handler))
+        .layer(DefaultBodyLimit::max(MAX_REQUEST))
 }
 
 async fn handler(
