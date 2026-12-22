@@ -10,6 +10,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use nit_api::events::Change;
 use nit_api::reviews::ReviewState;
 use nit_api::threads::{Author, Outcome, Source, ThreadState};
 use nit_core::names::{Branch, CommitId, RepoName};
@@ -219,7 +220,7 @@ impl Thread {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        *self = Self::by_id(self.id, db).await?;
+        *self = Self::changed(self.id, db).await?;
         Ok(())
     }
 
@@ -301,14 +302,23 @@ impl Thread {
         )
         .await?;
         tx.commit().await?;
-        Self::by_id(id, db).await
+        Self::changed(id, db).await
     }
 
-    async fn by_id(id: DbUuid, db: &Database) -> Result<Self, sqlx::Error> {
-        sqlx::query_as(&format!("SELECT {COLUMNS} FROM threads WHERE id = ?"))
+    /// The thread `id` was written: read it back, and say it changed,
+    /// to whoever listens on `GET /events`.
+    async fn changed(id: DbUuid, db: &Database) -> Result<Self, sqlx::Error> {
+        let thread: Self = sqlx::query_as(&format!("SELECT {COLUMNS} FROM threads WHERE id = ?"))
             .bind(id)
             .fetch_one(&**db)
-            .await
+            .await?;
+        db.changes().say(Change::Thread {
+            thread: thread.id().to_string(),
+            worker: thread.worktree().map(|id| id.to_string()),
+            repo: thread.repo.to_string(),
+            branch: thread.branch.to_string(),
+        });
+        Ok(thread)
     }
 
     pub async fn find_by_id(id: Uuid, db: &Database) -> Result<Option<Self>, sqlx::Error> {
@@ -460,7 +470,7 @@ impl Thread {
         tx.commit().await?;
         let mut threads = Vec::new();
         for id in taken {
-            threads.push(Self::by_id(id, db).await?);
+            threads.push(Self::changed(id, db).await?);
         }
         Ok(threads)
     }
@@ -490,7 +500,7 @@ impl Thread {
                 .bind(self.id)
                 .execute(&**db)
                 .await?;
-            *self = Self::by_id(self.id, db).await?;
+            *self = Self::changed(self.id, db).await?;
         }
         Ok(())
     }
@@ -528,7 +538,7 @@ impl Thread {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        *self = Self::by_id(self.id, db).await?;
+        *self = Self::changed(self.id, db).await?;
         Ok(())
     }
 
@@ -567,7 +577,7 @@ impl Thread {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        *self = Self::by_id(self.id, db).await?;
+        *self = Self::changed(self.id, db).await?;
         Ok(())
     }
 
@@ -607,7 +617,7 @@ impl Thread {
         )
         .await?;
         tx.commit().await?;
-        *self = Self::by_id(self.id, db).await?;
+        *self = Self::changed(self.id, db).await?;
         Ok(())
     }
 
@@ -649,7 +659,7 @@ impl Thread {
         Self::set_in(self.id, state, unread, &mut tx).await?;
         Event::record(self.id(), Some(*from), state, by, message, &mut *tx).await?;
         tx.commit().await?;
-        *self = Self::by_id(self.id, db).await?;
+        *self = Self::changed(self.id, db).await?;
         Ok(message)
     }
 

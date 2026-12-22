@@ -7,6 +7,9 @@
 //!   [`DbText`] for any value with a text form (a name, a branch, a
 //!   state), so a model holds the checked type, not a `String`.
 //!
+//! * [`Changes`] travels with it: a model says what it wrote there, once
+//!   it is committed, for `GET /events`.
+//!
 //! Models live with their subject (`repos`, `worktrees`, `linear`), not
 //! here. The schema is `migrations/`, run when a database is opened.
 
@@ -18,19 +21,32 @@ use std::path::Path;
 
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
+use crate::changes::Changes;
+
 pub use sqlite::DatabaseSetupError;
 pub use types::{DbText, DbUuid};
 
-/// A connected, migrated SQLite pool. Derefs to [`SqlitePool`], so a
-/// query runs on `&**db`.
+/// A connected, migrated SQLite pool, and where what is written to it is
+/// said. Derefs to [`SqlitePool`], so a query runs on `&**db`.
 #[derive(Clone, Debug)]
-pub struct Database(SqlitePool);
+pub struct Database {
+    pool: SqlitePool,
+    changes: Changes,
+}
 
 impl Database {
     /// Open the database file at `path`, making it and its directory if
     /// they aren't there, and bring its schema up to date.
     pub async fn open(path: &Path) -> Result<Self, DatabaseSetupError> {
-        Ok(Self(sqlite::open(path).await?))
+        Ok(Self {
+            pool: sqlite::open(path).await?,
+            changes: Changes::default(),
+        })
+    }
+
+    /// Where a model says what it has written.
+    pub fn changes(&self) -> &Changes {
+        &self.changes
     }
 
     /// Begin a transaction that reads and then writes on what it read.
@@ -41,7 +57,7 @@ impl Database {
     /// then finds another connection has written, fails at its first
     /// write with "database is locked" however long it would wait.
     pub async fn begin_write(&self) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
-        self.0.begin_with("BEGIN IMMEDIATE").await
+        self.pool.begin_with("BEGIN IMMEDIATE").await
     }
 }
 
@@ -49,6 +65,6 @@ impl Deref for Database {
     type Target = SqlitePool;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.pool
     }
 }

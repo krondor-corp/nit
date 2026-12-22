@@ -15,7 +15,7 @@ pub mod spawn;
 pub mod step;
 pub mod steps;
 
-pub use attach::WorkerAttach;
+pub use attach::{ResumedSession, WorkerAttach, WorkerAttached};
 pub use look::{WorkerLook, WorkerLooked};
 pub use open::{WorkerOpen, WorkerOpenOutput};
 pub use pr_mode::{PrMode, PrModeParseError};

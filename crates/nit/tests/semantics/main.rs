@@ -13,12 +13,17 @@ mod mock_agent;
 mod world;
 
 use std::env;
+use std::fs;
 use std::panic;
 use std::process::{Command, ExitCode};
+use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::json;
+
+use nit_api::events::Change;
+use nit_cli::cli::client::Client;
 
 use world::{eventually, Agent, World};
 
@@ -105,6 +110,10 @@ tests![
     a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is,
     a_new_agent_is_started_in_a_worktree_given_to_nit,
     nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_session_it_cannot_resume,
+    a_worker_given_no_session_resumes_the_newest_had_there_and_says_which,
+    a_session_had_under_your_own_config_is_copied_to_the_harness_s_and_left_where_it_was,
+    nit_is_not_given_a_worktree_with_no_session_or_one_its_harness_still_runs_in,
+    a_client_listening_hears_its_worker_change_as_the_agent_exits,
 ];
 
 /// The notice an agent got names `thread`.
@@ -331,6 +340,35 @@ fn exited(world: &World, agent: &Agent) {
     eventually("the worker is seen as exited", || {
         (world.worker(&agent.worker)["state"] == "exited").then_some(())
     });
+}
+
+fn a_client_listening_hears_its_worker_change_as_the_agent_exits() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let mut changes = Client::new(&world.socket()).listen().unwrap();
+    assert_eq!(changes.next(), Some(Change::Lagged {}));
+    let (heard, hearing) = mpsc::channel();
+    thread::spawn(move || {
+        for change in changes {
+            if heard.send(change).is_err() {
+                return;
+            }
+        }
+    });
+    agent.exit();
+    // Heard as it happens (the daemon looks at running sessions on its
+    // own), and read again on hearing it.
+    let worker = json!(agent.worker);
+    loop {
+        let change = hearing
+            .recv_timeout(Duration::from_secs(15))
+            .expect("the worker's exit is heard");
+        if let Change::Worker { worker: id, .. } = &change {
+            if json!(id) == worker && world.worker(&agent.worker)["state"] == "exited" {
+                return;
+            }
+        }
+    }
 }
 
 fn a_worker_records_the_harness_and_session_it_was_started_in() {
@@ -750,8 +788,10 @@ fn nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_sessio
         "path": path, "session": "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40",
     }));
     assert!(refused.contains("has no session"), "{refused}");
-    let refused = attach(json!({ "path": path }));
-    assert!(refused.contains("give the `session`"), "{refused}");
+    let refused = attach(
+        json!({ "path": path, "session": "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40", "new": true }),
+    );
+    assert!(refused.contains("not both"), "{refused}");
 
     // Nothing of those was tracked.
     let listed = world.rpc("worktree_ls", json!({}));
@@ -760,4 +800,98 @@ fn nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_sessio
     world.rpc("worktree_attach", json!({ "path": path }));
     let refused = attach(json!({ "path": path, "new": true }));
     assert!(refused.contains("already tracks"), "{refused}");
+}
+
+fn a_worker_given_no_session_resumes_the_newest_had_there_and_says_which() {
+    let world = World::new();
+    let path = world.worktree_by_hand("by-hand", Some("feat"));
+    let older = "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40";
+    let newer = "9a1c2b3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
+    let file = world.session_by_hand(&path, older, "rename two");
+    let an_hour_ago = SystemTime::now() - Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(an_hour_ago)
+        .unwrap();
+    world.session_by_hand(&path, newer, "fix the login\nthen the logout");
+
+    let worker = world.rpc("worker_attach", json!({ "path": path }));
+    let session = &worker["session"];
+    assert_eq!(session["id"], newer, "{worker}");
+    assert_eq!(session["newest"], true, "{worker}");
+    assert_eq!(session["first_prompt"], "fix the login", "{worker}");
+    assert!(session["written_at"].is_string(), "{worker}");
+    assert!(session.get("copied_from").is_none(), "{worker}");
+    let agent = world.agent(worker["id"].as_str().unwrap());
+    agent.prompt(2);
+    let look = agent.look();
+    assert_eq!(look["session"], newer, "{look}");
+    assert_eq!(look["resumed"], true, "{look}");
+}
+
+fn a_session_had_under_your_own_config_is_copied_to_the_harness_s_and_left_where_it_was() {
+    let world = World::new();
+    // The harness has its own config dir, cc2; the person's own is cc.
+    world.switch_harness();
+    let path = world.worktree_by_hand("by-hand", Some("feat"));
+    let session = "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40";
+    let own = world.session_by_hand_in("cc", &path, session, "rename two");
+    let beside = own.with_extension("");
+    fs::create_dir_all(beside.join("subagents")).unwrap();
+    fs::write(beside.join("subagents/a.jsonl"), "{}\n").unwrap();
+
+    let out = world.nit(&["worker", "attach", path.to_str().unwrap()]);
+    assert!(out.contains(session), "{out}");
+    assert!(out.contains("rename two"), "{out}");
+    assert!(out.contains("copied from"), "{out}");
+
+    let copy = world
+        .root()
+        .join("cc2/projects")
+        .join(own.parent().unwrap().file_name().unwrap())
+        .join(format!("{session}.jsonl"));
+    assert!(copy.exists(), "not copied to {}", copy.display());
+    assert!(copy.with_extension("").join("subagents/a.jsonl").exists());
+    // A copy, not a move.
+    assert!(own.exists());
+    assert!(beside.join("subagents/a.jsonl").exists());
+
+    let listed = world.rpc("worktree_ls", json!({}));
+    let id = listed["worktrees"][0]["id"].as_str().unwrap().to_string();
+    let agent = world.agent(&id);
+    agent.prompt(2);
+    let look = agent.look();
+    assert_eq!(look["session"], session, "{look}");
+    assert_eq!(look["prompts"][0]["text"], "rename two", "{look}");
+}
+
+fn nit_is_not_given_a_worktree_with_no_session_or_one_its_harness_still_runs_in() {
+    let world = World::new();
+    let path = world.worktree_by_hand("by-hand", Some("feat"));
+    let refused = world
+        .try_rpc("worker_attach", json!({ "path": path }))
+        .unwrap_err();
+    assert!(refused.contains("no Claude Code session"), "{refused}");
+    assert!(refused.contains("looked in"), "{refused}");
+    assert!(
+        refused.contains(&world.root().join("cc/projects").display().to_string()),
+        "{refused}"
+    );
+
+    world.session_by_hand(&path, "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40", "rename two");
+    let mut own = world.program_in("claude", &path.join("src"));
+    let refused = world
+        .try_rpc("worker_attach", json!({ "path": path }))
+        .unwrap_err();
+    own.kill().unwrap();
+    own.wait().unwrap();
+    assert!(refused.contains("claude (pid"), "{refused}");
+    assert!(refused.contains("is running in"), "{refused}");
+    let listed = world.rpc("worktree_ls", json!({}));
+    assert_eq!(listed["worktrees"], json!([]), "{listed}");
+
+    // Stopped, it is given.
+    world.rpc("worker_attach", json!({ "path": path }));
 }

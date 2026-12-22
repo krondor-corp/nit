@@ -1,6 +1,7 @@
 //! A thread, as a conversation: everything said in it, and the next
 //! message. Opening it marks it seen, as the TUI does.
 
+use nit_api::events::Change;
 use nit_api::threads::{ThreadGet, ThreadInfo, ThreadSay, ThreadSeen, ThreadState};
 use wasm_bindgen_futures::spawn_local;
 use yew::prelude::*;
@@ -23,11 +24,15 @@ pub struct Props {
 pub fn thread(props: &Props) -> Html {
     let id = props.id.clone();
     let live = {
-        let id = id.clone();
-        use_live(id.clone(), move || {
-            let id = id.clone();
-            async move { call(&ThreadGet { thread: id }).await }
-        })
+        let (id, ours) = (id.clone(), id.clone());
+        use_live(
+            id.clone(),
+            move |change: &Change| matches!(change, Change::Thread { thread, .. } if *thread == ours),
+            move || {
+                let id = id.clone();
+                async move { call(&ThreadGet { thread: id }).await }
+            },
+        )
     };
     let sending = use_state(|| false);
     let send_error = use_state(|| None::<ApiError>);

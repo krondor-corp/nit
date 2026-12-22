@@ -8,7 +8,8 @@
 //! CLI: everything it shows and does is a procedure call to this user's
 //! daemon.
 //!
-//! - [`feed`]: what it reads, every second, on a thread of its own.
+//! - [`feed`]: what it reads, on a thread of its own, as the daemon
+//!   says it changed.
 //! - [`app`]: its state, and what each key does ([`keys`]).
 //! - [`render`]: drawing it. [`diff`] and [`highlight`] read and colour
 //!   a snapshot's diff.

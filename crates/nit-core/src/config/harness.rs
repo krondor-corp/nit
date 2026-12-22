@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::str::FromStr;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -32,6 +33,47 @@ pub enum Session {
     New(String),
     /// The one it had: the worker continues.
     Resume(String),
+}
+
+/// A session of a harness, found where the harness keeps them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundSession {
+    /// Its id: what resumes it.
+    pub id: String,
+    /// Its transcript.
+    pub file: PathBuf,
+    /// When its transcript was last written.
+    pub written: SystemTime,
+    /// The first line of the first thing a person said in it, so a
+    /// session can be told from another.
+    pub first_prompt: Option<String>,
+}
+
+/// The first line of the first prompt a person typed in a Claude Code
+/// transcript: a `user` line of text, not one Claude Code wrote itself
+/// (`isMeta`, or a slash command's `<command-…>` tags).
+fn first_prompt(file: &Path) -> Option<String> {
+    let reader = BufReader::new(fs::File::open(file).ok()?);
+    reader.lines().map_while(Result::ok).find_map(|line| {
+        let entry: Value = serde_json::from_str(&line).ok()?;
+        if entry["type"] != "user" || entry["isMeta"] == true {
+            return None;
+        }
+        let content = &entry["message"]["content"];
+        let text = match content.as_str() {
+            Some(text) => text,
+            None => content
+                .as_array()?
+                .iter()
+                .find(|part| part["type"] == "text")?["text"]
+                .as_str()?,
+        };
+        let text = text.trim();
+        if text.is_empty() || text.starts_with('<') {
+            return None;
+        }
+        Some(text.lines().next()?.trim().to_string())
+    })
 }
 
 /// A command line nit knows: Claude Code, and Google's Antigravity CLI.
@@ -214,30 +256,82 @@ impl Provider {
         }
     }
 
-    /// The file a session `id`, had in `cwd`, is kept in under a config
-    /// directory (`None`: the user's own), for a harness whose sessions
-    /// nit knows where to find. Claude Code keeps each as
-    /// `<config dir>/projects/<cwd, every other character than a letter
-    /// or digit a dash>/<id>.jsonl`, and resumes one only from there.
-    pub fn session_file(self, config_dir: Option<&Path>, cwd: &Path, id: &str) -> Option<PathBuf> {
+    /// The config directory a session runs with, given the harness's
+    /// (`None`: the user's own, which is the provider's variable, else
+    /// its default); `None` for a provider whose sessions nit does not
+    /// know where to find.
+    pub fn config_home(self, config_dir: Option<&Path>) -> Option<PathBuf> {
         match self {
-            Provider::ClaudeCode => {
-                let dir = match config_dir {
-                    Some(dir) => dir.to_path_buf(),
-                    None => match env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
-                        Some(dir) => PathBuf::from(dir),
-                        None => PathBuf::from(env::var_os("HOME")?).join(".claude"),
-                    },
-                };
-                let slug: String = cwd
-                    .to_string_lossy()
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                    .collect();
-                Some(dir.join("projects").join(slug).join(format!("{id}.jsonl")))
-            }
+            Provider::ClaudeCode => match config_dir {
+                Some(dir) => Some(dir.to_path_buf()),
+                None => match env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+                    Some(dir) => Some(PathBuf::from(dir)),
+                    None => Some(PathBuf::from(env::var_os("HOME")?).join(".claude")),
+                },
+            },
             Provider::Antigravity => None,
         }
+    }
+
+    /// The directory the sessions had in `cwd` are kept in, under a
+    /// config directory (`None`: the user's own). Claude Code keeps them
+    /// in `<config dir>/projects/<cwd, every other character than a
+    /// letter or digit a dash>/`, and resumes one only from there.
+    pub fn sessions_dir(self, config_dir: Option<&Path>, cwd: &Path) -> Option<PathBuf> {
+        let home = self.config_home(config_dir)?;
+        let slug: String = cwd
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        Some(home.join("projects").join(slug))
+    }
+
+    /// The file a session `id`, had in `cwd`, is kept in under a config
+    /// directory (`None`: the user's own), for a harness whose sessions
+    /// nit knows where to find: `<id>.jsonl` in its
+    /// [`sessions_dir`](Provider::sessions_dir).
+    pub fn session_file(self, config_dir: Option<&Path>, cwd: &Path, id: &str) -> Option<PathBuf> {
+        Some(
+            self.sessions_dir(config_dir, cwd)?
+                .join(format!("{id}.jsonl")),
+        )
+    }
+
+    /// The sessions had in `cwd` under a config directory (`None`: the
+    /// user's own), newest first; `None` for a harness whose sessions nit
+    /// does not know where to find. A directory that is not there has
+    /// none.
+    pub fn sessions_in(self, config_dir: Option<&Path>, cwd: &Path) -> Option<Vec<FoundSession>> {
+        let dir = self.sessions_dir(config_dir, cwd)?;
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Some(Vec::new());
+        };
+        let mut found: Vec<FoundSession> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let file = entry.path();
+                if file.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    return None;
+                }
+                let id = file.file_stem()?.to_str()?.to_string();
+                // Older Claude Codes kept a subagent's transcript beside
+                // its session's, as `agent-<id>.jsonl`.
+                if id.starts_with("agent-") {
+                    return None;
+                }
+                let written = entry.metadata().ok()?.modified().ok()?;
+                let first_prompt = first_prompt(&file);
+                Some(FoundSession {
+                    id,
+                    file,
+                    written,
+                    first_prompt,
+                })
+            })
+            .collect();
+        found.sort_by(|a, b| b.written.cmp(&a.written).then_with(|| a.id.cmp(&b.id)));
+        Some(found)
     }
 
     /// Whether the harness gives a session its id, where nit can't:
@@ -578,6 +672,8 @@ impl Harness {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -611,6 +707,59 @@ mod tests {
         );
         assert_eq!(
             Provider::Antigravity.session_file(Some(Path::new("/cc")), Path::new("/a"), "s1"),
+            None
+        );
+    }
+
+    #[test]
+    fn the_sessions_had_in_a_directory_are_found_newest_first_with_what_was_first_said() {
+        let cc = tempfile::tempdir().unwrap();
+        let cwd = Path::new("/home/ada/app.wt/feat");
+        let provider = Provider::ClaudeCode;
+        assert_eq!(provider.sessions_in(Some(cc.path()), cwd), Some(Vec::new()));
+
+        let dir = provider.sessions_dir(Some(cc.path()), cwd).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let line = |entry: Value| format!("{entry}\n");
+        let older = [
+            line(json!({ "type": "summary", "summary": "a title" })),
+            line(json!({ "type": "user", "isMeta": true, "message": { "content": "Caveat" } })),
+            line(json!({ "type": "user", "message": { "content": "<command-name>/clear</command-name>" } })),
+            line(json!({ "type": "user", "message": { "content": "  rename two\nand three" } })),
+            line(json!({ "type": "user", "message": { "content": "later" } })),
+        ]
+        .concat();
+        let newer = line(json!({
+            "type": "user",
+            "message": { "content": [{ "type": "text", "text": "fix the login" }] },
+        }));
+        let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        for (name, text, secs) in [
+            ("old.jsonl", older.as_str(), 100),
+            ("new.jsonl", newer.as_str(), 200),
+            ("agent-1.jsonl", newer.as_str(), 300),
+            ("notes.txt", "", 400),
+        ] {
+            let file = fs::File::create(dir.join(name)).unwrap();
+            io::Write::write_all(&mut &file, text.as_bytes()).unwrap();
+            file.set_modified(at(secs)).unwrap();
+        }
+
+        let found = provider.sessions_in(Some(cc.path()), cwd).unwrap();
+        let seen: Vec<_> = found
+            .iter()
+            .map(|s| (s.id.as_str(), s.first_prompt.as_deref(), s.written))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("new", Some("fix the login"), at(200)),
+                ("old", Some("rename two"), at(100)),
+            ]
+        );
+        assert_eq!(found[0].file, dir.join("new.jsonl"));
+        assert_eq!(
+            Provider::Antigravity.sessions_in(Some(cc.path()), cwd),
             None
         );
     }

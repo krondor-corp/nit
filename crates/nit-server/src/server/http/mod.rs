@@ -4,6 +4,7 @@
 //! |---|---|
 //! | `POST /rpc` | Every procedure, as plain JSON-RPC 2.0 |
 //! | `POST /mcp` | The catalogued procedures, as MCP tools |
+//! | `GET /events` | What changed, as Server-Sent Events (`events`) |
 //! | `GET /_status/healthz` | Liveness |
 //! | `GET` anything else | The web app (`app`) |
 //!
@@ -12,6 +13,7 @@
 //! is answered only from the daemon's own pages (`origin`).
 
 pub mod app;
+pub mod events;
 pub mod health;
 pub mod jsonrpc;
 pub mod mcp;
@@ -26,6 +28,8 @@ use axum::Router;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
+use nit_api::events::PATH;
+
 use crate::state::AppState;
 
 /// Content Security Policy on every response but the app's, which sets
@@ -37,6 +41,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .nest("/rpc", rpc::router())
         .nest("/mcp", mcp::router())
+        .nest(PATH, events::router())
         .nest("/_status", health::router())
         .fallback(get(app::serve))
         .layer(middleware::from_fn(origin::same_origin))
