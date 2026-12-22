@@ -5,6 +5,7 @@ pub mod attach;
 pub mod ls;
 pub mod rm;
 pub mod send;
+pub mod watch;
 
 use clap::Args;
 
@@ -22,6 +23,8 @@ crate::command_enum! {
     /// List workers and how each is doing
     #[command(visible_alias = "list")]
     (Ls, ls::Ls),
+    /// Print what a worker's agent does, as it does it (until stopped)
+    (Watch, watch::Watch),
     /// Type a message into a worker's session
     (Send, send::Send),
     /// Make a worktree made outside nit a worker, resuming the agent's
