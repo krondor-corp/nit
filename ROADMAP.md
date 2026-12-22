@@ -69,6 +69,17 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   away, not failed. Issue procedures take a `project`; a `repo` still
   works where it has one project. `linear_project` may be left out, for
   the team's every issue (2026-12-14).
+- **A profile owns its rules, its repos and its default agent**
+  (2026-12-22, KRO-374, pack `/nit/roadmap/agents-over-directories.md`):
+  a profile is who works. `[[profiles.<name>.rules]]` are its rules, in
+  the order tried; `[profiles.<name>.spawn]` the repos it works in, each
+  with its Linear project and, to narrow, some of those rules; `agent`
+  what a spawn in them runs when neither it nor the repo names one. A
+  repo under `spawn` is read as a project of the repo's name, and a repo
+  is one profile's. `[rules]`, `pickup` and `[projects]` are still read,
+  for a profile that uses neither `rules` nor `spawn`; they go next
+  (KRO-375), and with them a project with no checkout here and several
+  projects in one repo.
 - **A worker keeps to its own profile** (2026-12-11, KRO-354): its
   project is its repo's (the one in its issue's team, where the repo
   has several). It files there when it names no project, may name

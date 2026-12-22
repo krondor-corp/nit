@@ -38,6 +38,7 @@
 //! key_file = "~/.config/nit/linear-krondor"
 //! team = "KRO"
 //! pickup = ["bot"]                    # its projects' rules, unless they name their own
+//!                                     # (or its own `rules` and `spawn`: see `profile`)
 //!
 //! [repos.zim]                         # see `repo`: a checkout
 //! origin = "krondor-corp/zim"         # with `path`: the daemon clones it there
@@ -385,9 +386,34 @@ impl Config {
             }
         }
         let profiles = read_profiles(&file.profiles, &invalid)?;
+        // Each profile's own rules, with its agent (else the machine's
+        // default) for a rule that names none.
+        let mut own: BTreeMap<&ProfileName, Vec<Attached>> = BTreeMap::new();
         for (name, entry) in &file.profiles {
             pickup::attach(&entry.pickup, &file.rules)
                 .map_err(|why| invalid(format!("profiles.{name}.pickup: {why}")))?;
+            if !entry.pickup.is_empty() && entry.owns() {
+                return Err(invalid(format!(
+                    "profiles.{name}: `pickup` lists rules under [rules], and `rules` and \
+                     `spawn` are its own: say its rules one way"
+                )));
+            }
+            if let Some(agent) = entry.agent.as_ref().filter(|a| !agents.contains_key(*a)) {
+                return Err(invalid(format!(
+                    "profiles.{name}: there is no agent `{agent}`"
+                )));
+            }
+            let rules = pickup::own(&entry.rules, entry.agent.as_ref().unwrap_or(&default))
+                .map_err(|why| invalid(format!("profiles.{name}.rules: {why}")))?;
+            for attached in &rules {
+                if !agents.contains_key(&attached.rule.agent) {
+                    return Err(invalid(format!(
+                        "profiles.{name}.rules, rule {}: there is no agent `{}`",
+                        attached.name, attached.rule.agent
+                    )));
+                }
+            }
+            own.insert(name, rules);
         }
         let mut repos = BTreeMap::new();
         for (repo, mut entry) in file.repos {
@@ -441,6 +467,23 @@ impl Config {
                 .check(name, &profiles, &file.profiles, &file.rules, &is_agent)
                 .map_err(invalid)?;
             projects.insert(project.name.clone(), project);
+        }
+        for profile in &profiles {
+            let entry = &file.profiles[profile.name()];
+            for (repo, spawn) in &entry.spawn {
+                let project = spawn
+                    .check(repo, profile, &own[profile.name()])
+                    .map_err(&invalid)?;
+                if let Some(other) = projects.get(&project.name) {
+                    return Err(invalid(format!(
+                        "profiles.{}.spawn.{repo}: the profile `{}` has the repo `{repo}` \
+                         already: a repo is one profile's",
+                        profile.name(),
+                        other.profile.name()
+                    )));
+                }
+                projects.insert(project.name.clone(), project);
+            }
         }
         Ok(Self {
             path: path.to_path_buf(),
@@ -595,6 +638,23 @@ impl Config {
             .filter_map(|(name, repo)| repo.declared().map(|(origin, path)| (name, origin, path)))
     }
 
+    /// The profile `repo` is worked under: the one its projects are in,
+    /// where they are all in one.
+    pub fn profile_of(&self, repo: &RepoName) -> Option<&Profile> {
+        let mut profiles = self.projects_in(repo).into_iter().map(|p| &p.profile);
+        let first = profiles.next()?;
+        profiles.all(|other| other == first).then_some(first)
+    }
+
+    /// The agent a spawn in `repo` runs when it names none. The nearest
+    /// that is set wins: the repo's, its profile's, then the machine's
+    /// default.
+    pub fn agent_in(&self, repo: &RepoName) -> &AgentName {
+        let repos = self.repos.get(repo).and_then(|r| r.agent.as_ref());
+        let profiles = || self.profile_of(repo).and_then(Profile::agent);
+        repos.or_else(profiles).unwrap_or(&self.default)
+    }
+
     /// The file these came from, whether or not it exists.
     pub fn path(&self) -> &Path {
         &self.path
@@ -683,6 +743,7 @@ fn read_profiles(
                 name: name.clone(),
                 key_file,
                 team: entry.team.clone(),
+                agent: entry.agent.clone(),
             })
         })
         .collect()
@@ -1071,6 +1132,98 @@ mod tests {
             no_rule.contains("profiles.k.pickup: there is no rule `ghost`"),
             "{no_rule}"
         );
+    }
+
+    const OWNED: &str = r#"
+        [profiles.krondor]
+        key_file = "/keys/krondor"
+        team = "KRO"
+        agent = "opus"
+
+        [[profiles.krondor.rules]]
+        name = "hard"
+        labels = ["hard"]
+
+        [[profiles.krondor.rules]]
+        name = "bot"
+        agent = "claude"
+        labels = ["bot"]
+
+        [profiles.krondor.spawn]
+        nit = { linear_project = "nit" }
+        pack = { linear_project = "pack", team = "PCK", rules = ["bot"] }
+    "#;
+
+    #[test]
+    fn a_profile_says_its_own_rules_in_order_and_the_repos_it_spawns_in() {
+        let config = parse(&format!("{TWO}{OWNED}")).unwrap();
+        let nit = config.project_in(&repo("nit")).unwrap();
+        assert_eq!(nit.profile.name().as_str(), "krondor");
+        assert_eq!(nit.team.as_str(), "KRO");
+        assert_eq!(nit.linear_project.as_deref(), Some("nit"));
+        // In the order written, not by name; a rule with no agent has the
+        // profile's.
+        assert_eq!(names(&nit.pickup), ["hard", "bot"]);
+        assert_eq!(nit.pickup[0].rule.agent.as_str(), "opus");
+        assert_eq!(nit.pickup[1].rule.agent.as_str(), "claude");
+        // A repo may narrow to some of them, and name its own team.
+        let pack = config.project_in(&repo("pack")).unwrap();
+        assert_eq!(names(&pack.pickup), ["bot"]);
+        assert_eq!(pack.team.as_str(), "PCK");
+        assert!(config.picks_up());
+    }
+
+    #[test]
+    fn a_spawn_in_a_profile_s_repo_runs_the_profile_s_agent_unless_the_repo_names_one() {
+        let config = parse(&format!("{TWO}{OWNED}[repos.pack]\nagent = \"claude\"\n")).unwrap();
+        assert_eq!(config.agent_in(&repo("nit")).as_str(), "opus");
+        assert_eq!(config.agent_in(&repo("pack")).as_str(), "claude");
+        // A repo no profile has gets the machine's default.
+        let plain = OWNED.replace("agent = \"opus\"", "");
+        let config = parse(&format!("{TWO}{plain}")).unwrap();
+        assert_eq!(config.agent_in(&repo("other")).as_str(), "opus");
+        let config = parse(&format!(
+            "{}{plain}",
+            TWO.replace("default = \"opus\"", "default = \"claude\"")
+        ))
+        .unwrap();
+        assert_eq!(config.agent_in(&repo("nit")).as_str(), "claude");
+        let nit = config.project_in(&repo("nit")).unwrap();
+        assert_eq!(nit.pickup[0].rule.agent.as_str(), "claude");
+    }
+
+    #[test]
+    fn a_profile_s_own_rules_and_repos_that_can_t_be_are_refused_saying_why() {
+        let said = |text: &str| parse(&format!("{TWO}{text}")).unwrap_err().to_string();
+        let twice = said(&format!(
+            "{OWNED}[profiles.work]\nkey_file = \"/w\"\nteam = \"WEB\"\n\
+             [profiles.work.spawn]\nnit = {{}}\n"
+        ));
+        assert!(twice.contains("a repo is one profile's"), "{twice}");
+        let ghost = said(&OWNED.replace("rules = [\"bot\"]", "rules = [\"ghost\"]"));
+        assert!(
+            ghost.contains("spawn.pack.rules: its profile has no rule `ghost`"),
+            "{ghost}"
+        );
+        let same = said(&OWNED.replace("name = \"hard\"", "name = \"bot\""));
+        assert!(same.contains("two rules are called `bot`"), "{same}");
+        let agent = said(&OWNED.replace("agent = \"opus\"", "agent = \"gpt\""));
+        assert!(
+            agent.contains("profiles.krondor: there is no agent `gpt`"),
+            "{agent}"
+        );
+        let both = said(&format!(
+            "{}[rules.old]\nagent = \"claude\"\n",
+            OWNED.replace("team = \"KRO\"", "team = \"KRO\"\npickup = [\"old\"]")
+        ));
+        assert!(both.contains("say its rules one way"), "{both}");
+        let project = said(&format!("{OWNED}[projects.zim]\nrepo = \"zim\"\n"));
+        assert!(
+            project.contains("write this one under [profiles.krondor.spawn]"),
+            "{project}"
+        );
+        let teamless = said("[profiles.k]\nkey_file = \"/k\"\n[profiles.k.spawn]\nnit = {}\n");
+        assert!(teamless.contains("there is no Linear `team`"), "{teamless}");
     }
 
     #[test]

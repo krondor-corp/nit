@@ -27,6 +27,15 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # key_file = "~/.config/nit/linear-home"   # the Linear API key; keep it 0600
 # team = "ENG"
 # pickup = ["bot"]                  # rules for every project in it that lists none
+#
+# A profile can say its rules and repos itself, in place of `pickup`, the
+# [rules] and the [projects] below:
+# agent = "claude"                  # what a spawn in its repos runs, unless it or the repo says
+# [[profiles.home.rules]]           # its rules, tried in the order written
+# name = "bot"
+# labels = ["bot"]                  # no agent named: the profile's
+# [profiles.home.spawn]             # the repos it works in, by name
+# app = { linear_project = "App" }  # add `rules = ["bot"]` for only some of its rules
 
 [harnesses.claude]
 provider = "claude-code"

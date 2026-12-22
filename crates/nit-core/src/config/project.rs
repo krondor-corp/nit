@@ -20,12 +20,16 @@
 //! merged. Several projects may name one repo. A project with no repo, or
 //! whose repo is not registered here, files and changes issues, but is
 //! never spawned for.
+//!
+//! A profile that says its repos itself has no `[projects]` entries: each
+//! repo under its `spawn` is a project of the repo's name, with the
+//! profile's own rules (see `profile`).
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::pickup::{attach, Attached, Candidate, Rule};
+use super::pickup::{attach, narrowed, Attached, Candidate, Rule};
 use super::profile::{Profile, ProfileEntry};
 use crate::names::{AgentName, ProfileName, ProjectName, RepoName, RuleName, TeamKey};
 
@@ -73,6 +77,48 @@ impl Project {
     }
 }
 
+/// A repo a profile spawns in, as the file has it under
+/// `[profiles.<name>.spawn]`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct SpawnEntry {
+    linear_project: Option<String>,
+    team: Option<TeamKey>,
+    /// Only these of its profile's rules; left out, all of them.
+    rules: Option<Vec<RuleName>>,
+}
+
+impl SpawnEntry {
+    /// The project it is: one of `repo`'s name, in `profile`, with the
+    /// profile's `own` rules or the ones of them it lists. Why not, if it
+    /// can't be.
+    pub fn check(
+        &self,
+        repo: &RepoName,
+        profile: &Profile,
+        own: &[Attached],
+    ) -> Result<Project, String> {
+        let at = format!("profiles.{}.spawn.{repo}", profile.name());
+        let pickup = match &self.rules {
+            Some(names) => narrowed(names, own).map_err(|why| format!("{at}.rules: {why}"))?,
+            None => own.to_vec(),
+        };
+        let team = self
+            .team
+            .clone()
+            .or_else(|| profile.team().cloned())
+            .ok_or_else(|| format!("{at}: there is no Linear `team`: set one, or the profile's"))?;
+        Ok(Project {
+            name: ProjectName::of_repo(repo),
+            profile: profile.clone(),
+            team,
+            linear_project: self.linear_project.clone(),
+            repo: Some(repo.clone()),
+            pickup,
+        })
+    }
+}
+
 impl ProjectEntry {
     /// The project `name` it is: its profile found, its team and rules
     /// defaulted from the profile's, every rule found. Why not, if it
@@ -104,6 +150,13 @@ impl ProjectEntry {
                 ))
             }
         };
+        if entries.get(profile.name()).is_some_and(ProfileEntry::owns) {
+            return Err(format!(
+                "{at}: the profile `{name}` says its rules and repos itself (`rules`, `spawn`): \
+                 write this one under [profiles.{name}.spawn], by its repo's name",
+                name = profile.name()
+            ));
+        }
         let pickup = match &self.pickup {
             Some(own) => own.as_slice(),
             None => entries

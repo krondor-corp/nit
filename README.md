@@ -461,6 +461,36 @@ whose repo is left out, or is not registered on this machine, files and
 changes issues, but nothing is spawned for it: pickup passes over it,
 and says it is not on this machine.
 
+### A profile's own rules and repos
+
+A profile can say all of this itself: its rules, in the order they are
+tried, the repos it spawns in, and the agent a spawn in them runs.
+
+```toml
+[profiles.krondor]
+key_file = "~/.config/nit/linear-krondor"
+team = "KRO"
+agent = "opus"                  # a spawn in its repos runs this, unless it or the repo names one
+
+[[profiles.krondor.rules]]      # tried in this order; the first match takes the issue
+name = "hard"
+labels = ["hard"]               # no agent named: the profile's
+
+[[profiles.krondor.rules]]
+name = "bot"
+agent = "sonnet"
+labels = ["bot"]
+
+[profiles.krondor.spawn]        # by repo name
+nit = { linear_project = "nit" }
+pack = { linear_project = "pack", rules = ["bot"] }   # only these of its rules
+```
+
+A repo under `spawn` is a project of the repo's name, so everything
+that takes a project or a repo works on it as before. A repo is one
+profile's. A profile says its rules and repos this way or the older one
+(`pickup` and `[projects]`), never both.
+
 A project's issues are read, filed and changed with its profile's key, and
 `me` is that key's owner. A call that names only an issue (`issue get`,
 `issue set`, `issue ls --team`) finds the profile by the issue's team:

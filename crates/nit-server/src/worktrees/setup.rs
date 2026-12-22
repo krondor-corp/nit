@@ -64,7 +64,8 @@ struct Chosen {
 
 impl Chosen {
     /// The agent a worker runs. The nearest name that is set wins: the
-    /// spawn's, the repo's in the config, then the machine's default. Its
+    /// spawn's, the repo's in the config, its profile's, then the
+    /// machine's default. Its
     /// harness is run, to see that it is there and new enough.
     fn choose(
         paths: &AppPaths,
@@ -72,11 +73,7 @@ impl Chosen {
         spawn: Option<&AgentName>,
     ) -> Result<Self, String> {
         let agents = Config::load_from(&paths.config_file()).map_err(|e| e.to_string())?;
-        let name = match (spawn, agents.repo(repo).agent) {
-            (Some(name), _) => name.clone(),
-            (None, Some(name)) => name,
-            (None, None) => agents.default_name().clone(),
-        };
+        let name = spawn.unwrap_or_else(|| agents.agent_in(repo)).clone();
         let agent = agents.get(&name).map_err(|e| e.to_string())?;
         let harness = agents.harness_of(agent);
         startable(harness, paths).map_err(|e| format!("agent `{name}`: {e}"))?;
