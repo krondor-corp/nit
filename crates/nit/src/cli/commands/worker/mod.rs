@@ -25,7 +25,7 @@ crate::command_enum! {
     /// Type a message into a worker's session
     (Send, send::Send),
     /// Make a worktree made outside nit a worker, resuming the agent's
-    /// session there
+    /// session there; or move a conversation into a new one
     (Attach, attach::Attach),
     /// End a worker's session and remove its worktree (the branch is kept)
     (Rm, rm::Rm),

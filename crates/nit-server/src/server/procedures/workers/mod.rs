@@ -4,6 +4,7 @@
 
 pub mod attach;
 pub mod look;
+pub mod move_in;
 pub mod open;
 pub mod prompt;
 pub mod report;

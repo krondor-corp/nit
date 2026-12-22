@@ -6,6 +6,7 @@
 
 pub mod attach;
 pub mod look;
+pub mod move_in;
 pub mod open;
 pub mod pr_mode;
 pub mod prompt;
@@ -17,6 +18,7 @@ pub mod steps;
 
 pub use attach::{ResumedSession, WorkerAttach, WorkerAttached};
 pub use look::{WorkerLook, WorkerLooked};
+pub use move_in::WorkerMoveIn;
 pub use open::{WorkerOpen, WorkerOpenOutput};
 pub use pr_mode::{PrMode, PrModeParseError};
 pub use prompt::{WorkerPrompt, WorkerPromptOutput};

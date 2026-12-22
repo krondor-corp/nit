@@ -81,7 +81,10 @@ fn first_cwd(file: &Path) -> Option<PathBuf> {
     let reader = BufReader::new(fs::File::open(file).ok()?);
     reader.lines().map_while(Result::ok).find_map(|line| {
         let entry: Value = serde_json::from_str(&line).ok()?;
-        entry["cwd"].as_str().filter(|cwd| !cwd.is_empty()).map(PathBuf::from)
+        entry["cwd"]
+            .as_str()
+            .filter(|cwd| !cwd.is_empty())
+            .map(PathBuf::from)
     })
 }
 
@@ -803,8 +806,12 @@ mod tests {
         let cwd = Path::new("/home/ada/app");
         let dir = provider.sessions_dir(Some(cc.path()), cwd).unwrap();
         fs::create_dir_all(&dir).unwrap();
-        fs::create_dir_all(provider.sessions_dir(Some(cc.path()), Path::new("/b")).unwrap())
-            .unwrap();
+        fs::create_dir_all(
+            provider
+                .sessions_dir(Some(cc.path()), Path::new("/b"))
+                .unwrap(),
+        )
+        .unwrap();
         let lines = [
             json!({ "type": "summary", "summary": "a title" }),
             json!({ "type": "user", "cwd": "/home/ada/app", "message": { "content": "go" } }),

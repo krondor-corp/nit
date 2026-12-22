@@ -1,6 +1,7 @@
 //! What comes with a worktree given to nit: the agent's session in it,
 //! found and brought to the config dir of the harness that resumes it;
-//! and that nothing of that harness still runs there.
+//! and that nothing of that harness still runs there. And a session had
+//! outside any worktree nit has, brought into a new one.
 
 use std::fs;
 use std::io;
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::SystemTime;
 
+use chrono::{DateTime, Local};
 use nit_core::config::{Config, FoundSession, Provider};
 
 use super::AgentRun;
@@ -33,8 +35,11 @@ pub struct Handed {
     pub file: Option<PathBuf>,
     pub written: Option<SystemTime>,
     pub first_prompt: Option<String>,
-    /// The transcript it was copied from, under another config dir.
+    /// The transcript it was copied from, under another config dir, or
+    /// another directory's name.
     pub copied_from: Option<PathBuf>,
+    /// The directory it was had in, when that is not where it resumes.
+    pub moved_from: Option<PathBuf>,
 }
 
 /// The session `choice` names, of `run`'s harness, had in `cwd`. Looked
@@ -60,6 +65,7 @@ pub fn session_for(
                     written: None,
                     first_prompt: None,
                     copied_from: None,
+                    moved_from: None,
                 })
             }
             SessionChoice::Newest => Err(format!(
@@ -114,7 +120,7 @@ pub fn session_for(
         ..
     } = session;
     let newest = *choice == SessionChoice::Newest;
-    if same_dir(dir, &home) {
+    if same_path(dir, &home) {
         return Ok(Handed {
             id,
             newest,
@@ -122,6 +128,7 @@ pub fn session_for(
             written: Some(written),
             first_prompt,
             copied_from: None,
+            moved_from: None,
         });
     }
     let copy = home.join(format!("{id}.jsonl"));
@@ -139,6 +146,7 @@ pub fn session_for(
         written: Some(written),
         first_prompt,
         copied_from: Some(file),
+        moved_from: None,
     })
 }
 
@@ -174,11 +182,133 @@ fn places<'a>(run: &'a AgentRun, cwd: &Path) -> Vec<(Option<&'a Path>, PathBuf)>
     };
     let mut places = vec![(harness, home.clone())];
     if let Some(own) = run.provider.sessions_dir(None, cwd) {
-        if !same_dir(&own, &home) {
+        if !same_path(&own, &home) {
             places.push((None, own));
         }
     }
     places
+}
+
+/// Session `id` of `run`'s harness, had in `main` (the repo's main
+/// checkout) or anywhere else, brought to `to`, a worktree nit is making
+/// for it: its transcript (and the directory beside it) copied, never
+/// moved, into `to`'s directory in the harness's config dir. Looked for
+/// in the harness's config dir, else the user's own; in `main`'s
+/// directory first. Refused while a process of the harness runs where
+/// it was had. With no `id`, refused, listing the sessions had in
+/// `main`, newest first, to pick from.
+pub fn session_moved(
+    run: &AgentRun,
+    main: &Path,
+    id: Option<&str>,
+    to: &Path,
+) -> Result<Handed, String> {
+    let provider = run.provider;
+    let harness = run.config_dir.as_deref();
+    let Some(home) = provider.sessions_dir(harness, to) else {
+        return Err(format!(
+            "agent `{}` runs in {}, whose sessions nit does not know where to find: only a \
+             Claude Code session can be moved into a new worktree. Name an agent of Claude \
+             Code (`agent`)",
+            run.agent,
+            provider.title()
+        ));
+    };
+    // The harness's config dir first, then the user's own if that is
+    // another.
+    let places: Vec<Option<&Path>> = places(run, main)
+        .into_iter()
+        .map(|(config_dir, _)| config_dir)
+        .collect();
+    let looked = || {
+        let dirs: Vec<String> = places
+            .iter()
+            .filter_map(|place| provider.config_home(*place))
+            .map(|home| home.join("projects").display().to_string())
+            .collect();
+        dirs.join(" and ")
+    };
+
+    let Some(id) = id else {
+        let had = sessions_had(run, main);
+        if had.is_empty() {
+            return Err(format!(
+                "no session was given, and none was had in {}: looked in {}. Give the \
+                 `session` to move",
+                main.display(),
+                looked()
+            ));
+        }
+        let listed: Vec<String> = had.iter().map(|(session, _)| listed(session)).collect();
+        return Err(format!(
+            "give the `session` to move: those had in {}, newest first:\n{}",
+            main.display(),
+            listed.join("\n")
+        ));
+    };
+
+    let found = places.iter().find_map(|place| {
+        provider
+            .sessions_in(*place, main)?
+            .into_iter()
+            .find(|session| session.id == id)
+            .map(|session| FoundSession {
+                cwd: session.cwd.clone().or_else(|| Some(main.to_path_buf())),
+                ..session
+            })
+            .or_else(|| provider.find_session(*place, id))
+    });
+    let Some(session) = found else {
+        return Err(format!(
+            "there is no {} session `{id}`: looked in {}",
+            provider.title(),
+            looked()
+        ));
+    };
+    if let Some(cwd) = &session.cwd {
+        if let Some((pid, program)) = running_at(run, cwd) {
+            return Err(format!(
+                "{program} (pid {pid}) is running in {}, where session `{id}` was had: stop \
+                 it first, so the conversation is not carried on by two at once",
+                cwd.display()
+            ));
+        }
+    }
+
+    let copy = home.join(format!("{id}.jsonl"));
+    let copied_from = if same_path(&session.file, &copy) {
+        None
+    } else {
+        copy_session(&session.file, &copy).map_err(|e| {
+            format!(
+                "could not copy session `{id}` from {} to {}: {e}",
+                session.file.display(),
+                copy.display()
+            )
+        })?;
+        Some(session.file)
+    };
+    Ok(Handed {
+        id: session.id,
+        newest: false,
+        file: Some(copy),
+        written: Some(session.written),
+        first_prompt: session.first_prompt,
+        copied_from,
+        moved_from: session.cwd,
+    })
+}
+
+/// A session, on a line of a list to pick from: its id, when it was last
+/// written, and what was first said in it.
+fn listed(session: &FoundSession) -> String {
+    let at = DateTime::<Local>::from(session.written).format("%b %d %H:%M");
+    let said = session.first_prompt.as_deref().unwrap_or("");
+    let said: String = match said.char_indices().nth(80) {
+        Some((cut, _)) => format!("{}…", &said[..cut]),
+        None => said.to_string(),
+    };
+    format!("  {}  {at}  {said}", session.id)
 }
 
 /// That session `id` is not another harness's, which `run`'s could not
@@ -209,7 +339,7 @@ fn not_another_harness(
     Ok(())
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
+fn same_path(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
@@ -248,10 +378,23 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
 /// process of another account, or in a container, is not seen.
 pub fn running_in(run: &AgentRun, path: &Path) -> Option<(u32, String)> {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    running_where(run, |cwd| cwd.starts_with(&path))
+}
+
+/// A process of the harness `run` runs, whose working directory is
+/// `path` itself (not one below it, as a worktree in `.nit/` is below
+/// the main checkout): an agent still at work in a session had there.
+/// Best effort, as [`running_in`].
+pub fn running_at(run: &AgentRun, path: &Path) -> Option<(u32, String)> {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    running_where(run, |cwd| cwd == path)
+}
+
+fn running_where(run: &AgentRun, at: impl Fn(&Path) -> bool) -> Option<(u32, String)> {
     let programs = programs_of(run.provider, &run.bin);
     let me = process::id();
     processes().into_iter().find_map(|p| {
-        if p.pid == me || !p.cwd.starts_with(&path) {
+        if p.pid == me || !at(&p.cwd) {
             return None;
         }
         let name = p.names.into_iter().find(|name| programs.contains(name))?;

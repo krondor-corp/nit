@@ -1,4 +1,5 @@
-//! `nit worker attach PATH [--session ID | --new]`.
+//! `nit worker attach PATH [--session ID | --new]`, and
+//! `nit worker attach --from-session [ID] REPO BRANCH [--base REF]`.
 
 use std::env;
 use std::fmt;
@@ -6,18 +7,23 @@ use std::path::Path;
 
 use chrono::{DateTime, Local};
 use clap::Args;
-use nit_api::workers::{PrMode, ResumedSession, WorkerAttach, WorkerAttached};
+use nit_api::workers::{PrMode, ResumedSession, WorkerAttach, WorkerAttached, WorkerMoveIn};
+use uuid::Uuid;
 
 use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
 use crate::context::{AppCtx, Ctx};
 
 /// Make a worktree made outside nit a worker, where it is, resuming the
-/// agent's session there: the one given, else the newest had there
+/// agent's session there: the one given, else the newest had there. Or,
+/// with --from-session, move a conversation had outside a worktree (in
+/// the main checkout, say) into a new one
 #[derive(Args, Debug, Clone)]
 pub struct Attach {
-    /// The worktree: any directory in it. Never the repo's main checkout
-    pub path: String,
+    /// The worktree: any directory in it, never the repo's main checkout.
+    /// With --from-session: the repo, and the branch of the new worktree
+    #[arg(value_name = "PATH | REPO BRANCH", num_args = 1..=2, required = true)]
+    pub targets: Vec<String>,
 
     /// The agent's session to resume there (Claude Code's session id;
     /// default: the newest had there, in the config dir of the agent's
@@ -28,6 +34,18 @@ pub struct Attach {
     /// Start a new session there instead
     #[arg(long)]
     pub new: bool,
+
+    /// Move this Claude Code session, had outside any worktree nit has
+    /// (the main checkout, or a worktree that is gone), into a new
+    /// worktree on BRANCH, made as `nit spawn` makes one. Without an id,
+    /// lists the sessions had in the main checkout to pick from
+    #[arg(long, value_name = "ID", num_args = 0..=1, conflicts_with = "new")]
+    pub from_session: Option<Option<String>>,
+
+    /// With --from-session: what a new branch forks from (default: the
+    /// repo's base)
+    #[arg(short, long, requires = "from_session")]
+    pub base: Option<String>,
 
     /// The Linear issue it is for (default: the one its branch names)
     #[arg(short, long)]
@@ -44,7 +62,8 @@ pub struct Attach {
     pub draft: bool,
 
     /// The first message of its task thread (default: nit's, that it is
-    /// a nit worker now and should carry on)
+    /// a nit worker now and should carry on). With --from-session, said
+    /// after nit says where the conversation has moved from
     #[arg(long)]
     pub say: Option<String>,
 }
@@ -101,6 +120,9 @@ impl fmt::Display for Resumed<'_> {
         if let Some(prompt) = &session.first_prompt {
             write!(f, "\n  first said: {}", cut(prompt, 100))?;
         }
+        if let Some(from) = &session.moved_from {
+            write!(f, "\n  moved from {from}")?;
+        }
         if let (Some(from), Some(to)) = (&session.copied_from, &session.file) {
             write!(
                 f,
@@ -129,13 +151,58 @@ impl Op for Attach {
     }
 
     fn run(&self, ctx: Ctx) -> Result<Self::Output, ServerError> {
-        Ok(Output(Attached(ctx.client.call(&WorkerAttach {
-            path: absolute(&self.path)?,
-            session: self.session.clone(),
-            new: self.new,
+        let pr_mode = self.draft.then_some(PrMode::Draft);
+        let Some(from) = &self.from_session else {
+            let [path] = self.targets.as_slice() else {
+                return Err(ServerError::Usage(
+                    "give the worktree's path; a repo and a branch are for --from-session"
+                        .to_string(),
+                ));
+            };
+            return Ok(Output(Attached(ctx.client.call(&WorkerAttach {
+                path: absolute(path)?,
+                session: self.session.clone(),
+                new: self.new,
+                issue: self.issue.clone(),
+                agent: self.agent.clone(),
+                pr_mode,
+                say: self.say.clone(),
+            })?)));
+        };
+        // `--from-session REPO BRANCH` gives the flag no id: what it took
+        // is the repo.
+        let mut words: Vec<&str> = from
+            .iter()
+            .chain(&self.targets)
+            .map(String::as_str)
+            .collect();
+        let mut session = self.session.clone();
+        if words
+            .first()
+            .is_some_and(|word| Uuid::parse_str(word).is_ok())
+        {
+            if session.is_some() {
+                return Err(ServerError::Usage(
+                    "give the session once: --from-session ID or --session ID".to_string(),
+                ));
+            }
+            session = Some(words.remove(0).to_string());
+        }
+        let [repo, branch] = words.as_slice() else {
+            return Err(ServerError::Usage(
+                "give the repo and the branch of the new worktree: nit worker attach \
+                 --from-session [ID] REPO BRANCH"
+                    .to_string(),
+            ));
+        };
+        Ok(Output(Attached(ctx.client.call(&WorkerMoveIn {
+            repo: repo.to_string(),
+            branch: branch.to_string(),
+            session,
+            base: self.base.clone(),
             issue: self.issue.clone(),
             agent: self.agent.clone(),
-            pr_mode: self.draft.then_some(PrMode::Draft),
+            pr_mode,
             say: self.say.clone(),
         })?)))
     }

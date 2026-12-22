@@ -306,6 +306,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<repos::prune::RepoPrune>()
         .with::<workers::spawn::WorkerSpawn>()
         .with::<workers::attach::WorkerAttach>()
+        .with::<workers::move_in::WorkerMoveIn>()
         .with::<worktrees::create::WorktreeCreate>()
         .with::<worktrees::attach::WorktreeAttach>()
         .with::<worktrees::ls::WorktreeLs>()

@@ -745,20 +745,24 @@ impl Worktree {
         Ok(self.changed(db).await?)
     }
 
-    /// Its agent is started, for the first time: with `run`, in `session`.
+    /// Its agent is started, for the first time: with `run`, in
+    /// `session`; `used` if that is a session the harness already has, to
+    /// resume, else it is started new under that id.
     pub async fn record_run(
         &mut self,
         run: &AgentRun,
         session: Uuid,
+        used: bool,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
         let run_json = serde_json::to_string(run).expect("an AgentRun is JSON");
         sqlx::query(
-            "UPDATE sessions SET run = ?, harness_session = ?, session_used = 0, agent = ? \
+            "UPDATE sessions SET run = ?, harness_session = ?, session_used = ?, agent = ? \
              WHERE worktree_id = ?",
         )
         .bind(run_json)
         .bind(session.to_string())
+        .bind(i64::from(used))
         .bind(&run.agent)
         .bind(self.id)
         .execute(&**db)

@@ -74,7 +74,12 @@ pub struct ResumedSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_prompt: Option<String>,
     /// Its transcript was had under another config dir than the
-    /// harness's, and copied from there: that file, left as it was.
+    /// harness's, or in another directory, and copied from there: that
+    /// file, left as it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied_from: Option<String>,
+    /// The directory it was had in, when it resumes in another: a new
+    /// worktree it was moved into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
 }

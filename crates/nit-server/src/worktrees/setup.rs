@@ -316,7 +316,7 @@ impl Worktree {
                     Err(error) => return self.fail(&error, db).await,
                 };
                 let id = Uuid::new_v4();
-                self.record_run(&run, id, db).await?;
+                self.record_run(&run, id, false, db).await?;
                 (run, Session::New(id.to_string()))
             }
         };

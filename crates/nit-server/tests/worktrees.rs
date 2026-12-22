@@ -484,6 +484,7 @@ async fn a_harness_that_names_its_sessions_is_not_marked_used_without_one() {
             model: None,
         },
         minted,
+        false,
         &server.state.db,
     )
     .await

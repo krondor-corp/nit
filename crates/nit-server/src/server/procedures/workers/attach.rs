@@ -1,6 +1,8 @@
 //! `worker_attach` — a worktree made outside nit, and the agent's
 //! session in it, become a worker, where they are.
 
+use std::path::PathBuf;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -15,14 +17,15 @@ use super::spawn::{start, Task};
 use crate::linear::Issue;
 use crate::server::procedures::worktrees::attach::given;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::worktrees::handover::{self, SessionChoice};
+use crate::worktrees::handover::{self, Handed, SessionChoice};
 use crate::worktrees::{choose_run, Attached, AttachedWorker, Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerAttach;
 
 /// What a worker that was resuming its session is told, when the attach
 /// says nothing.
-const CARRY_ON: &str = "You are now a nit worker: nit tracks this worktree, and brings you \
+pub(super) const CARRY_ON: &str =
+    "You are now a nit worker: nit tracks this worktree, and brings you \
     what is said about your work as threads. Your task is this thread. Carry on where you \
     were, and answer it when you stop.";
 
@@ -147,24 +150,31 @@ impl Procedure for WorkerAttach {
         start(&mut worktree, Some(task), issue.map(|i| i.id), pr_mode, ctx).await?;
         Ok(WorkerAttached {
             worker: WorktreeInfo::from(&worktree),
-            session: handed.map(|handed| ResumedSession {
-                id: handed.id,
-                newest: handed.newest,
-                file: handed.file.map(|file| file.display().to_string()),
-                written_at: handed
-                    .written
-                    .map(|at| DateTime::<Utc>::from(at).to_rfc3339()),
-                first_prompt: handed.first_prompt,
-                copied_from: handed.copied_from.map(|file| file.display().to_string()),
-            }),
+            session: handed.map(resumed),
         })
+    }
+}
+
+/// A session a worker resumes, as the wire says it.
+pub(super) fn resumed(handed: Handed) -> ResumedSession {
+    let shown = |file: PathBuf| file.display().to_string();
+    ResumedSession {
+        id: handed.id,
+        newest: handed.newest,
+        file: handed.file.map(shown),
+        written_at: handed
+            .written
+            .map(|at| DateTime::<Utc>::from(at).to_rfc3339()),
+        first_prompt: handed.first_prompt,
+        copied_from: handed.copied_from.map(shown),
+        moved_from: handed.moved_from.map(shown),
     }
 }
 
 /// The issue a worktree given to nit is for: the one `asked`, which must
 /// be one Linear has; else the one its branch names, if Linear has it.
 /// Either is refused if another worktree is for it.
-async fn issue_of(
+pub(super) async fn issue_of(
     asked: Option<&str>,
     repo: &RepoName,
     branch: &Branch,
