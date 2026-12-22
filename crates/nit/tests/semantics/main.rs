@@ -15,6 +15,7 @@ mod world;
 use std::env;
 use std::fs;
 use std::panic;
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::sync::mpsc;
 use std::thread;
@@ -115,6 +116,8 @@ tests![
     nit_is_not_given_a_worktree_with_no_session_or_one_its_harness_still_runs_in,
     a_client_listening_hears_its_worker_change_as_the_agent_exits,
     a_repo_s_untracked_worktrees_are_listed_with_their_sessions_and_listing_tracks_none,
+    a_conversation_had_in_the_main_checkout_moves_into_a_new_worktree_and_is_told_from_where,
+    a_conversation_is_moved_only_when_named_and_not_while_its_harness_still_runs_where_it_was_had,
 ];
 
 /// The notice an agent got names `thread`.
@@ -964,4 +967,108 @@ fn a_repo_s_untracked_worktrees_are_listed_with_their_sessions_and_listing_track
         .try_rpc("worktree_strays", json!({ "repo": "nope" }))
         .unwrap_err();
     assert!(refused.contains("nope"), "{refused}");
+}
+
+fn a_conversation_had_in_the_main_checkout_moves_into_a_new_worktree_and_is_told_from_where() {
+    let world = World::new();
+    let main = world.main_checkout().canonicalize().unwrap();
+    let session = "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40";
+    let own = world.session_by_hand(&main, session, "rename two");
+
+    let out = world.nit(&[
+        "worker",
+        "attach",
+        "--from-session",
+        session,
+        "app",
+        "feat",
+        "--say",
+        "then three",
+    ]);
+    assert!(out.contains(session), "{out}");
+    assert!(
+        out.contains(&format!("moved from {}", main.display())),
+        "{out}"
+    );
+
+    let listed = world.rpc("worktree_ls", json!({}));
+    let worker = &listed["worktrees"][0];
+    assert_eq!(worker["branch"], "feat", "{listed}");
+    let agent = world.agent(worker["id"].as_str().unwrap());
+    let resumed = agent.prompt(2);
+    assert_eq!(resumed["via"], "resume", "{resumed}");
+    let text = resumed["text"].as_str().unwrap();
+    let new = main.join(".nit/feat");
+    assert!(text.starts_with("This conversation has moved"), "{text}");
+    assert!(
+        text.contains(&format!("had in {}", main.display())),
+        "{text}"
+    );
+    assert!(text.contains(&new.display().to_string()), "{text}");
+    assert!(text.contains("then three"), "{text}");
+    let task = world.thread(&task(&world, &agent));
+    assert_eq!(task["messages"][0]["author"], "you", "{task}");
+    assert!(
+        task["messages"][0]["body"]
+            .as_str()
+            .is_some_and(|body| body.contains("has moved")),
+        "{task}"
+    );
+
+    // It resumes the conversation it had, in the new worktree.
+    let look = agent.look();
+    assert_eq!(look["session"], session, "{look}");
+    assert_eq!(look["resumed"], true, "{look}");
+    assert_eq!(look["prompts"][0]["text"], "rename two", "{look}");
+    assert_eq!(look["cwd"].as_str().map(PathBuf::from), Some(new));
+    // A copy: the main checkout's own is left as it was.
+    assert!(own.exists());
+    assert_eq!(fs::read_to_string(&own).unwrap().lines().count(), 1);
+}
+
+fn a_conversation_is_moved_only_when_named_and_not_while_its_harness_still_runs_where_it_was_had() {
+    let world = World::new();
+    let main = world.main_checkout().canonicalize().unwrap();
+    let move_in = |args: serde_json::Value| world.try_rpc("worker_move_in", args).unwrap_err();
+
+    let refused = move_in(json!({ "repo": "app", "branch": "feat" }));
+    assert!(refused.contains("none was had in"), "{refused}");
+
+    let session = "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40";
+    world.session_by_hand(&main, session, "rename two");
+    // Named nowhere: the sessions had in the main checkout, to pick from.
+    let out = world.try_nit(&["worker", "attach", "--from-session", "app", "feat"]);
+    let refused = out.unwrap_err();
+    assert!(refused.contains("give the `session`"), "{refused}");
+    assert!(refused.contains(session), "{refused}");
+    assert!(refused.contains("rename two"), "{refused}");
+
+    let refused = move_in(json!({
+        "repo": "app", "branch": "feat", "session": "9a1c2b3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+    }));
+    assert!(
+        refused.contains("there is no Claude Code session"),
+        "{refused}"
+    );
+
+    let mut own = world.program_in("claude", &main);
+    let refused = move_in(json!({ "repo": "app", "branch": "feat", "session": session }));
+    own.kill().unwrap();
+    own.wait().unwrap();
+    assert!(refused.contains("claude (pid"), "{refused}");
+    assert!(refused.contains("where session"), "{refused}");
+    let listed = world.rpc("worktree_ls", json!({}));
+    assert_eq!(listed["worktrees"], json!([]), "{listed}");
+
+    // One running below the main checkout (in src/, as in a worktree of
+    // nit's) is not where it was had.
+    let mut below = world.program_in("claude", &main.join("src"));
+    let moved = world.try_rpc(
+        "worker_move_in",
+        json!({ "repo": "app", "branch": "feat", "session": session }),
+    );
+    below.kill().unwrap();
+    below.wait().unwrap();
+    let moved = moved.unwrap();
+    assert_eq!(moved["session"]["id"], session, "{moved}");
 }

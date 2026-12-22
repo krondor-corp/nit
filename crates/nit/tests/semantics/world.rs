@@ -229,6 +229,16 @@ impl World {
         String::from_utf8_lossy(&out.stdout).to_string()
     }
 
+    /// Run `nit ARGS`: its stdout, or, if it fails, what it said.
+    pub fn try_nit(&self, args: &[&str]) -> Result<String, String> {
+        let out = self.command(args[0]).args(&args[1..]).output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        match out.status.success() {
+            true => Ok(stdout),
+            false => Err(format!("{stdout}{}", String::from_utf8_lossy(&out.stderr))),
+        }
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.root.join("s")
     }
@@ -367,6 +377,7 @@ impl World {
         fs::create_dir_all(&dir).unwrap();
         let line = json!({
             "type": "user",
+            "cwd": cwd,
             "message": { "role": "user", "content": prompt },
             "via": "start",
             "text": prompt,

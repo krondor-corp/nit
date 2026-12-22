@@ -205,6 +205,8 @@ nit worker ls                      # starting, running (working | idle | waiting
 nit worker send app fix/login "also cover the empty-password case"   # said in its task thread
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
 nit worker attach ../app-wip      # a worktree made by hand, and the newest Claude session in it
+nit worker attach --from-session app fix/sync   # lists the sessions had in app's main checkout
+nit worker attach --from-session 3f2b8c1e-… app fix/sync   # moves one into a new worktree
 ```
 
 A spawn starts the agent in the worktree nit tracks for the branch,
@@ -235,6 +237,18 @@ now. It ends as any worker: when its PR merges, its session, the
 worktree and its local branch go. The main checkout, a detached HEAD
 and a branch nit already tracks are refused. `nit worktree attach
 <path>` takes one with no agent.
+
+A conversation had outside a worktree (in the main checkout, which nit
+never takes, or in a worktree that is gone) is moved into a new one:
+`nit worker attach --from-session <id> <repo> <branch> [--base <ref>]`
+makes the worktree as `nit spawn` does, setup and all, copies the
+Claude Code session's transcript to the new worktree's place in the
+harness's config dir (yours is left as it was), and resumes it there.
+Its task thread opens by telling the agent where it was and where it is
+now, so it reads the paths in its history right, then `--say`. Without
+an id, it lists the sessions had in the main checkout to pick from. It
+is refused while the harness's program still runs where the session
+was had.
 
 A repo is a checkout on this machine, and is set in the config and
 nowhere else: its section (`nit config edit`). Where its issues are in

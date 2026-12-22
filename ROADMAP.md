@@ -185,7 +185,11 @@ attached where it is (`nit worker attach <path> [--session <id> |
 Claude Code session given, else the newest had there, looked for in the
 harness's config dir, else the person's own and copied from there
 (never moved); refused while the harness's program runs there
-(KRO-362).
+(KRO-362). A conversation had outside a worktree (the main checkout,
+or one that is gone) moved into a new one (`nit worker attach
+--from-session <id> <repo> <branch>`, `worker_move_in`): the worktree
+made as a spawn makes it, the transcript copied to its place in the
+harness's config dir, the agent told where it moved from (KRO-366).
 
 **Threads.** A thread is one concern: the task (opened at spawn,
 nudges go in it), the worker, a file, lines of a snapshot, or a GitHub
@@ -333,11 +337,12 @@ are agreed:
   (`/nit/roadmap/attaching-worktrees.md`): `nit worker attach <path>`
   makes a worktree made outside nit a worker in place, resuming its
   Claude session (KRO-359), found and copied from another config dir
-  (KRO-362); attaching from the TUI and web (KRO-363). It would change
+  (KRO-362), and a conversation without its worktree moved into a new
+  one (KRO-366); attaching from the TUI and web (KRO-363). It would change
   "nit tracks the worktrees it made" to "made or was given". Decided
   (2026-12-14): an attached worker ends as any other, when its PR
   merges; the main checkout is never attached, and a conversation had
-  there comes in through a new worktree (KRO-366).
+  there comes in through a new worktree.
 
 ### 2. Stacks (to try in the playground; not decided)
 
