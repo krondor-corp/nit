@@ -8,9 +8,9 @@ use serde_json::json;
 use super::*;
 use crate::cli::client::Client;
 use crate::tui::app::{
-    Changes, ChangesPage, Conversation, Item, NewWork, Picker, ReviewsPage, Step,
+    Changes, ChangesPage, Conversation, Item, NewWork, Picker, ReviewsPage, Step, StepsPage,
 };
-use crate::tui::feed::Feed;
+use crate::tui::feed::{Feed, Update};
 use crate::tui::keys::Action;
 
 const DIFF: &str = "\
@@ -256,6 +256,76 @@ fn a_message_s_changes_are_its_files_and_one_changed_opens_straight_into_it() {
     assert!(keys(&mut app).contains("c comment · r reply quoting it"));
 }
 
+#[test]
+fn a_worker_s_steps_are_its_turns_with_what_was_said_in_them_and_the_running_one_last() {
+    let mut app = app();
+    let mut page = StepsPage::default();
+    let step = |seq: i64, at: &str, fields: serde_json::Value| {
+        let mut step = json!({ "seq": seq, "at": at });
+        step.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        serde_json::from_value(step).unwrap()
+    };
+    let bash = |command: &str, status: &str| json!({ "kind": "tool", "tool": "Bash", "subject": command, "status": status });
+    let now = chrono::Utc::now().to_rfc3339();
+    page.timeline.newest(
+        vec![
+            step(
+                1,
+                "2026-11-24T09:59:00Z",
+                json!({ "kind": "prompt", "subject": "add subtract" }),
+            ),
+            step(2, "2026-11-24T10:00:30Z", bash("make check", "ok")),
+            step(3, "2026-11-24T10:01:30Z", bash("cargo test", "failed")),
+            step(4, &now, bash("sleep 60", "running")),
+        ],
+        500,
+    );
+    app.page = Page::Steps(page);
+    app.handle(Action::Bottom);
+    let shown = screen(&mut app);
+    let at = |text: &str| {
+        shown
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {shown}"))
+    };
+    let order = [
+        at("▸ add subtract  Nov 24 09:59"),
+        at("you on src/lib.rs:2: why deux?"),
+        at("✓ Bash make check"),
+        at("agent on src/lib.rs:2: it is French"),
+        at("✗ Bash cargo test"),
+        at("… Bash sleep 60 · "),
+    ];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{shown}");
+    assert!(keys(&mut app).contains("tab changes"));
+
+    // What comes next is followed; on a message, its thread is replied in.
+    app.hear(Update::Step {
+        repo: "app".into(),
+        branch: "a".into(),
+        step: Box::new(step(5, &now, json!({ "kind": "waiting" }))),
+    });
+    let shown = screen(&mut app);
+    assert!(shown.contains("· waiting on you"), "{shown}");
+    app.handle(Action::Top);
+    while app.thread().is_none() {
+        app.handle(Action::Down);
+    }
+    assert!(keys(&mut app).contains("c reply"));
+}
+
+#[test]
+fn the_steps_open_on_the_latest() {
+    let mut app = app();
+    app.page = Page::Threads;
+    app.handle(Action::Tab);
+    let last = app.step_rows().len() - 1;
+    assert!(last > 0);
+    assert!(matches!(&app.page, Page::Steps(page) if page.at == last));
+}
+
 /// The worker's changes tab, on [`DIFF`] at its snapshot.
 fn worker_changes(app: &mut App) {
     app.page = Page::Changes(ChangesPage::new(
@@ -269,7 +339,7 @@ fn the_worker_s_changes_are_its_files_with_the_threads_on_each_as_a_list_or_a_tr
     let mut app = app();
     worker_changes(&mut app);
     let shown = screen(&mut app);
-    assert!(shown.contains("a │ threads  changes"), "{shown}");
+    assert!(shown.contains("a │ threads  steps  changes"), "{shown}");
     let row = shown
         .lines()
         .find(|l| l.contains("M src/lib.rs"))
@@ -423,7 +493,10 @@ fn a_worker_s_reviews_say_how_many_comments_and_where_they_are_and_open_to_their
     .unwrap();
     app.page = Page::Reviews(ReviewsPage::new(vec![review]));
     let shown = screen(&mut app);
-    assert!(shown.contains("a │ threads  changes  reviews"), "{shown}");
+    assert!(
+        shown.contains("a │ threads  steps  changes  reviews"),
+        "{shown}"
+    );
     let row = shown.lines().find(|l| l.contains("● sent")).expect(&shown);
     assert!(row.contains("1 comment · 1 ready"), "{shown}");
 

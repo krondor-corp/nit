@@ -3,6 +3,7 @@
 //! something changed (`/events`), and every so often while it can't be
 //! heard. Threads are read for the repo it is on ([`Watching`]): they are
 //! kept for good, and the other repos' are only counted, from the inbox.
+//! What agents do is passed on as it is heard ([`Update::Step`]).
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -10,23 +11,37 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nit_api::events::Change;
 use nit_api::repos::{RepoInfo, RepoLs};
 use nit_api::threads::{Inbox, InboxOutput, ThreadInfo, ThreadLs};
+use nit_api::workers::StepInfo;
 use nit_api::worktrees::{WorktreeInfo, WorktreeLs};
 
 use crate::cli::client::{Client, ClientError};
 
-/// Listen to the daemon's changes, telling `heard` of each, and listen
-/// again whenever the stream ends, until nobody is told any more.
-fn listen(socket: &Path, heard: &Sender<Heard>) {
+/// Listen to the daemon's changes, telling `heard` of each (and `updates`
+/// of a step, which needs no read), and listen again whenever the stream
+/// ends, until nobody is told any more.
+fn listen(socket: &Path, heard: &Sender<Heard>, updates: &Sender<Update>) {
     let client = Client::new(socket);
     loop {
         if let Ok(changes) = client.listen() {
             if heard.send(Heard::Up).is_err() {
                 return;
             }
-            for _ in changes {
-                if heard.send(Heard::Change).is_err() {
+            for change in changes {
+                let told = match change {
+                    Change::Step {
+                        repo, branch, step, ..
+                    } => updates.send(Update::Step { repo, branch, step }).is_ok(),
+                    Change::Lagged {} => {
+                        updates.send(Update::Missed).is_ok() && heard.send(Heard::Change).is_ok()
+                    }
+                    Change::Worker { .. } | Change::Thread { .. } => {
+                        heard.send(Heard::Change).is_ok()
+                    }
+                };
+                if !told {
                     return;
                 }
             }
@@ -55,6 +70,21 @@ enum Heard {
     Change,
     /// No longer listening.
     Down,
+}
+
+/// What the screen is told.
+#[derive(Debug)]
+pub enum Update {
+    /// Everything it shows but steps, read again; or why it couldn't be.
+    Feed(Result<Feed, String>),
+    /// An agent did something.
+    Step {
+        repo: String,
+        branch: String,
+        step: Box<StepInfo>,
+    },
+    /// Steps may have gone unheard: those shown are to be read again.
+    Missed,
 }
 
 /// The repos, the workers, the inbox, and the threads of the repo it is
@@ -92,12 +122,13 @@ impl Feed {
 
     /// Read it on a thread, whenever the daemon says something changed,
     /// until what it is sent to is dropped. A read that fails is sent as
-    /// what it said.
-    pub fn follow(socket: &Path, watching: Watching) -> Receiver<Result<Self, String>> {
+    /// what it said. Steps are sent as they are heard.
+    pub fn follow(socket: &Path, watching: Watching) -> Receiver<Update> {
         let (send, receive) = mpsc::channel();
         let (heard, hearing) = mpsc::channel();
         let at = socket.to_path_buf();
-        thread::spawn(move || listen(&at, &heard));
+        let updates = send.clone();
+        thread::spawn(move || listen(&at, &heard, &updates));
         let client = Client::new(socket);
         thread::spawn(move || {
             let mut up = false;
@@ -113,7 +144,12 @@ impl Feed {
                         continue;
                     }
                     Ok(Heard::Up) => up = true,
-                    Ok(Heard::Change) | Err(RecvTimeoutError::Timeout) => {}
+                    Ok(Heard::Change) => {}
+                    Err(RecvTimeoutError::Timeout) => {
+                        if send.send(Update::Missed).is_err() {
+                            return;
+                        }
+                    }
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
                 // What else has come is read with it, in the one read.
@@ -127,7 +163,7 @@ impl Feed {
                 let repo = watching.lock().map(|repo| repo.clone()).unwrap_or_default();
                 let read = Self::read(&client, repo.as_deref()).map_err(|e| e.to_string());
                 read_at = Instant::now();
-                if send.send(read).is_err() {
+                if send.send(Update::Feed(read)).is_err() {
                     return;
                 }
             }

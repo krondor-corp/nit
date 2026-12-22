@@ -52,7 +52,7 @@ pub enum Action {
     Agent,
     /// The leader: the next key is its (`space w`: the workers).
     Leader,
-    /// A worker's threads, or its changes.
+    /// A worker's next tab: threads, steps, changes, reviews.
     Tab,
     /// Changed files as a list, or a tree.
     Tree,
@@ -69,7 +69,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("ctrl-d ctrl-u", "half a page down, up"),
     ("g G", "top, bottom"),
     ("space w", "your workers"),
-    ("tab", "a worker's threads, or its changes"),
+    ("tab", "a worker's threads, steps, changes, reviews"),
     ("enter l", "into a thread, a file, a message's changes"),
     ("esc h", "leave a selection, or go back"),
     ("c", "comment; inside a conversation, reply"),
