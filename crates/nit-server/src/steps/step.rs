@@ -4,7 +4,8 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use nit_api::workers::{Step as Reported, StepKind, StepStatus};
+use nit_api::events::Change;
+use nit_api::workers::{Step as Reported, StepInfo, StepKind, StepStatus};
 use nit_core::names::{Branch, RepoName};
 
 use super::secrets::Secrets;
@@ -18,7 +19,7 @@ pub const CAP: usize = 1024 * 1024;
 const COLUMNS: &str = "seq, session, at, ended_at, kind, tool, subject, status, text, input, \
                        input_size, output, output_size, tool_use_id";
 
-/// The columns with input and output left out: for showing the latest.
+/// The columns with input and output left out: for showing what was done.
 const SUMMARY: &str = "seq, session, at, ended_at, kind, tool, subject, status, text, \
                        NULL AS input, NULL AS input_size, NULL AS output, NULL AS output_size, \
                        tool_use_id";
@@ -39,6 +40,16 @@ pub struct Step {
     output: Option<String>,
     output_size: Option<i64>,
     tool_use_id: Option<String>,
+}
+
+/// Which of a worker's steps to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Range {
+    Newest,
+    /// The first ones after this `seq`.
+    After(i64),
+    /// The last ones before this `seq`.
+    Before(i64),
 }
 
 /// A tool call's input or output as it is kept: its JSON, secrets taken
@@ -166,10 +177,11 @@ impl Step {
             .fetch_optional(&**db)
             .await?;
             if let Some(finished) = finished {
+                finished.say(worker, db);
                 return Ok(finished);
             }
         }
-        sqlx::query_as(&format!(
+        let began: Self = sqlx::query_as(&format!(
             "INSERT INTO steps (worktree_id, repo, branch, session, at, ended_at, kind, tool, \
              subject, status, text, input, input_size, output, output_size, tool_use_id) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}"
@@ -191,37 +203,58 @@ impl Step {
         .bind(size(&output))
         .bind(&step.tool_use_id)
         .fetch_one(&**db)
-        .await
+        .await?;
+        began.say(worker, db);
+        Ok(began)
     }
 
-    /// What was done on `branch` of `repo`, whole, oldest first: those
-    /// after `after` (the first `limit` of them), else the newest `limit`.
-    /// A step keeps its place when it ends, so one read while running is
-    /// read again to see it end.
+    /// Say it, as it is now, to whoever listens on `GET /events`: without
+    /// its input and output, which may be large.
+    fn say(&self, worker: &Worktree, db: &Database) {
+        let mut step = StepInfo::from(self);
+        step.step.input = None;
+        step.step.output = None;
+        step.input_size = None;
+        step.output_size = None;
+        db.changes().say(Change::Step {
+            worker: worker.id().to_string(),
+            repo: worker.repo().to_string(),
+            branch: worker.branch().to_string(),
+            step: Box::new(step),
+        });
+    }
+
+    /// What was done on `branch` of `repo`, oldest first: at most `limit`
+    /// of `range`, whole, or without inputs and outputs (`brief`). A step
+    /// keeps its place when it ends, so one read while running is read
+    /// again to see it end.
     pub async fn ls(
         repo: &RepoName,
         branch: &Branch,
-        after: Option<i64>,
+        range: Range,
+        brief: bool,
         limit: u32,
         db: &Database,
     ) -> Result<Vec<Self>, sqlx::Error> {
-        let query = match after {
-            Some(_) => format!(
-                "SELECT {COLUMNS} FROM steps WHERE repo = ? AND branch = ? AND seq > ? \
-                 ORDER BY seq LIMIT ?"
-            ),
-            None => format!(
-                "SELECT * FROM (SELECT {COLUMNS} FROM steps WHERE repo = ? AND branch = ? \
-                 ORDER BY seq DESC LIMIT ?) ORDER BY seq"
-            ),
+        let columns = match brief {
+            true => SUMMARY,
+            false => COLUMNS,
         };
-        let query = sqlx::query_as(&query)
+        let (bound, order, seq) = match range {
+            Range::Newest => ("", "DESC", None),
+            Range::After(seq) => ("AND seq > ?", "ASC", Some(seq)),
+            Range::Before(seq) => ("AND seq < ?", "DESC", Some(seq)),
+        };
+        let query = format!(
+            "SELECT * FROM (SELECT {columns} FROM steps WHERE repo = ? AND branch = ? {bound} \
+             ORDER BY seq {order} LIMIT ?) ORDER BY seq"
+        );
+        let mut query = sqlx::query_as(&query)
             .bind(repo.to_string())
             .bind(branch.to_string());
-        let query = match after {
-            Some(after) => query.bind(after),
-            None => query,
-        };
+        if let Some(seq) = seq {
+            query = query.bind(seq);
+        }
         query.bind(limit).fetch_all(&**db).await
     }
 

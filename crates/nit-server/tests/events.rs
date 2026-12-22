@@ -149,6 +149,39 @@ async fn what_an_agent_reports_and_what_is_said_in_a_thread_are_heard() {
 }
 
 #[tokio::test]
+async fn a_tool_call_is_heard_as_it_starts_and_as_it_ends_without_what_it_was_given() {
+    let server = with_repo().await;
+    server
+        .ok("worker_spawn", json!({ "repo": "app", "branch": "a" }))
+        .await;
+    let worker = server.settled("app", "a").await;
+    let mut stream = Stream::open(&server).await;
+    let mut seqs = Vec::new();
+    for status in ["running", "ok"] {
+        server
+            .ok(
+                "worker_report",
+                json!({ "worker": worker["id"], "activity": "working", "step": {
+                    "kind": "tool", "tool": "Bash", "subject": "ls", "status": status,
+                    "input": { "command": "ls" }, "output": { "stdout": "a" },
+                    "tool_use_id": "toolu_1",
+                } }),
+            )
+            .await;
+        let heard = stream
+            .until("step", |s| s["step"]["status"] == status)
+            .await;
+        assert_eq!(heard["worker"], worker["id"]);
+        assert_eq!(heard["branch"], "a");
+        assert_eq!(heard["step"]["subject"], "ls");
+        assert!(heard["step"].get("input").is_none(), "{heard}");
+        assert!(heard["step"].get("output").is_none(), "{heard}");
+        seqs.push(heard["step"]["seq"].clone());
+    }
+    assert_eq!(seqs[0], seqs[1], "one call, one step");
+}
+
+#[tokio::test]
 async fn a_session_that_ends_is_heard_of_without_anyone_reading() {
     let server = with_repo().await;
     server

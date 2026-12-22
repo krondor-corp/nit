@@ -122,6 +122,37 @@ async fn a_tool_call_is_one_step_running_from_its_start_until_its_end() {
 }
 
 #[tokio::test]
+async fn steps_are_read_back_from_one_and_briefly_for_showing() {
+    let server = with_repo("lin_api_unused_key").await;
+    let id = worker(&server).await;
+    for n in 1..=4 {
+        report(
+            &server,
+            &id,
+            Some("working"),
+            json!({
+                "kind": "tool", "tool": "Bash", "subject": n.to_string(), "status": "ok",
+                "input": { "command": n.to_string() }, "output": { "stdout": "" },
+                "tool_use_id": format!("toolu_{n}"),
+            }),
+        )
+        .await;
+    }
+    let newest = steps(&server, json!({ "limit": 1, "brief": true })).await;
+    assert_eq!(newest[0]["subject"], "4");
+    assert!(newest[0].get("input").is_none() && newest[0].get("output").is_none());
+
+    // The ones just before it, oldest first.
+    let before = steps(&server, json!({ "before": newest[0]["seq"], "limit": 2 })).await;
+    let subjects: Vec<&str> = before
+        .iter()
+        .map(|s| s["subject"].as_str().unwrap())
+        .collect();
+    assert_eq!(subjects, ["2", "3"]);
+    assert_eq!(before[0]["input"]["command"], "2");
+}
+
+#[tokio::test]
 async fn a_tool_call_whose_start_was_not_heard_is_kept_when_it_ends() {
     let server = with_repo("lin_api_unused_key").await;
     let id = worker(&server).await;

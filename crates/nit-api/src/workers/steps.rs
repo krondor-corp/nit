@@ -14,7 +14,7 @@ pub const MAX_STEPS: u32 = 500;
 /// Read what a worker's agent did, step by step, whole. A worker's steps
 /// are kept for good, found by its repo and branch after its worktree is
 /// gone.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerSteps {
     pub repo: String,
     pub branch: String,
@@ -22,6 +22,13 @@ pub struct WorkerSteps {
     /// since a read. Left out, the newest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<i64>,
+    /// Only those before this one (a `seq`), the newest of them: further
+    /// back than a read went. Not with `after`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<i64>,
+    /// Without their inputs and outputs: for showing what was done.
+    #[serde(default)]
+    pub brief: bool,
     /// How many, at most: 50 if left out, and never more than 500.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,

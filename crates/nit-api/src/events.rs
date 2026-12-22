@@ -3,7 +3,9 @@
 //! Each event says what changed, by id, not the whole of it: a client
 //! reads again with the procedures it already calls. The stream says
 //! *when*, procedures say *what*. It is a route, not a procedure: a
-//! transport for notices, as `/mcp` is a transport for procedures.
+//! transport for notices, as `/mcp` is a transport for procedures. A step
+//! is the exception: small and only ever added to, it travels in its
+//! event, so following an agent takes no read per tool call.
 //!
 //! ```text
 //! event: worker
@@ -16,11 +18,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::workers::StepInfo;
+
 /// Where the stream is.
 pub const PATH: &str = "/events";
 
 /// A change, as the stream says it: its SSE event's name is the variant
-/// (`worker`, `thread`, `lagged`) and its data the fields.
+/// (`worker`, `thread`, `step`, `lagged`) and its data the fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub enum Change {
@@ -40,6 +44,15 @@ pub enum Change {
         repo: String,
         branch: String,
     },
+    /// A worker's agent did something, or a tool call of its ended: the
+    /// step as it is now, without its input and output, which
+    /// `worker_steps` gives. The same `seq` again is the same step.
+    Step {
+        worker: String,
+        repo: String,
+        branch: String,
+        step: Box<StepInfo>,
+    },
     /// Changes were missed: read everything again.
     Lagged {},
 }
@@ -47,7 +60,7 @@ pub enum Change {
 impl Change {
     /// The name of every event the stream sends: what a browser's
     /// `EventSource` listens for, one by one.
-    pub const NAMES: [&'static str; 3] = ["worker", "thread", "lagged"];
+    pub const NAMES: [&'static str; 4] = ["worker", "thread", "step", "lagged"];
 
     /// The SSE event's name, and its data.
     pub fn to_sse(&self) -> (String, String) {
@@ -67,9 +80,9 @@ impl Change {
     /// which is about everything.
     pub fn worker(&self) -> Option<(&str, &str)> {
         match self {
-            Self::Worker { repo, branch, .. } | Self::Thread { repo, branch, .. } => {
-                Some((repo, branch))
-            }
+            Self::Worker { repo, branch, .. }
+            | Self::Thread { repo, branch, .. }
+            | Self::Step { repo, branch, .. } => Some((repo, branch)),
             Self::Lagged {} => None,
         }
     }
@@ -111,6 +124,17 @@ mod tests {
                 repo: "nit".into(),
                 branch: "main".into(),
             },
+            Change::Step {
+                worker: "w".into(),
+                repo: "nit".into(),
+                branch: "main".into(),
+                step: Box::new(
+                    serde_json::from_value(serde_json::json!({
+                        "seq": 1, "at": "2026-12-22T10:00:00Z", "kind": "stopped",
+                    }))
+                    .unwrap(),
+                ),
+            },
             Change::Lagged {},
         ];
         let names: Vec<String> = every.iter().map(|change| change.to_sse().0).collect();
@@ -119,6 +143,6 @@ mod tests {
 
     #[test]
     fn an_event_this_client_does_not_know_is_passed_over() {
-        assert_eq!(Change::from_sse("step", r#"{"worker":"w"}"#), None);
+        assert_eq!(Change::from_sse("weather", r#"{"worker":"w"}"#), None);
     }
 }

@@ -11,4 +11,4 @@ mod secrets;
 mod step;
 
 pub use secrets::Secrets;
-pub use step::{Kept, Step, CAP};
+pub use step::{Kept, Range, Step, CAP};
