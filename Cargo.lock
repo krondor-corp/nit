@@ -1763,6 +1763,7 @@ dependencies = [
  "nit-api",
  "nit-core",
  "nit-server",
+ "nit-view",
  "rand 0.9.5",
  "ratatui",
  "reqwest",
@@ -1827,6 +1828,14 @@ dependencies = [
  "tower-http",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "nit-view"
+version = "0.2.1"
+dependencies = [
+ "nit-api",
+ "serde_json",
 ]
 
 [[package]]

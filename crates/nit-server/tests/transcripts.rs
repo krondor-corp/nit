@@ -7,10 +7,14 @@ mod common;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{json, Value};
+use tokio::time::timeout;
 
 use common::Server;
+use nit_api::events::Change;
+use nit_api::workers::StepKind;
 
 async fn with_repo() -> Server {
     let server =
@@ -309,4 +313,29 @@ async fn a_new_session_s_transcript_is_read_from_its_start_and_the_old_one_kept(
         .map(|s| s["text"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(said, ["first", "second"]);
+}
+
+#[tokio::test]
+async fn what_an_agent_says_is_heard_as_a_step_as_it_is_read() {
+    let server = with_repo().await;
+    let id = worker(&server).await;
+    let path = transcript(&server, "s1");
+    append(&path, &said("u1", "Looking at it."));
+    let mut listener = server.state.db.changes().listen();
+    server
+        .ok(
+            "worker_report",
+            json!({ "worker": id, "activity": "working", "transcript": path }),
+        )
+        .await;
+    loop {
+        let change = timeout(Duration::from_secs(5), listener.next())
+            .await
+            .expect("heard within the time");
+        if let Some(Change::Step { step, .. }) = change {
+            assert_eq!(step.step.kind, StepKind::Said);
+            assert_eq!(step.step.text.as_deref(), Some("Looking at it."));
+            return;
+        }
+    }
 }

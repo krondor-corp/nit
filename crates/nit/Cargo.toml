@@ -17,6 +17,7 @@ path = "src/main.rs"
 nit-api = { workspace = true }
 nit-core = { workspace = true }
 nit-server = { workspace = true }
+nit-view = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

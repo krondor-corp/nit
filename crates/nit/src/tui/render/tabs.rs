@@ -1,4 +1,4 @@
-//! A worker's tabs, as a pane's title: ` try/gh │ threads  changes  reviews `,
+//! A worker's tabs, as a pane's title: ` try/gh │ threads  steps  changes  reviews `,
 //! the one shown bright.
 
 use ratatui::style::{Modifier, Style};
@@ -9,6 +9,7 @@ use super::palette;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Threads,
+    Steps,
     Changes,
     Reviews,
 }
@@ -27,6 +28,7 @@ pub fn title(branch: &str, on: Tab) -> Line<'static> {
         Span::raw(format!(" {branch} ")),
         Span::styled("│", palette::DIM),
         tab("threads", Tab::Threads),
+        tab("steps", Tab::Steps),
         tab("changes", Tab::Changes),
         tab("reviews", Tab::Reviews),
     ])

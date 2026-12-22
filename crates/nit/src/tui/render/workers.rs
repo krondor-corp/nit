@@ -155,7 +155,7 @@ fn step_words(step: &StepInfo, now: DateTime<Utc>) -> Option<String> {
 }
 
 /// `40s`, `3m`, `2h`.
-fn for_how_long(seconds: i64) -> String {
+pub(super) fn for_how_long(seconds: i64) -> String {
     match seconds {
         ..60 => format!("{seconds}s"),
         60..3600 => format!("{}m", seconds / 60),

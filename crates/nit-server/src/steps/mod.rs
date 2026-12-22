@@ -17,6 +17,6 @@ mod transcript;
 mod usage;
 
 pub use secrets::Secrets;
-pub use step::{Kept, Step, CAP};
+pub use step::{Kept, Range, Step, CAP};
 pub use transcript::{Reading, Transcript};
 pub use usage::TokenUsage;

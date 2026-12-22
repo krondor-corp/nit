@@ -14,6 +14,7 @@ mod world;
 
 use std::env;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::panic;
 use std::process::{Command, ExitCode};
 use std::sync::mpsc;
@@ -107,6 +108,7 @@ tests![
     an_agent_lists_only_its_own_worker_s_threads,
     a_nudge_is_the_next_message_in_the_task_and_is_answered_there,
     an_agent_s_prompts_and_tool_calls_are_kept_as_steps,
+    a_worker_watched_prints_each_step_and_state_as_it_comes_until_it_is_removed,
     a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is,
     a_new_agent_is_started_in_a_worktree_given_to_nit,
     nit_is_not_given_a_main_checkout_a_detached_head_a_tracked_branch_or_a_session_it_cannot_resume,
@@ -708,6 +710,29 @@ fn an_agent_s_prompts_and_tool_calls_are_kept_as_steps() {
     // The card shows the last of them.
     let card = world.worker(&agent.worker);
     assert_eq!(card["step"]["tool"], "mcp__nit__thread_ls", "{card}");
+}
+
+fn a_worker_watched_prints_each_step_and_state_as_it_comes_until_it_is_removed() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    let mut watch = world.start(&["worker", "watch", "app", "feat", "--plain"]);
+    let mut lines = BufReader::new(watch.stdout.take().unwrap()).lines();
+    // Each line opens with when.
+    let mut next = || {
+        let line = lines.next().expect("another line").unwrap();
+        line.split_once(' ').unwrap().1.to_string()
+    };
+    assert!(next().starts_with("prompt: go"));
+    assert_eq!(next(), "running, working");
+    agent.sh("echo hello");
+    assert_eq!(next(), "… Bash echo hello");
+    assert_eq!(next(), "✓ Bash echo hello");
+    assert!(agent.try_sh("exit 3").is_err());
+    assert_eq!(next(), "… Bash exit 3");
+    assert_eq!(next(), "✗ Bash exit 3");
+    world.nit(&["worker", "rm", "app", "feat"]);
+    while next() != "removed" {}
+    assert!(watch.wait().unwrap().success());
 }
 
 fn a_worktree_made_by_hand_becomes_a_worker_resuming_its_session_where_it_is() {

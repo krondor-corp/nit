@@ -1,8 +1,8 @@
 //! [`App`] — the TUI's state, and what each key does to it.
 //!
 //! It is on one repo, and in it on one worker. For that worker it shows
-//! a [`Page`]: its two tabs, its threads and its changes (`tab`); one
-//! thread, as a conversation; or what changed by one of its messages.
+//! a [`Page`]: its tabs, its threads, its steps, its changes and its
+//! reviews (`tab`); one thread, as a conversation; or what changed by one of its messages.
 //! Changes are a list of files, each opened on its own. `c` writes
 //! whatever fits where you are: a new thread from the worker, the next
 //! message from inside a thread.
@@ -22,6 +22,7 @@ mod new_work;
 mod outside;
 mod picker;
 mod reviews;
+mod steps;
 mod view;
 
 use std::collections::HashMap;
@@ -38,7 +39,9 @@ use nit_api::reviews::{ReviewDiscard, ReviewFind, ReviewInfo, ReviewLs, ReviewSe
 use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
-use nit_api::workers::{PrMode, WorkerAttach, WorkerLook, WorkerOpen, WorkerSpawn};
+use nit_api::workers::{
+    PrMode, StepInfo, WorkerAttach, WorkerLook, WorkerOpen, WorkerSpawn, WorkerSteps, MAX_STEPS,
+};
 use nit_api::worktrees::{WorktreeDiff, WorktreeInfo, WorktreeRm, WorktreeStrays};
 
 pub use anchor::{Anchor, AnchorError};
@@ -51,11 +54,12 @@ pub use new_work::{Chosen, Done, NewWork, Pick, Wizard, NEW};
 pub use outside::Outside;
 pub use picker::Picker;
 pub use reviews::ReviewsPage;
+pub use steps::{StepRow, StepsPage};
 pub use view::{DiffView, Inline, Item, Placed};
 
 use crate::cli::client::{Client, ClientError};
 use crate::tui::diff::Diff;
-use crate::tui::feed::{Feed, Watching};
+use crate::tui::feed::{Feed, Update, Watching};
 use crate::tui::highlight::Highlighter;
 use crate::tui::keys::Action;
 use crate::tui::memory::Memory;
@@ -70,6 +74,8 @@ pub enum Page {
     Workers,
     /// A worker's threads.
     Threads,
+    /// What a worker's agent did and what was said, as it happened.
+    Steps(StepsPage),
     /// One thread: its messages, and what changed by each.
     Thread(Conversation),
     /// A diff's files, or one of them open.
@@ -222,6 +228,122 @@ impl App {
         }
     }
 
+    /// What the feed's thread says.
+    pub fn hear(&mut self, update: Update) {
+        match update {
+            Update::Feed(read) => self.feed_in(read),
+            Update::Step { repo, branch, step } => self.step_in(&repo, &branch, *step),
+            Update::Missed => {
+                if matches!(self.page, Page::Steps(_)) {
+                    self.read_steps();
+                }
+            }
+        }
+    }
+
+    /// An agent did something: shown, if it is the one whose steps are.
+    fn step_in(&mut self, repo: &str, branch: &str, step: StepInfo) {
+        let ours = self
+            .worker()
+            .is_some_and(|worker| worker.repo == repo && worker.branch == branch);
+        if ours {
+            self.change_steps(|page| page.timeline.hear(step));
+        }
+    }
+
+    /// Change the steps shown, if they are.
+    fn change_steps(&mut self, change: impl FnOnce(&mut StepsPage)) {
+        let following = self.following_steps();
+        if let Page::Steps(page) = &mut self.page {
+            change(page);
+        }
+        self.settle_steps(following);
+    }
+
+    /// Whether the cursor is on the last line of the steps: what comes
+    /// after is then followed.
+    fn following_steps(&self) -> bool {
+        matches!(&self.page, Page::Steps(page) if page.at >= self.last_step_row())
+    }
+
+    /// The steps' cursor, after what is listed changed: on the last line
+    /// if it was `following`.
+    fn settle_steps(&mut self, following: bool) {
+        let last = self.last_step_row();
+        if let Page::Steps(page) = &mut self.page {
+            page.at = match following {
+                true => last,
+                false => page.at.min(last),
+            };
+        }
+    }
+
+    fn last_step_row(&self) -> usize {
+        self.step_rows().len().saturating_sub(1)
+    }
+
+    /// The steps tab as listed: none when it is not shown.
+    pub fn step_rows(&self) -> Vec<StepRow<'_>> {
+        match &self.page {
+            Page::Steps(page) => page.rows(&self.threads(), self.worker()),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The newest steps of the worker, read into the steps tab.
+    fn read_steps(&mut self) {
+        let Some(worker) = self.worker() else {
+            return;
+        };
+        let read = self.client.call(&WorkerSteps {
+            repo: worker.repo.clone(),
+            branch: worker.branch.clone(),
+            brief: true,
+            limit: Some(MAX_STEPS),
+            ..WorkerSteps::default()
+        });
+        match read {
+            Ok(read) => self.change_steps(|page| page.timeline.newest(read.steps, MAX_STEPS)),
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// The steps before the first shown, read: the cursor stays on what
+    /// it was above.
+    fn read_earlier_steps(&mut self) {
+        let (Some(worker), Page::Steps(page)) = (self.worker(), &self.page) else {
+            return;
+        };
+        let read = self.client.call(&WorkerSteps {
+            repo: worker.repo.clone(),
+            branch: worker.branch.clone(),
+            before: page.timeline.first(),
+            brief: true,
+            limit: Some(MAX_STEPS),
+            ..WorkerSteps::default()
+        });
+        let was = self.step_rows().len();
+        match read {
+            Ok(read) => {
+                if let Page::Steps(page) = &mut self.page {
+                    page.timeline.before(read.steps, MAX_STEPS);
+                }
+                let more = self.step_rows().len().saturating_sub(was);
+                if let Page::Steps(page) = &mut self.page {
+                    page.at += more;
+                }
+            }
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// The worker's steps tab, on its latest.
+    fn open_steps(&mut self) {
+        self.page = Page::Steps(StepsPage::default());
+        self.settle_steps(true);
+        self.read_steps();
+    }
+
     /// What the daemon said, read by the feed's thread.
     pub fn feed_in(&mut self, read: Result<Feed, String>) {
         match read {
@@ -246,7 +368,10 @@ impl App {
             Some(ThreadRow::Thread(thread)) => Some(thread.id.clone()),
             _ => None,
         };
+        // The messages among the steps are the feed's.
+        let following = self.following_steps();
         self.feed = feed;
+        self.settle_steps(following);
         let known = self
             .worker
             .as_ref()
@@ -397,6 +522,10 @@ impl App {
     pub fn thread(&self) -> Option<&ThreadInfo> {
         let id = match &self.page {
             Page::Reviews(page) => page.thread()?,
+            Page::Steps(page) => match self.step_rows().get(page.at) {
+                Some(StepRow::Message { thread, .. }) => return self.feed.thread(&thread.id),
+                _ => return None,
+            },
             Page::Changes(ChangesPage {
                 open: Some(open), ..
             }) if open.view.thread_here().is_some() => {
@@ -533,6 +662,12 @@ impl App {
                 let last = self.thread_rows().len().saturating_sub(1);
                 self.threads_at = self.threads_at.saturating_add_signed(rows).min(last);
             }
+            (Page::Steps(_), Some(rows)) => {
+                let last = self.last_step_row();
+                if let Page::Steps(page) = &mut self.page {
+                    page.at = page.at.saturating_add_signed(rows).min(last);
+                }
+            }
             (Page::Thread(conversation), Some(rows)) => conversation.move_by(rows),
             (Page::Changes(page), Some(rows)) => match &mut page.open {
                 Some(open) => open.view.move_by(rows),
@@ -636,6 +771,21 @@ impl App {
                 let conversation = Conversation::load(&self.client, &thread);
                 let here = mem::replace(&mut self.page, Page::Thread(conversation));
                 self.back_to = Some(here);
+            }
+            Page::Steps(page) => {
+                if matches!(self.step_rows().get(page.at), Some(StepRow::Earlier)) {
+                    return self.read_earlier_steps();
+                }
+                let Some(thread) = self.thread().cloned() else {
+                    return;
+                };
+                let conversation = Conversation::load(&self.client, &thread);
+                if let Err(error) = self.client.call(&ThreadSeen { thread: thread.id }) {
+                    self.fail(error.to_string());
+                }
+                let here = mem::replace(&mut self.page, Page::Thread(conversation));
+                self.back_to = Some(here);
+                self.reread();
             }
             Page::Workers => match self.worker.clone() {
                 Some(id) => self.on_worker(id),
@@ -766,10 +916,11 @@ impl App {
         }
     }
 
-    /// `tab`: a worker's threads, or its changes.
+    /// `tab`: a worker's threads, its steps, its changes, its reviews.
     fn tab(&mut self) {
         match &self.page {
-            Page::Threads => self.open_worker_changes(),
+            Page::Threads => self.open_steps(),
+            Page::Steps(_) => self.open_worker_changes(),
             Page::Changes(ChangesPage {
                 of: DiffOf::Worker, ..
             }) => {
@@ -829,10 +980,14 @@ impl App {
                 page.open = None;
                 Page::Reviews(page)
             }
-            Page::Reviews(_) => Page::Threads,
+            Page::Reviews(_) | Page::Steps(_) => Page::Threads,
             Page::Threads | Page::Workers => Page::Workers,
             Page::Thread(_) => self.back_to.take().unwrap_or(Page::Threads),
         };
+        // What was done while in a thread opened from the steps.
+        if matches!(self.page, Page::Steps(_)) {
+            self.read_steps();
+        }
         self.place_threads();
     }
 
@@ -841,6 +996,7 @@ impl App {
         match &self.page {
             Page::Workers | Page::Threads => self.reread(),
             Page::Reviews(_) => self.open_reviews(),
+            Page::Steps(_) => self.read_steps(),
             Page::Thread(_) => self.reload_conversation(),
             Page::Changes(ChangesPage {
                 of: DiffOf::Worker, ..
@@ -951,7 +1107,9 @@ impl App {
         };
         match &self.page {
             Page::Reviews(page) if page.thread().is_some() => self.reply(None),
-            Page::Workers | Page::Threads | Page::Reviews(_) => {
+            // On a message among the steps: the next in its thread.
+            Page::Steps(_) if self.thread().is_some() => self.reply(None),
+            Page::Workers | Page::Threads | Page::Steps(_) | Page::Reviews(_) => {
                 Some(on_worker(Anchor::Worker, String::new(), String::new()))
             }
             Page::Thread(_) => self.reply(None),

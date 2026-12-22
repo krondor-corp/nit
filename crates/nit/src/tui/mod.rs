@@ -87,7 +87,7 @@ pub fn run(ctx: &Ctx) -> Result<(), TuiError> {
             }
         }
         while let Ok(read) = updates.try_recv() {
-            app.feed_in(read);
+            app.hear(read);
         }
     }
     Ok(())

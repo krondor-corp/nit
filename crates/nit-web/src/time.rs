@@ -22,6 +22,22 @@ pub fn ago(then: &str) -> String {
     ago_between(parsed, js_sys::Date::now())
 }
 
+/// How many seconds since `then`, an RFC 3339 time; `None` if the
+/// browser can't read it.
+pub fn since(then: &str) -> Option<u64> {
+    let then = js_sys::Date::parse(then);
+    (!then.is_nan()).then(|| ((js_sys::Date::now() - then) / 1000.0).max(0.0) as u64)
+}
+
+/// `40s`, `3m`, `2h`.
+pub fn for_how_long(seconds: u64) -> String {
+    match seconds {
+        0..=59 => format!("{seconds}s"),
+        60..=3599 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

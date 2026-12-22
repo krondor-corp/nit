@@ -229,6 +229,15 @@ impl World {
         String::from_utf8_lossy(&out.stdout).to_string()
     }
 
+    /// Start `nit ARGS`, which runs until stopped, with its stdout piped.
+    pub fn start(&self, args: &[&str]) -> Child {
+        self.command(args[0])
+            .args(&args[1..])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.root.join("s")
     }

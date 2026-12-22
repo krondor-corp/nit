@@ -1,0 +1,12 @@
+[package]
+name = "nit-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What nit's clients (the CLI, the TUI, the web app) all work out from the wire to show: a worker's timeline"
+
+[dependencies]
+nit-api = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

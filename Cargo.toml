@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nit", "crates/nit-api", "crates/nit-core", "crates/nit-server"]
+members = ["crates/nit", "crates/nit-api", "crates/nit-core", "crates/nit-server", "crates/nit-view"]
 # The web app: a wasm32 Yew app built by Trunk (`make web`), its own
 # workspace, kept out of the host build. nit-server embeds what it builds.
 exclude = ["crates/nit-web"]
@@ -16,6 +16,7 @@ repository = "https://github.com/krondor-corp/nit"
 nit-api = { path = "crates/nit-api" }
 nit-core = { path = "crates/nit-core" }
 nit-server = { path = "crates/nit-server" }
+nit-view = { path = "crates/nit-view" }
 
 # Async runtime (server only — the CLI and nit-core are synchronous)
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "fs"] }

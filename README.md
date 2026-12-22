@@ -203,6 +203,7 @@ nit spawn app fix/slow "the list page is slow" --agent sonnet
 nit spawn app fix/ux "first pass at the form" --draft   # its PR opens as a draft
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
 nit worker send app fix/login "also cover the empty-password case"   # said in its task thread
+nit worker watch app fix/login     # what its agent does, a line each as it does it
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
 nit worker attach ../app-wip      # a worktree made by hand, and the newest Claude session in it
 ```
@@ -268,8 +269,9 @@ nit web --no-open     # only prints it
 nit web --port 4180 --url https://box.tail1.ts.net:8443   # through a tunnel
 ```
 
-Your workers by repo, each worker's threads, and each thread as a
-conversation to answer in, in a browser. `nit web` listens on a loopback
+Your workers by repo, each worker's threads and, beside them, its
+timeline (what its agent did and what was said, live), and each thread
+as a conversation to answer in, in a browser. `nit web` listens on a loopback
 port until stopped, and passes to the daemon only what carries the
 token in the link it prints. The link opens with `$BROWSER`, else `rex
 open` in a Rex block, else the desktop's opener: in a Rex terminal on
@@ -312,7 +314,10 @@ one before (`2 files +3 -1`; every message keeps a snapshot of it);
 last, now, with how much changed since. `enter` on a message opens its
 changes; `esc` goes back up.
 
-A worker has three tabs, in turn with `tab`: its threads; its changes,
+A worker has four tabs, in turn with `tab`: its threads; its steps, what
+its agent did and what was said, turn by turn, the running one last
+(`enter` on a message opens its thread; on the last line you follow
+along); its changes,
 from its base to now, uncommitted work included; and its reviews, the
 newest first, each with how many comments it holds and where they are
 now (`enter` lists them; `enter` on one opens its conversation). Changes are
@@ -579,6 +584,7 @@ progresses is not built yet.
 | `crates/nit` | The `nit` binary: the commands, and `nit serve` |
 | `crates/nit-core` | Worktrees, harnesses and agents, paths. Synchronous. |
 | `crates/nit-api` | The typed contract for every procedure |
+| `crates/nit-view` | What the CLI, the TUI and the web app all work out to show: a worker's timeline |
 | `crates/nit-server` | The daemon, as a library: keys, repos, workers, the multiplexer contract, `/rpc`, `/mcp`, `/events`, the web app's files |
 | `crates/nit-web` | The web app (Yew, built by Trunk with `make web`) |
 

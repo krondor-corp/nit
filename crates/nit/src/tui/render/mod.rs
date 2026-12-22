@@ -1,5 +1,6 @@
 //! Drawing the TUI: the repo and the worker on the top line; below, the
-//! workers, a worker's two tabs (its threads, its changes), one thread
+//! workers, a worker's tabs (its threads, its steps, its changes, its
+//! reviews), one thread
 //! as a conversation, or one file's diff; a status line at the bottom.
 //! Or, in place of the middle, the new-work screen; and the repo picker
 //! over it.
@@ -12,6 +13,7 @@ mod new_work;
 mod palette;
 mod picker;
 mod reviews;
+mod steps;
 mod tabs;
 mod threads;
 mod when;
@@ -52,6 +54,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             }
             Page::Changes(page) if page.open.is_some() => diff::draw(frame, body, app),
             Page::Changes(_) => changes::draw(frame, body, app),
+            Page::Steps(page) => steps::draw(frame, body, app, page),
             Page::Reviews(page) => reviews::draw(frame, body, app, page),
         }
     }
@@ -81,16 +84,20 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             "enter open · S new · o session · P PR · f refresh PR · D end · p repo · ? help"
         }
         (None, Page::Threads) if reviewing => {
-            "enter open · c comment · s send review · X discard · tab changes · ? help"
+            "enter open · c comment · s send review · X discard · tab steps · ? help"
         }
         (None, Page::Threads) => {
-            "enter open · c comment · tab changes · P PR · f refresh PR · S new · ? help"
+            "enter open · c comment · tab steps · P PR · f refresh PR · S new · ? help"
         }
         (None, Page::Thread(_)) => match app.thread().map(|t| t.state) {
             Some(ThreadState::Resolved | ThreadState::Ignored) => {
                 "enter changes · c reply · esc back · ? help"
             }
             _ => "enter changes · c reply · x resolve · i ignore · esc back · ? help",
+        },
+        (None, Page::Steps(_)) => match app.thread() {
+            Some(_) => "enter open · c reply · x resolve · tab changes · ? help",
+            None => "c comment · G latest · o session · tab changes · ? help",
         },
         (None, Page::Reviews(page)) => match page.open {
             None => "enter open · tab threads · ? help",
