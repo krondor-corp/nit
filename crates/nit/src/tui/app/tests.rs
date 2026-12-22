@@ -393,8 +393,7 @@ fn enter_on_an_issue_a_worker_is_on_opens_that_worker_in_its_repo() {
     }))
     .unwrap();
     app.new_work = Some(NewWork::new("app".into(), board, vec!["opus".into()]));
-    app.handle(Action::Down);
-    app.handle(Action::Down);
+    app.handle(Action::Bottom);
     assert!(app.handle(Action::Open).is_none());
     assert!(app.new_work.is_none());
     assert!(matches!(app.page, Page::Threads));
@@ -421,4 +420,29 @@ fn a_worker_is_ended_only_by_d_twice_on_the_workers_and_any_other_key_keeps_it()
     app.handle(Action::Open);
     app.handle(Action::Prune);
     assert_eq!(app.pruning, None);
+}
+
+#[test]
+fn an_attach_picks_a_worktree_then_a_session_and_is_made_with_no_editor() {
+    let mut app = app();
+    let board: PickupProject =
+        serde_json::from_value(json!({ "project": "app", "repo": "app", "issues": [] })).unwrap();
+    let mut work = NewWork::new("app".into(), board, vec!["opus".into()]);
+    work.start_attach(
+        serde_json::from_value(json!([{
+            "path": "/code/wip", "branch": "wip", "head": "0123abcd",
+            "sessions": [{ "id": "s1", "written_at": "2026-12-22T10:00:00Z" }],
+        }]))
+        .unwrap(),
+    );
+    app.new_work = Some(work);
+    assert!(app.handle(Action::Open).is_none(), "its session next");
+    assert!(matches!(
+        app.new_work.as_ref().unwrap().wizard,
+        Some(Wizard::Session { stray: 0, at: 0 })
+    ));
+    // No editor: the attach is asked of the daemon, here not there.
+    assert!(app.handle(Action::Open).is_none());
+    assert!(app.status.failed, "{}", app.status.text);
+    assert!(app.new_work.as_ref().unwrap().wizard.is_none());
 }

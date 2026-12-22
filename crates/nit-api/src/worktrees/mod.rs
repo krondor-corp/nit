@@ -12,6 +12,7 @@ pub mod ls;
 mod phase;
 pub mod rm;
 mod state;
+pub mod strays;
 
 pub use activity::{Activity, ActivityParseError};
 pub use attach::WorktreeAttach;
@@ -22,3 +23,4 @@ pub use ls::{WorktreeLs, WorktreeLsOutput};
 pub use phase::{Phase, PhaseParseError};
 pub use rm::{WorktreeRm, WorktreeRmOutput};
 pub use state::{WorktreeState, WorktreeStateParseError};
+pub use strays::{Stray, StraySession, WorktreeStrays, WorktreeStraysOutput};

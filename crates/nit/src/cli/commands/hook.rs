@@ -104,6 +104,12 @@ impl Given {
         provider.session_of(&self.0).map(str::to_string)
     }
 
+    /// Where its session's transcript is, when its harness keeps one nit
+    /// reads.
+    fn transcript(&self, provider: Provider) -> Option<String> {
+        provider.transcript_of(&self.0).map(str::to_string)
+    }
+
     /// The step it describes.
     fn step(&self, provider: Provider) -> Option<Step> {
         provider.step_of(&self.0)
@@ -146,6 +152,7 @@ impl Op for Hook {
                     activity: reported.activity(),
                     session: given.session(provider),
                     step,
+                    transcript: given.transcript(provider),
                 };
                 ctx.client
                     .call_within(&report, within)

@@ -116,6 +116,7 @@ tests![
     a_session_had_under_your_own_config_is_copied_to_the_harness_s_and_left_where_it_was,
     nit_is_not_given_a_worktree_with_no_session_or_one_its_harness_still_runs_in,
     a_client_listening_hears_its_worker_change_as_the_agent_exits,
+    a_repo_s_untracked_worktrees_are_listed_with_their_sessions_and_listing_tracks_none,
 ];
 
 /// The notice an agent got names `thread`.
@@ -919,4 +920,73 @@ fn nit_is_not_given_a_worktree_with_no_session_or_one_its_harness_still_runs_in(
 
     // Stopped, it is given.
     world.rpc("worker_attach", json!({ "path": path }));
+}
+
+fn a_repo_s_untracked_worktrees_are_listed_with_their_sessions_and_listing_tracks_none() {
+    let world = World::new();
+    // The harness has its own config dir, cc2; the person's own is cc.
+    world.switch_harness();
+    world.worktree_by_hand("quiet", Some("quiet"));
+    let busy = world.worktree_by_hand("busy", Some("busy"));
+    world.worktree_by_hand("detached", None);
+    let given = world.worktree_by_hand("given", Some("given"));
+    world.rpc("worktree_attach", json!({ "path": given }));
+    let older = "3f2b8c1e-0d4a-4c7e-9b1f-6a5d2e8c7b40";
+    let newer = "9a1c2b3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
+    let file = world.session_by_hand_in("cc2", &busy, older, "rename two");
+    let an_hour_ago = SystemTime::now() - Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(an_hour_ago)
+        .unwrap();
+    world.session_by_hand_in("cc", &busy, newer, "fix the login");
+
+    let listed = world.rpc("worktree_strays", json!({ "repo": "app" }));
+    let strays = listed["strays"].as_array().unwrap();
+    // Not the main checkout, the detached one, or the one given to nit;
+    // the one with the newest session first.
+    let branches: Vec<&str> = strays
+        .iter()
+        .map(|s| s["branch"].as_str().unwrap())
+        .collect();
+    assert_eq!(branches, ["busy", "quiet"], "{listed}");
+    assert_eq!(
+        strays[0]["path"].as_str().map(Into::into),
+        Some(busy.clone())
+    );
+    assert!(!strays[0]["head"].as_str().unwrap().is_empty(), "{listed}");
+    let sessions = strays[0]["sessions"].as_array().unwrap();
+    let seen: Vec<(&str, &str, bool)> = sessions
+        .iter()
+        .map(|s| {
+            (
+                s["id"].as_str().unwrap(),
+                s["first_prompt"].as_str().unwrap(),
+                s["copied"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [(newer, "fix the login", true), (older, "rename two", false)],
+        "{listed}"
+    );
+    assert_eq!(strays[1]["sessions"], json!([]), "{listed}");
+
+    // Listing them tracked nothing.
+    let tracked = world.rpc("worktree_ls", json!({}));
+    let tracked: Vec<&str> = tracked["worktrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["branch"].as_str().unwrap())
+        .collect();
+    assert_eq!(tracked, ["given"]);
+
+    let refused = world
+        .try_rpc("worktree_strays", json!({ "repo": "nope" }))
+        .unwrap_err();
+    assert!(refused.contains("nope"), "{refused}");
 }

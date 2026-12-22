@@ -3,7 +3,7 @@
 //! run.
 
 use chrono::{DateTime, Utc};
-use nit_api::workers::StepInfo;
+use nit_api::workers::{StepInfo, StepKind};
 use nit_view::{Mark, Shown};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -86,7 +86,7 @@ fn step_line(step: &StepInfo, live: bool, now: DateTime<Utc>) -> Line<'static> {
         Mark::Ok | Mark::Unfinished | Mark::Note => palette::DIM,
     };
     let words = match mark {
-        Mark::Note => Span::styled(step.words(), palette::DIM),
+        Mark::Note if step.step.kind != StepKind::Said => Span::styled(step.words(), palette::DIM),
         _ => Span::raw(step.words()),
     };
     let mut spans = vec![Span::styled(format!("  {} ", mark.glyph()), colour), words];

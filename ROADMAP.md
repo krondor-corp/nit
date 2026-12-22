@@ -90,6 +90,7 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   given, through nit.
 - **Steps are kept whole and for good** (2026-12-14, KRO-358): what a
   worker's agent did (each prompt, tool call, stop), from its hooks,
+  and what it said, from its harness's transcript (2026-12-16, KRO-361),
   inputs and outputs as the harness gave them (up to 1 MiB each, a cut
   one marked with its whole size), the secrets the daemon knows (a
   worker's harness key, the Linear keys) taken out first. Found by repo
@@ -99,6 +100,17 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   is seen as it starts; the daemon logs each report's time, and if it
   costs too much, steps start at `PostToolUse` instead. Design: pack
   `/nit/roadmap/live-activity.md`.
+- **A Claude Code session's transcript is read, and kept** (2026-12-16,
+  KRO-361): its hooks say where it is (`transcript_path`); on each
+  report the daemon reads it from where it stopped, keeping what the
+  agent said as `said` steps, whole, and what each model message cost in
+  tokens (`token_usage`, for a later cost column). Tool steps are the
+  hooks' (the transcript's format is undocumented), but a call whose
+  hooks were lost is filled from it. A line that can't be read is
+  skipped and logged. When the session ends (it exits, its worktree is
+  removed, or a new session takes its place) the file is copied to
+  `transcripts/<worker>/<session>.jsonl` in nit's data directory and
+  kept for good.
 - **Everything the user sets is under `nit config`**: `config.toml`
   (harnesses, agents, repos (which checkouts this machine has, by
   origin and path, 2026-12-11; the only place a repo is set,
@@ -162,7 +174,9 @@ chosen by the spawn, the repo, else the default, its harness checked
 installed, new enough and with nit's hooks current; the session in Rex
 or tmux; hooks reporting working, idle and waiting on you, and each
 step (`worker_steps` reads them; a card shows the latest, `Bash make
-check · 40s`, in place of a bare "working"); a worker
+check · 40s`, in place of a bare "working"), and for Claude Code what
+the agent said, from its transcript, which is kept when the session
+ends; a worker
 resumed in its own session (`--resume`) when anything is said to it
 after it exited. Its MCP bridge says which worker it is, and an agent
 answers only its own worker's threads. A worktree made outside nit
@@ -247,8 +261,9 @@ reopened from a box, and a new thread on a worker.
 **A worker's timeline** (2026-12-22, KRO-360). What its agent did and
 what was said, as one conversation: a turn, from a prompt to the stop,
 is a group; a tool call is one line in it (`✓ Bash make check`), what is
-under way last with how long it has run; threads' messages fall in by
-when they were said. On the worker's page in the web app, beside its
+under way last with how long it has run; what the agent said is there
+too (whole in the web app, its first line elsewhere); threads' messages
+fall in by when they were said. On the worker's page in the web app, beside its
 threads, and as the TUI's `steps` tab; `nit worker watch <repo>
 <branch>` prints steps and state as they come (one JSON object a line
 under `--json`) until the worktree is removed. The newest 500 steps are
@@ -303,7 +318,8 @@ iteration first: no root, no service.
 In order: a worker's changes as structured diffs from a
 procedure, with threads placed on their lines (the TUI parses raw
 diffs itself today, which the app would have to repeat); reviews (start,
-comment on lines, send); new work (a task or an issue, as `S`);
+comment on lines, send); new work (a task, an issue, or a worktree
+attached, as `S`: `worktree_strays` lists what can be attached);
 editing the config and the prompt (`config_get`/`config_set`); on the
 tailnet, `nit web --url` takes whoever has the token: answering only
 for your Tailscale login (`Tailscale-User-Login`, once it is verified
@@ -533,10 +549,14 @@ you, stale reads, and its copy. Left, in the order I would take them:
   session its id itself: its hooks say it, and until one has, the worker
   is started again, not resumed.
 - **No steps for Antigravity yet**: what its tool hooks are given is to
-  be found out against `agy` first. **No steps of what an agent says**:
-  no hook carries it; it is in Claude Code's transcript (KRO-361). **A
-  tool call's step is lost when its hook is**: `nit hook` gives up on a
-  tool's report after two seconds, so a slow daemon never holds a tool.
+  be found out against `agy` first, and what it says needs its
+  conversation found. **What an agent says arrives with its next hook**:
+  the transcript is read when a hook reports, not followed, so text
+  written after the last hook of a turn waits for the next one (or the
+  session's end). **A tool call whose hooks were lost is filled from the
+  transcript**, its result as the transcript has it rather than the
+  hook's; `nit hook` gives up on a tool's report after two seconds, so a
+  slow daemon never holds a tool.
 - **Antigravity, as far as it was run** (`agy` 1.5.27, Hydrogen on the
   account's login, tmux): a spawn, the system prompt, the stop hold and
   a resume. Not yet by key, nor with nit's MCP server in the account's

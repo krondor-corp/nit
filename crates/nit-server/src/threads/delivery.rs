@@ -111,7 +111,7 @@ impl Delivery {
         if waiting.is_empty() {
             return Ok(());
         }
-        worktree.observe(state.mux.as_ref(), db).await;
+        worktree.observe(state).await;
         match (worktree.state(), worktree.phase()) {
             (WorktreeState::Running, _) => {
                 if worktree.activity() == Some(Activity::Idle) {

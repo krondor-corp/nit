@@ -360,7 +360,12 @@ unstarted one, the only kind pickup takes) which of the repo's pickup
 rules it is for, or none. Your editor opens on `issue.md`: a header
 (`title`, `status`, `rule`, filled in with what you chose and still
 yours to change), then its description. It is filed with what the rule
-takes, so the rule's agent starts on it. Below them is every open Linear issue of the repo,
+takes, so the rule's agent starts on it. The third attaches a worktree
+made outside nit: choose one of the repo's worktrees nit does not
+track (with how many Claude sessions were had in each, and when the
+last was), then the session to resume there or a new one; it becomes a
+worker where it is, as `nit worker attach` does, with the agent `a`
+chose. Below them is every open Linear issue of the repo,
 in board order; ◆ marks those pickup would start by itself, and why
 the others wouldn't is said (blocked, already worked, not in Todo).
 `enter` starts one, `a` changes the agent.

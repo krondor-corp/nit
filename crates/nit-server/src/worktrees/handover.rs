@@ -69,14 +69,7 @@ pub fn session_for(
             )),
         };
     };
-    // The harness's config dir first, then the user's own if that is
-    // another.
-    let mut places = vec![(harness, home.clone())];
-    if let Some(own) = provider.sessions_dir(None, cwd) {
-        if !same_dir(&own, &home) {
-            places.push((None, own));
-        }
-    }
+    let places = places(run, cwd);
 
     let found = places.iter().find_map(|(config_dir, dir)| {
         let found = match choice {
@@ -146,6 +139,45 @@ pub fn session_for(
         first_prompt,
         copied_from: Some(file),
     })
+}
+
+/// The sessions of `run`'s harness had in `cwd`, newest first: in its
+/// config dir, then in the user's own, one in both listed once (the
+/// harness's). Each with whether it is the user's own, which resuming it
+/// copies. Empty where nit does not know where the harness keeps them.
+pub fn sessions_had(run: &AgentRun, cwd: &Path) -> Vec<(FoundSession, bool)> {
+    let mut had: Vec<(FoundSession, bool)> = Vec::new();
+    for (config_dir, _) in places(run, cwd) {
+        let own = config_dir.is_none() && run.config_dir.is_some();
+        for session in run
+            .provider
+            .sessions_in(config_dir, cwd)
+            .unwrap_or_default()
+        {
+            if !had.iter().any(|(seen, _)| seen.id == session.id) {
+                had.push((session, own));
+            }
+        }
+    }
+    had.sort_by(|(a, _), (b, _)| b.written.cmp(&a.written).then_with(|| a.id.cmp(&b.id)));
+    had
+}
+
+/// Where `run`'s harness keeps the sessions had in `cwd`, each with the
+/// config dir it is under: the harness's, then the user's own if that is
+/// another. Empty where nit does not know.
+fn places<'a>(run: &'a AgentRun, cwd: &Path) -> Vec<(Option<&'a Path>, PathBuf)> {
+    let harness = run.config_dir.as_deref();
+    let Some(home) = run.provider.sessions_dir(harness, cwd) else {
+        return Vec::new();
+    };
+    let mut places = vec![(harness, home.clone())];
+    if let Some(own) = run.provider.sessions_dir(None, cwd) {
+        if !same_dir(&own, &home) {
+            places.push((None, own));
+        }
+    }
+    places
 }
 
 /// That session `id` is not another harness's, which `run`'s could not

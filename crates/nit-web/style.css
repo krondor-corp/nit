@@ -150,6 +150,7 @@ pre, code { font-family: var(--font-mono); font-size: 0.85rem; }
 .step__mark { width: 1rem; flex: none; text-align: center; }
 .step__words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step .tone-busy:last-child { flex: none; }
+.says { margin: 0.5rem 0; overflow-wrap: anywhere; }
 .messages.said { margin: 0.6rem 0; }
 
 /* === A thread === */

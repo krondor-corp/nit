@@ -40,9 +40,9 @@ use nit_api::threads::{
     Outcome, ThreadClose, ThreadComment, ThreadInfo, ThreadSay, ThreadSeen, ThreadState,
 };
 use nit_api::workers::{
-    PrMode, StepInfo, WorkerLook, WorkerOpen, WorkerSpawn, WorkerSteps, MAX_STEPS,
+    PrMode, StepInfo, WorkerAttach, WorkerLook, WorkerOpen, WorkerSpawn, WorkerSteps, MAX_STEPS,
 };
-use nit_api::worktrees::{WorktreeDiff, WorktreeInfo, WorktreeRm};
+use nit_api::worktrees::{WorktreeDiff, WorktreeInfo, WorktreeRm, WorktreeStrays};
 
 pub use anchor::{Anchor, AnchorError};
 pub use changes::{Changes, Entry};
@@ -50,7 +50,7 @@ pub use compose::{Compose, IssueText};
 pub use conversation::{Conversation, Step};
 pub use doing::{Doing, Tally};
 pub use group::{Group, Row as ThreadRow};
-pub use new_work::{Chosen, Done, NewWork, Pick, Wizard};
+pub use new_work::{Chosen, Done, NewWork, Pick, Wizard, NEW};
 pub use outside::Outside;
 pub use picker::Picker;
 pub use reviews::ReviewsPage;
@@ -596,7 +596,7 @@ impl App {
                 let branch = branch.clone();
                 work.branch = None;
                 let done = work.start_task(branch)?;
-                return Some(Self::wizard_editor(work, &done));
+                return self.finish(done);
             }
             _ => {}
         }
@@ -1604,7 +1604,7 @@ impl App {
                 Action::Back => work.wizard_back(),
                 Action::Open => {
                     let done = work.wizard_next()?;
-                    return Some(Self::wizard_editor(work, &done));
+                    return self.finish(done);
                 }
                 Action::Quit => self.quit = true,
                 _ => {}
@@ -1628,8 +1628,9 @@ impl App {
                 Pick::Task => work.branch = Some(String::new()),
                 Pick::NewIssue => {
                     let chosen = work.start_issue()?;
-                    return Some(Self::wizard_editor(work, &Done::Issue(chosen)));
+                    return self.finish(Done::Issue(chosen));
                 }
+                Pick::Attach => self.start_attach(),
                 Pick::Issue(issue) => {
                     let spawn = WorkerSpawn {
                         repo: work.repo.clone(),
@@ -1650,29 +1651,72 @@ impl App {
         None
     }
 
-    /// Your editor, once the wizard is `done`: a task's prompt, or a new
-    /// issue.
-    fn wizard_editor(work: &NewWork, done: &Done) -> Outside {
-        let chosen = match done {
-            Done::Issue(chosen) => chosen,
-            Done::Task { branch, agent } => {
-                let agent = (!agent.is_empty()).then(|| agent.clone());
-                let heading = format!(
-                    "{}/{branch} · {}",
-                    work.repo,
-                    agent.as_deref().unwrap_or("the repo's agent")
-                );
-                return Outside::Write {
-                    template: Compose::template(&heading, ""),
-                    compose: Compose::Spawn {
-                        repo: work.repo.clone(),
-                        branch: branch.clone(),
-                        agent,
-                        draft: work.draft,
-                    },
-                };
-            }
+    /// `enter` on attach: the repo's worktrees nit does not track, read
+    /// now, with the sessions of the chosen agent's harness in each.
+    fn start_attach(&mut self) {
+        let Some(work) = self.new_work.as_mut() else {
+            return;
         };
+        let strays = self.client.call(&WorktreeStrays {
+            repo: work.repo.clone(),
+            agent: work.agent.clone(),
+        });
+        match strays {
+            Ok(listed) if listed.strays.is_empty() => {
+                let repo = work.repo.clone();
+                self.say(format!("{repo} has no worktree nit does not track"));
+            }
+            Ok(listed) => work.start_attach(listed.strays),
+            Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    /// The wizard is `done`: an attach is made now; a task's prompt, or a
+    /// new issue, goes to your editor.
+    fn finish(&mut self, done: Done) -> Option<Outside> {
+        let work = self.new_work.as_ref()?;
+        let (path, session) = match done {
+            Done::Task { branch, agent } => return Some(Self::task_editor(work, branch, agent)),
+            Done::Issue(chosen) => return Some(Self::issue_editor(work, &chosen)),
+            Done::Attach { path, session } => (path, session),
+        };
+        let attach = WorkerAttach {
+            path,
+            new: session.is_none(),
+            session,
+            agent: work.agent.clone(),
+            pr_mode: work.draft.then_some(PrMode::Draft),
+            ..WorkerAttach::default()
+        };
+        match self.client.call(&attach) {
+            Ok(attached) => self.started(&attached.worker, ", attached"),
+            Err(error) => self.fail(error.to_string()),
+        }
+        None
+    }
+
+    /// Your editor, for the prompt of a task on `branch`, for `agent`
+    /// (empty: the repo's).
+    fn task_editor(work: &NewWork, branch: String, agent: String) -> Outside {
+        let agent = (!agent.is_empty()).then_some(agent);
+        let heading = format!(
+            "{}/{branch} · {}",
+            work.repo,
+            agent.as_deref().unwrap_or("the repo's agent")
+        );
+        Outside::Write {
+            template: Compose::template(&heading, ""),
+            compose: Compose::Spawn {
+                repo: work.repo.clone(),
+                branch,
+                agent,
+                draft: work.draft,
+            },
+        }
+    }
+
+    /// Your editor, for a new issue in the state and rule `chosen`.
+    fn issue_editor(work: &NewWork, chosen: &Chosen) -> Outside {
         let states: Vec<&str> = work.board.states.iter().map(|s| s.as_str()).collect();
         let mut can_be = format!("state: {}", states.join(", "));
         can_be.push_str("\nrule: none");

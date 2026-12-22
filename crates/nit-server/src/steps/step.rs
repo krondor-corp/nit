@@ -92,6 +92,23 @@ impl Kept {
     }
 }
 
+/// A tool call's input or output as it is kept.
+fn keep(value: &Option<Value>, secrets: &Secrets) -> Option<Kept> {
+    value.as_ref().map(|v| Kept::of(v, secrets))
+}
+
+/// What is kept of it: its JSON.
+fn json(kept: &Option<Kept>) -> Option<String> {
+    kept.as_ref().map(|k| k.json.clone())
+}
+
+/// Its whole size, when what is kept of it was cut.
+fn size(kept: &Option<Kept>) -> Option<i64> {
+    kept.as_ref()
+        .and_then(|k| k.cut_from)
+        .and_then(|n| i64::try_from(n).ok())
+}
+
 impl Step {
     pub fn seq(&self) -> i64 {
         self.seq
@@ -137,10 +154,11 @@ impl Step {
         }
     }
 
-    /// Keep what `worker`'s agent did, with `secrets` taken out. The end
-    /// of a tool call finishes the step its start began (the same
-    /// `tool_use_id`, still running); an end whose start was never heard
-    /// of is a step of its own.
+    /// Keep what `worker`'s agent did, as a hook reported it, with
+    /// `secrets` taken out. The end of a tool call finishes the step its
+    /// start began (the same `tool_use_id`), and a start already heard of
+    /// (from the transcript) is not kept again; an end whose start was
+    /// never heard of is a step of its own.
     pub async fn record(
         worker: &Worktree,
         step: &Reported,
@@ -148,50 +166,157 @@ impl Step {
         db: &Database,
     ) -> Result<Self, sqlx::Error> {
         let now = Utc::now();
-        let scrub = |text: &Option<String>| text.as_deref().map(|t| secrets.scrub(t).into_owned());
-        let keep = |value: &Option<Value>| value.as_ref().map(|v| Kept::of(v, secrets));
-        let (input, output) = (keep(&step.input), keep(&step.output));
-        let json = |kept: &Option<Kept>| kept.as_ref().map(|k| k.json.clone());
-        let size = |kept: &Option<Kept>| {
-            kept.as_ref()
-                .and_then(|k| k.cut_from)
-                .and_then(|n| i64::try_from(n).ok())
-        };
-        let ends =
-            step.kind == StepKind::Tool && step.status.is_some_and(|s| s != StepStatus::Running);
-        if let (true, Some(call)) = (ends, &step.tool_use_id) {
-            let finished: Option<Self> = sqlx::query_as(&format!(
-                "UPDATE steps SET status = ?, ended_at = ?, output = ?, output_size = ?, \
-                 input = COALESCE(input, ?), input_size = COALESCE(input_size, ?) \
-                 WHERE worktree_id = ? AND tool_use_id = ? AND status = 'running' \
-                 RETURNING {COLUMNS}"
-            ))
-            .bind(step.status.map(|s| s.as_str()))
-            .bind(now)
-            .bind(json(&output))
-            .bind(size(&output))
-            .bind(json(&input))
-            .bind(size(&input))
-            .bind(DbUuid::from(worker.id()))
-            .bind(call)
-            .fetch_optional(&**db)
-            .await?;
-            if let Some(finished) = finished {
-                finished.say(worker, db);
-                return Ok(finished);
+        if let Some(call) = Self::call_of(step) {
+            if let Some(found) = Self::find_call(worker, call, db).await? {
+                if !Self::ends(step) {
+                    return Ok(found);
+                }
+                // What the hook was given is the fuller record: it is
+                // kept over what the transcript said of the call.
+                let finished =
+                    Self::finish(worker, found.seq, step, now, false, secrets, db).await?;
+                return Ok(finished.unwrap_or(found));
             }
         }
+        Self::insert(worker, step, now, None, secrets, db).await
+    }
+
+    /// Keep what `worker`'s agent did, as line `line` of its transcript
+    /// says, written `at`: what it said, or a tool call whose hook was
+    /// lost. A call's start already heard of, or a line already read, is
+    /// not kept again; a call's end finishes only a call still running.
+    /// What was kept, if anything.
+    pub async fn transcribed(
+        worker: &Worktree,
+        step: &Reported,
+        line: Option<&str>,
+        at: DateTime<Utc>,
+        secrets: &Secrets,
+        db: &Database,
+    ) -> Result<Option<Self>, sqlx::Error> {
+        if step.kind == StepKind::Tool {
+            let Some(call) = Self::call_of(step) else {
+                return Ok(None);
+            };
+            let found = Self::find_call(worker, call, db).await?;
+            return match (found, Self::ends(step)) {
+                (Some(found), true) => {
+                    Self::finish(worker, found.seq, step, at, true, secrets, db).await
+                }
+                (Some(_), false) | (None, true) => Ok(None),
+                (None, false) => Self::insert(worker, step, at, line, secrets, db)
+                    .await
+                    .map(Some),
+            };
+        }
+        if let Some(line) = line {
+            let read: Option<(i64,)> = sqlx::query_as(
+                "SELECT seq FROM steps WHERE worktree_id = ? AND line = ? AND kind = ?",
+            )
+            .bind(DbUuid::from(worker.id()))
+            .bind(line)
+            .bind(step.kind.as_str())
+            .fetch_optional(&**db)
+            .await?;
+            if read.is_some() {
+                return Ok(None);
+            }
+        }
+        Self::insert(worker, step, at, line, secrets, db)
+            .await
+            .map(Some)
+    }
+
+    /// The tool call a step is part of.
+    fn call_of(step: &Reported) -> Option<&str> {
+        (step.kind == StepKind::Tool)
+            .then_some(step.tool_use_id.as_deref())
+            .flatten()
+    }
+
+    /// Whether a step is a tool call's end.
+    fn ends(step: &Reported) -> bool {
+        step.kind == StepKind::Tool && step.status.is_some_and(|s| s != StepStatus::Running)
+    }
+
+    /// The step of tool call `call` in `worker`.
+    async fn find_call(
+        worker: &Worktree,
+        call: &str,
+        db: &Database,
+    ) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM steps WHERE worktree_id = ? AND tool_use_id = ? \
+             ORDER BY seq LIMIT 1"
+        ))
+        .bind(DbUuid::from(worker.id()))
+        .bind(call)
+        .fetch_optional(&**db)
+        .await
+    }
+
+    /// End step `seq` as `step` says, `at`: only if it is still running,
+    /// when `if_running`.
+    async fn finish(
+        worker: &Worktree,
+        seq: i64,
+        step: &Reported,
+        at: DateTime<Utc>,
+        if_running: bool,
+        secrets: &Secrets,
+        db: &Database,
+    ) -> Result<Option<Self>, sqlx::Error> {
+        let (input, output) = (keep(&step.input, secrets), keep(&step.output, secrets));
+        let running = if if_running {
+            " AND status = 'running'"
+        } else {
+            ""
+        };
+        let finished: Option<Self> = sqlx::query_as(&format!(
+            "UPDATE steps SET status = ?, ended_at = COALESCE(ended_at, ?), \
+             output = COALESCE(?, output), output_size = CASE WHEN ? IS NULL THEN output_size \
+             ELSE ? END, input = COALESCE(input, ?), input_size = COALESCE(input_size, ?) \
+             WHERE seq = ?{running} RETURNING {COLUMNS}"
+        ))
+        .bind(step.status.map(|s| s.as_str()))
+        .bind(at)
+        .bind(json(&output))
+        .bind(json(&output))
+        .bind(size(&output))
+        .bind(json(&input))
+        .bind(size(&input))
+        .bind(seq)
+        .fetch_optional(&**db)
+        .await?;
+        if let Some(finished) = &finished {
+            finished.say(worker, db);
+        }
+        Ok(finished)
+    }
+
+    /// Keep `step` as a new one, `at`, read from transcript line `line`
+    /// if it was.
+    async fn insert(
+        worker: &Worktree,
+        step: &Reported,
+        at: DateTime<Utc>,
+        line: Option<&str>,
+        secrets: &Secrets,
+        db: &Database,
+    ) -> Result<Self, sqlx::Error> {
+        let scrub = |text: &Option<String>| text.as_deref().map(|t| secrets.scrub(t).into_owned());
+        let (input, output) = (keep(&step.input, secrets), keep(&step.output, secrets));
         let began: Self = sqlx::query_as(&format!(
             "INSERT INTO steps (worktree_id, repo, branch, session, at, ended_at, kind, tool, \
-             subject, status, text, input, input_size, output, output_size, tool_use_id) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}"
+             subject, status, text, input, input_size, output, output_size, tool_use_id, line) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}"
         ))
         .bind(DbUuid::from(worker.id()))
         .bind(worker.repo().to_string())
         .bind(worker.branch().to_string())
         .bind(&step.session)
-        .bind(now)
-        .bind(ends.then_some(now))
+        .bind(at)
+        .bind(Self::ends(step).then_some(at))
         .bind(step.kind.as_str())
         .bind(&step.tool)
         .bind(scrub(&step.subject))
@@ -202,6 +327,7 @@ impl Step {
         .bind(json(&output))
         .bind(size(&output))
         .bind(&step.tool_use_id)
+        .bind(line)
         .fetch_one(&**db)
         .await?;
         began.say(worker, db);

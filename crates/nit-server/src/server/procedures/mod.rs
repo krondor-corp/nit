@@ -310,6 +310,7 @@ pub fn registry() -> ProcedureRegistry {
         .with::<worktrees::attach::WorktreeAttach>()
         .with::<worktrees::ls::WorktreeLs>()
         .with::<worktrees::rm::WorktreeRm>()
+        .with::<worktrees::strays::WorktreeStrays>()
         .with::<workers::send::WorkerSend>()
         .with::<workers::open::WorkerOpen>()
         .with::<workers::report::WorkerReport>()

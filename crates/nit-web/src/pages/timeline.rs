@@ -19,6 +19,7 @@ use crate::api::{call, ApiError};
 use crate::changes;
 use crate::components::message::Message;
 use crate::live::use_live;
+use crate::markdown;
 use crate::routes::Route;
 use crate::status;
 use crate::time;
@@ -273,8 +274,12 @@ fn item(item: &Item, live: bool) -> Html {
 }
 
 /// A step's line: `✓ Bash make check`; under way, with how long it has
-/// run.
+/// run. What the agent said is given whole.
 fn step(step: &StepInfo, live: bool) -> Html {
+    if let (StepKind::Said, Some(text)) = (step.step.kind, &step.step.text) {
+        let said = Html::from_html_unchecked(AttrValue::from(markdown::to_html(text)));
+        return html! { <div class="says prose">{ said }</div> };
+    }
     let mark = step.mark(live);
     let tone = match mark {
         Mark::Running => "tone-busy",

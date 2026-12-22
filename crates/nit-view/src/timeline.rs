@@ -195,7 +195,9 @@ impl<'a> Building<'a> {
             }
             // Kept going at its stop, an agent works on with no prompt.
             StepKind::Tool if self.open.is_none() => self.begin(None).items.push(Item::Step(step)),
-            StepKind::Tool | StepKind::Waiting | StepKind::Compacted => {
+            // The last of what it said may be read after it stopped: that is
+            // no new turn.
+            StepKind::Tool | StepKind::Said | StepKind::Waiting | StepKind::Compacted => {
                 self.item(Item::Step(step));
             }
             StepKind::Stopped => {
@@ -376,6 +378,30 @@ mod tests {
                 "(kept going)",
                 "  ✓ Bash ls",
                 "  stopped"
+            ]
+        );
+    }
+
+    #[test]
+    fn what_the_agent_says_is_in_its_turn_or_after_it_when_read_late() {
+        let says = |seq, text: &str| step(seq, json!({ "kind": "said", "subject": text }));
+        let timeline = timeline(&[
+            prompt(1, "go"),
+            says(2, "I'll look first."),
+            bash(3, "ls", "ok"),
+            stopped(4),
+            says(5, "Done."),
+            prompt(6, "more"),
+        ]);
+        assert_eq!(
+            read(&timeline, &[], "idle"),
+            [
+                "prompt: go",
+                "  · says: I'll look first.",
+                "  ✓ Bash ls",
+                "  stopped",
+                "· says: Done.",
+                "prompt: more"
             ]
         );
     }

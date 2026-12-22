@@ -69,6 +69,7 @@ mod repo;
 mod step;
 mod system_prompt;
 mod template;
+mod transcript;
 
 use std::collections::BTreeMap;
 use std::env;
@@ -100,6 +101,7 @@ use repo::RepoEntry;
 
 pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
+pub use transcript::{Transcribed, TranscriptError, Usage};
 
 /// How many workers pickup runs at once when the config doesn't say.
 pub const DEFAULT_MAX_WORKERS: u32 = 3;

@@ -56,6 +56,7 @@ impl Shown for StepInfo {
         match self.step.kind {
             StepKind::Prompt => with("prompt", ": "),
             StepKind::Tool => with(self.step.tool.as_deref().unwrap_or("a tool"), " "),
+            StepKind::Said => with("says", ": "),
             StepKind::Stopped => "stopped".to_string(),
             StepKind::Waiting => with("waiting on you", ": "),
             StepKind::Compacted => "compacted its conversation".to_string(),

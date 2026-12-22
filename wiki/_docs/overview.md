@@ -20,7 +20,7 @@ You give it work: a task you write, or a Linear issue. An agent takes it in a wo
 ## What it is not
 
 - **Not a hosted service.** One nit serves one OS user. A bot is another user with its own nit.
-- **Not a session recorder.** nit doesn't read the agent's transcript. It makes sure the worker is running, hands it threads, and makes sure they are answered. You watch the session in your multiplexer.
+- **Not a session player.** nit keeps a record of what a worker's agent did and said (its steps, and Claude Code's transcript once a session ends), but it doesn't drive the session: it makes sure the worker is running, hands it threads, and makes sure they are answered. You watch the session in your multiplexer.
 - **Not an editor.** Anything you write opens in `$EDITOR`.
 
 ## Where to go next
