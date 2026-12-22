@@ -111,6 +111,7 @@ pub fn session_for(
         file,
         written,
         first_prompt,
+        ..
     } = session;
     let newest = *choice == SessionChoice::Newest;
     if same_dir(dir, &home) {

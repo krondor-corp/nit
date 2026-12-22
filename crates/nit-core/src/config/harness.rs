@@ -47,6 +47,42 @@ pub struct FoundSession {
     /// The first line of the first thing a person said in it, so a
     /// session can be told from another.
     pub first_prompt: Option<String>,
+    /// The directory it was had in, as its transcript says.
+    pub cwd: Option<PathBuf>,
+}
+
+impl FoundSession {
+    /// The session whose transcript is `file`, a Claude Code
+    /// `<id>.jsonl`; `None` for any other file, and for a subagent's
+    /// transcript, which older Claude Codes kept beside its session's as
+    /// `agent-<id>.jsonl`.
+    fn read(file: PathBuf) -> Option<Self> {
+        if file.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+            return None;
+        }
+        let id = file.file_stem()?.to_str()?.to_string();
+        if id.starts_with("agent-") {
+            return None;
+        }
+        let written = fs::metadata(&file).ok()?.modified().ok()?;
+        Some(Self {
+            id,
+            written,
+            first_prompt: first_prompt(&file),
+            cwd: first_cwd(&file),
+            file,
+        })
+    }
+}
+
+/// The working directory a Claude Code transcript first names: every
+/// line it writes for a turn carries it.
+fn first_cwd(file: &Path) -> Option<PathBuf> {
+    let reader = BufReader::new(fs::File::open(file).ok()?);
+    reader.lines().map_while(Result::ok).find_map(|line| {
+        let entry: Value = serde_json::from_str(&line).ok()?;
+        entry["cwd"].as_str().filter(|cwd| !cwd.is_empty()).map(PathBuf::from)
+    })
 }
 
 /// The first line of the first prompt a person typed in a Claude Code
@@ -309,29 +345,23 @@ impl Provider {
         };
         let mut found: Vec<FoundSession> = entries
             .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let file = entry.path();
-                if file.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                    return None;
-                }
-                let id = file.file_stem()?.to_str()?.to_string();
-                // Older Claude Codes kept a subagent's transcript beside
-                // its session's, as `agent-<id>.jsonl`.
-                if id.starts_with("agent-") {
-                    return None;
-                }
-                let written = entry.metadata().ok()?.modified().ok()?;
-                let first_prompt = first_prompt(&file);
-                Some(FoundSession {
-                    id,
-                    file,
-                    written,
-                    first_prompt,
-                })
-            })
+            .filter_map(|entry| FoundSession::read(entry.path()))
             .collect();
         found.sort_by(|a, b| b.written.cmp(&a.written).then_with(|| a.id.cmp(&b.id)));
         Some(found)
+    }
+
+    /// Session `id`, wherever it was had, under a config directory
+    /// (`None`: the user's own); `None` if it is not there, or for a
+    /// harness whose sessions nit does not know where to find.
+    pub fn find_session(self, config_dir: Option<&Path>, id: &str) -> Option<FoundSession> {
+        let projects = self.config_home(config_dir)?.join("projects");
+        fs::read_dir(projects)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|dir| dir.path().join(format!("{id}.jsonl")))
+            .filter(|file| file.is_file())
+            .find_map(FoundSession::read)
     }
 
     /// Whether the harness gives a session its id, where nit can't:
@@ -762,6 +792,34 @@ mod tests {
             Provider::Antigravity.sessions_in(Some(cc.path()), cwd),
             None
         );
+    }
+
+    #[test]
+    fn a_session_is_found_by_its_id_wherever_it_was_had_with_the_directory_it_was_had_in() {
+        let cc = tempfile::tempdir().unwrap();
+        let provider = Provider::ClaudeCode;
+        assert!(provider.find_session(Some(cc.path()), "s1").is_none());
+
+        let cwd = Path::new("/home/ada/app");
+        let dir = provider.sessions_dir(Some(cc.path()), cwd).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(provider.sessions_dir(Some(cc.path()), Path::new("/b")).unwrap())
+            .unwrap();
+        let lines = [
+            json!({ "type": "summary", "summary": "a title" }),
+            json!({ "type": "user", "cwd": "/home/ada/app", "message": { "content": "go" } }),
+        ];
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        fs::write(dir.join("s1.jsonl"), text).unwrap();
+
+        let found = provider.find_session(Some(cc.path()), "s1").unwrap();
+        assert_eq!(found.file, dir.join("s1.jsonl"));
+        assert_eq!(found.cwd.as_deref(), Some(cwd));
+        assert_eq!(found.first_prompt.as_deref(), Some("go"));
+        assert!(provider.find_session(Some(cc.path()), "s2").is_none());
+        assert!(Provider::Antigravity
+            .find_session(Some(cc.path()), "s1")
+            .is_none());
     }
 
     #[test]
