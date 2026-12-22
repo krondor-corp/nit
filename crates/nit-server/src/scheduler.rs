@@ -1,6 +1,8 @@
 //! [`Scheduler`] — enqueues the periodic jobs: a look for issues to pick
 //! up every `NIT_PICKUP_INTERVAL` seconds, a look at workers' PRs every
-//! minute, and a prune of the job queue every hour.
+//! minute, and a prune of the job queue every hour. And, too small and
+//! too frequent to be a job, a look at running workers' sessions every
+//! few seconds, so one that ends is heard of with nobody asking.
 //!
 //! A `Service` with one interval per job. Keeping "when" here and "what"
 //! in the tasks means either job can also be enqueued by hand without
@@ -14,9 +16,13 @@ use tokio::time::{interval, interval_at, Instant, MissedTickBehavior};
 use crate::runtime::Service;
 use crate::state::AppState;
 use crate::tasks::{PickUp, PruneJobs, SendOutbox, WatchPrs};
+use crate::worktrees::Worktree;
 
 /// How often workers' PRs are looked at.
 const PRS_EVERY: Duration = Duration::from_secs(60);
+
+/// How often running workers' sessions are looked at.
+const SESSIONS_EVERY: Duration = Duration::from_secs(5);
 
 /// How often the job queue is pruned.
 const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -37,6 +43,8 @@ impl Service for Scheduler {
         pickup.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prs = interval_at(Instant::now() + PRS_EVERY, PRS_EVERY);
         prs.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut sessions = interval(SESSIONS_EVERY);
+        sessions.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut prune = interval(PRUNE_EVERY);
         prune.set_missed_tick_behavior(MissedTickBehavior::Delay);
         tracing::info!(pickup = ?every, prune = ?PRUNE_EVERY, "scheduler started");
@@ -55,6 +63,11 @@ impl Service for Scheduler {
                     // What did not post last time is tried again.
                     if let Err(e) = state.tasks.push(SendOutbox {}).await {
                         tracing::error!("{e}");
+                    }
+                }
+                _ = sessions.tick() => {
+                    if let Err(e) = Worktree::observe_running(state.mux.as_ref(), &state.db).await {
+                        tracing::error!("looking at running sessions: {e}");
                     }
                 }
                 _ = prune.tick() => {

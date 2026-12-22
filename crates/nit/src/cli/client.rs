@@ -1,15 +1,17 @@
 //! The client for the nit daemon: typed procedure calls over `/rpc`, plus
-//! `/mcp` itself, for checking what an agent would see. It is HTTP over
-//! the daemon's unix socket.
+//! `/mcp` itself, for checking what an agent would see, and its stream of
+//! changes (`/events`). It is HTTP over the daemon's unix socket.
 //!
 //! NOTE(canonical): calls to the daemon go through [`Client::call`] with
 //! a `nit_api::Method`. The method name and the output type both come
 //! from the input type, so a call can't name one method and send
 //! another's params.
 
+use std::io::{BufRead, BufReader, Lines};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use nit_api::events::{Change, PATH as EVENTS};
 use nit_api::workers::WORKER_HEADER;
 use nit_api::Method;
 use reqwest::blocking::{Client as Http, Response};
@@ -104,6 +106,25 @@ impl Client {
         Ok(Some(answer))
     }
 
+    /// Listen to what changes in the daemon (`GET /events`): each change
+    /// as it is said, until the connection ends.
+    pub fn listen(&self) -> Result<Changes, ClientError> {
+        // A stream is open for as long as it is listened to.
+        let http = Http::builder()
+            .timeout(None)
+            .unix_socket(self.socket.clone())
+            .build()
+            .expect("http client builds");
+        let response = http
+            .get(format!("{BASE}{EVENTS}"))
+            .send()
+            .map_err(|error| self.transport(error))?;
+        let response = self.checked(response)?;
+        Ok(Changes {
+            lines: BufReader::new(response).lines(),
+        })
+    }
+
     fn jsonrpc(
         &self,
         path: &str,
@@ -149,6 +170,34 @@ impl Client {
             Ok(response)
         } else {
             Err(ClientError::Status(status.as_u16()))
+        }
+    }
+}
+
+/// The daemon's changes, as they are said: what [`Client::listen`] gives.
+/// It ends when the connection does. An event this nit does not know is
+/// passed over.
+pub struct Changes {
+    lines: Lines<BufReader<Response>>,
+}
+
+impl Iterator for Changes {
+    type Item = Change;
+
+    fn next(&mut self) -> Option<Change> {
+        let (mut name, mut data) = (String::new(), String::new());
+        loop {
+            let line = self.lines.next()?.ok()?;
+            if line.is_empty() {
+                if let Some(change) = Change::from_sse(&name, &data) {
+                    return Some(change);
+                }
+                (name, data) = (String::new(), String::new());
+            } else if let Some(value) = line.strip_prefix("event:") {
+                name = value.trim().to_string();
+            } else if let Some(value) = line.strip_prefix("data:") {
+                data.push_str(value.trim());
+            }
         }
     }
 }

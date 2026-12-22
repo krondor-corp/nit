@@ -2,10 +2,12 @@
 //! conversation you can carry on, over the daemon's procedures.
 //!
 //! Served by the daemon (`crates/nit-server/src/server/http/app.rs`) and
-//! reached through `nit web`. `api` calls the daemon, `live` reads again
-//! as things change, `pages` are what the routes show.
+//! reached through `nit web`. `api` calls the daemon, `changes` hears
+//! what changes in it, `live` reads again when it does, `pages` are what
+//! the routes show.
 
 mod api;
+mod changes;
 mod components;
 mod live;
 mod markdown;

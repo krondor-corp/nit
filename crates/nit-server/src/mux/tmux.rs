@@ -75,6 +75,15 @@ impl Multiplexer for Tmux {
         }
     }
 
+    async fn running(&self) -> Result<Vec<String>, MuxError> {
+        match self.tmux(&["list-sessions", "-F", "#{session_name}"]).await {
+            Ok(listed) => Ok(listed.lines().map(str::to_string).collect()),
+            // No tmux server: no sessions.
+            Err(MuxError::Failed { .. }) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+
     async fn kill(&self, session: &str) -> Result<(), MuxError> {
         if !self.alive(session).await? {
             return Ok(());

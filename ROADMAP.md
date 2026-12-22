@@ -242,8 +242,22 @@ would. It remembers its repo and the worker in each.
 repo, with what it is doing, its PR, its last commit and what is back
 with you; a worker's threads by whose move it is; a thread as a
 conversation (Markdown, with any HTML in it shown as text), answered or
-reopened from a box, and a new thread on a worker. It reads again every
-few seconds, as the TUI does each second.
+reopened from a box, and a new thread on a worker.
+
+**The stream of changes** (`GET /events`, 2026-12-14, KRO-357). The
+daemon says what changed, by id, as Server-Sent Events on its socket: a
+worker (its state, phase, activity, PR, reviews) or a thread (its state,
+a message, read or not), once it is committed; `lagged` first on each
+connection and whenever a listener falls behind, which reads everything
+again. A route, not a procedure: clients read what changed with the
+procedures they already call. The channel travels with the database
+handle, so every model says what it wrote as it reads itself back.
+Running sessions are looked at every 5s with one multiplexer listing
+(and on each `worktree_ls` and `inbox`), so an exit is heard with
+nobody asking. The web app and the TUI read on a change in place of
+polling, and every 30s only while the stream is down; `nit web`'s relay
+passes the stream through as it is written. `step` events come with
+steps (KRO-358).
 
 **Tests.** `make check`: unit tests, the server through its real router
 and jobs against stand-in Linear and GitHub, and the semantics suite (a
@@ -273,9 +287,7 @@ iteration first: no root, no service.
 
 ### The web app, next
 
-In order: a stream of changes from the daemon (`GET /events`, from
-thread events and worker state) in place of reading again, for the app
-and the TUI both; a worker's changes as structured diffs from a
+In order: a worker's changes as structured diffs from a
 procedure, with threads placed on their lines (the TUI parses raw
 diffs itself today, which the app would have to repeat); reviews (start,
 comment on lines, send); new work (a task or an issue, as `S`);
@@ -441,8 +453,6 @@ you, stale reads, and its copy. Left, in the order I would take them:
 - **Threads claimed for a resume stay `delivered` when the resume
   fails**: undeliver them where `start_agent` fails.
 - **Linear and GitHub lists stop at 100** without paging or saying so.
-- **Every listing asks the multiplexer about every worker**, each
-  second, per client: one listing of live sessions per pass.
 - **The TUI waits on the daemon in the UI thread** for the issue board
   (Linear), `f` (GitHub), a conversation's diffs and following threads'
   lines; and `App.reviews` is a cache filled only when the changes tab

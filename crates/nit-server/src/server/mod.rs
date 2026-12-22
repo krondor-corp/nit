@@ -17,7 +17,7 @@ use tokio::sync::watch;
 
 use crate::state::AppState;
 
-/// `/rpc`, `/mcp` and health on the daemon's unix socket.
+/// `/rpc`, `/mcp`, `/events` and health on the daemon's unix socket.
 pub struct SocketServer;
 
 #[derive(Debug, thiserror::Error)]
@@ -59,9 +59,13 @@ impl SocketServer {
     ) {
         let path = state.paths.socket().to_path_buf();
         tracing::info!("listening on {}", path.display());
+        let changes = state.db.changes().clone();
         let served = axum::serve(listener, http::router(state))
             .with_graceful_shutdown(async move {
                 let _ = shutdown_rx.changed().await;
+                // Streams of changes never end on their own: ended here,
+                // they don't keep the server from stopping.
+                changes.close();
             })
             .await;
         if let Err(e) = served {

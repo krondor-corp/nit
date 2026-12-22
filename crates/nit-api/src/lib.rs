@@ -10,6 +10,7 @@
 //! input and output.
 
 pub mod agents;
+pub mod events;
 pub mod linear;
 pub mod pickup;
 pub mod prompt;

@@ -112,6 +112,17 @@ impl Multiplexer for Memory {
             .any(|s| s.id == session && s.alive))
     }
 
+    async fn running(&self) -> Result<Vec<String>, MuxError> {
+        Ok(self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.alive)
+            .map(|s| s.id.clone())
+            .collect())
+    }
+
     async fn kill(&self, session: &str) -> Result<(), MuxError> {
         self.end(session);
         Ok(())

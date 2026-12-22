@@ -1,13 +1,14 @@
-//! [`Feed`] — what the TUI shows of the daemon, read about once a second
-//! by a thread of its own, so the screen never waits on it. Threads are
-//! read for the repo it is on ([`Watching`]): they are kept for good, and
-//! the other repos' are only counted, from the inbox.
+//! [`Feed`] — what the TUI shows of the daemon, read by a thread of its
+//! own, so the screen never waits on it: whenever the daemon says
+//! something changed (`/events`), and every so often while it can't be
+//! heard. Threads are read for the repo it is on ([`Watching`]): they are
+//! kept for good, and the other repos' are only counted, from the inbox.
 
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nit_api::repos::{RepoInfo, RepoLs};
 use nit_api::threads::{Inbox, InboxOutput, ThreadInfo, ThreadLs};
@@ -15,11 +16,46 @@ use nit_api::worktrees::{WorktreeInfo, WorktreeLs};
 
 use crate::cli::client::{Client, ClientError};
 
+/// Listen to the daemon's changes, telling `heard` of each, and listen
+/// again whenever the stream ends, until nobody is told any more.
+fn listen(socket: &Path, heard: &Sender<Heard>) {
+    let client = Client::new(socket);
+    loop {
+        if let Ok(changes) = client.listen() {
+            if heard.send(Heard::Up).is_err() {
+                return;
+            }
+            for _ in changes {
+                if heard.send(Heard::Change).is_err() {
+                    return;
+                }
+            }
+            if heard.send(Heard::Down).is_err() {
+                return;
+            }
+        }
+        thread::sleep(AGAIN);
+    }
+}
+
 /// The repo the TUI is on, shared with the thread that reads the feed.
 pub type Watching = Arc<Mutex<Option<String>>>;
 
-/// How often the daemon is read.
-const EVERY: Duration = Duration::from_secs(1);
+/// How often the daemon is read while its changes can't be heard.
+const UNHEARD: Duration = Duration::from_secs(30);
+
+/// How long after the stream of changes ends it is listened to again.
+const AGAIN: Duration = Duration::from_secs(2);
+
+/// What the listening thread tells the reading one.
+enum Heard {
+    /// Listening: whatever was missed is to be read.
+    Up,
+    /// Something changed.
+    Change,
+    /// No longer listening.
+    Down,
+}
 
 /// The repos, the workers, the inbox, and the threads of the repo it is
 /// on, as the daemon last said.
@@ -54,17 +90,46 @@ impl Feed {
         })
     }
 
-    /// Read it every second, on a thread, until what it is sent to is
-    /// dropped. A read that fails is sent as what it said.
+    /// Read it on a thread, whenever the daemon says something changed,
+    /// until what it is sent to is dropped. A read that fails is sent as
+    /// what it said.
     pub fn follow(socket: &Path, watching: Watching) -> Receiver<Result<Self, String>> {
         let (send, receive) = mpsc::channel();
+        let (heard, hearing) = mpsc::channel();
+        let at = socket.to_path_buf();
+        thread::spawn(move || listen(&at, &heard));
         let client = Client::new(socket);
-        thread::spawn(move || loop {
-            thread::sleep(EVERY);
-            let repo = watching.lock().map(|repo| repo.clone()).unwrap_or_default();
-            let read = Self::read(&client, repo.as_deref()).map_err(|e| e.to_string());
-            if send.send(read).is_err() {
-                return;
+        thread::spawn(move || {
+            let mut up = false;
+            let mut read_at = Instant::now();
+            loop {
+                let wait = match up {
+                    true => Duration::MAX,
+                    false => UNHEARD.saturating_sub(read_at.elapsed()),
+                };
+                match hearing.recv_timeout(wait) {
+                    Ok(Heard::Down) => {
+                        up = false;
+                        continue;
+                    }
+                    Ok(Heard::Up) => up = true,
+                    Ok(Heard::Change) | Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+                // What else has come is read with it, in the one read.
+                while let Ok(more) = hearing.try_recv() {
+                    match more {
+                        Heard::Down => up = false,
+                        Heard::Up => up = true,
+                        Heard::Change => {}
+                    }
+                }
+                let repo = watching.lock().map(|repo| repo.clone()).unwrap_or_default();
+                let read = Self::read(&client, repo.as_deref()).map_err(|e| e.to_string());
+                read_at = Instant::now();
+                if send.send(read).is_err() {
+                    return;
+                }
             }
         });
         receive

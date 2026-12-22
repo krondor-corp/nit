@@ -405,6 +405,11 @@ fn respond(
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use tempfile::TempDir;
 
     use super::*;
 
@@ -528,5 +533,52 @@ mod tests {
             b"GET / HTTP/1.1\r\nHost: x\r\n".as_slice()
         ))
         .is_err());
+    }
+
+    #[test]
+    fn a_stream_of_changes_is_passed_on_as_it_is_written_not_when_it_ends() {
+        let dir = TempDir::new().unwrap();
+        let socket = dir.path().join("nit.sock");
+        let daemon = UnixListener::bind(&socket).unwrap();
+        let (end, ended) = mpsc::channel::<()>();
+        // A daemon that says one change, then holds the stream open until
+        // the test has read it.
+        thread::spawn(move || {
+            let (mut asked, _) = daemon.accept().unwrap();
+            let _ = read_head(&mut BufReader::new(asked.try_clone().unwrap()));
+            asked
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n\
+                      event: lagged\ndata: {}\n\n",
+                )
+                .unwrap();
+            let _ = ended.recv();
+        });
+        let port = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let at = port.local_addr().unwrap();
+        let relayed = socket.clone();
+        thread::spawn(move || {
+            let (client, _) = port.accept().unwrap();
+            let _ = relay(client, &relayed, TOKEN, None);
+        });
+
+        let mut browser = TcpStream::connect(at).unwrap();
+        browser
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        browser
+            .write_all(b"GET /events HTTP/1.1\r\nHost: localhost\r\nCookie: nit_web=ab12\r\n\r\n")
+            .unwrap();
+        let mut heard = String::new();
+        let mut buffer = [0u8; 256];
+        while !heard.contains("data: {}\n\n") {
+            let read = browser
+                .read(&mut buffer)
+                .expect("the change, before the stream ends");
+            assert!(read > 0, "the stream ended first: {heard}");
+            heard.push_str(&String::from_utf8_lossy(&buffer[..read]));
+        }
+        assert!(heard.contains("event: lagged"), "{heard}");
+        drop(end);
     }
 }
