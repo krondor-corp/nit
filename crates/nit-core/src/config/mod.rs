@@ -87,7 +87,7 @@ use crate::names::{
 use crate::sh;
 
 pub use agent::{Agent, Effort};
-pub use harness::{Harness, HarnessError, Provider, ProviderError, Session, Version};
+pub use harness::{FoundSession, Harness, HarnessError, Provider, ProviderError, Session, Version};
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
 pub use pickup::{Assign, Attached, Candidate, Conditions, Meets, Person, Priority, Rule};

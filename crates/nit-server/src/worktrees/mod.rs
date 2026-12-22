@@ -8,7 +8,10 @@
 //! * [`setup`] is making one and starting an agent in it, and taking one
 //!   down: the side effects, in phases.
 //! * [`session`] is what a worker's session is started with.
+//! * [`handover`] is what comes with a worktree given to nit: the
+//!   agent's session in it, and that nothing of its harness runs there.
 
+pub mod handover;
 mod run;
 mod session;
 pub mod setup;

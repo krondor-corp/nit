@@ -166,11 +166,12 @@ check · 40s`, in place of a bare "working"); a worker
 resumed in its own session (`--resume`) when anything is said to it
 after it exited. Its MCP bridge says which worker it is, and an agent
 answers only its own worker's threads. A worktree made outside nit
-attached where it is (`nit worker attach <path> --session <id> | --new`,
-`nit worktree attach <path>`), its setup not run, resuming the Claude
-Code session given, which must be in the harness's config dir; finding
-the newest session, copying one from another config dir and refusing
-while one runs are KRO-362.
+attached where it is (`nit worker attach <path> [--session <id> |
+--new]`, `nit worktree attach <path>`), its setup not run, resuming the
+Claude Code session given, else the newest had there, looked for in the
+harness's config dir, else the person's own and copied from there
+(never moved); refused while the harness's program runs there
+(KRO-362).
 
 **Threads.** A thread is one concern: the task (opened at spawn,
 nudges go in it), the worker, a file, lines of a snapshot, or a GitHub
@@ -304,7 +305,7 @@ are agreed:
 - **Attaching a worktree and its conversation**
   (`/nit/roadmap/attaching-worktrees.md`): `nit worker attach <path>`
   makes a worktree made outside nit a worker in place, resuming its
-  Claude session (KRO-359); finding and copying that session
+  Claude session (KRO-359), found and copied from another config dir
   (KRO-362); attaching from the TUI and web (KRO-363). It would change
   "nit tracks the worktrees it made" to "made or was given". Decided
   (2026-12-14): an attached worker ends as any other, when its PR

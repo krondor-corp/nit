@@ -1,27 +1,28 @@
-//! `nit worker attach PATH (--session ID | --new)`.
+//! `nit worker attach PATH [--session ID | --new]`.
 
 use std::env;
 use std::fmt;
 use std::path::Path;
 
+use chrono::{DateTime, Local};
 use clap::Args;
-use nit_api::workers::{PrMode, WorkerAttach};
-use nit_api::worktrees::WorktreeInfo;
+use nit_api::workers::{PrMode, ResumedSession, WorkerAttach, WorkerAttached};
 
 use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
 use crate::context::{AppCtx, Ctx};
 
 /// Make a worktree made outside nit a worker, where it is, resuming the
-/// agent's session there
+/// agent's session there: the one given, else the newest had there
 #[derive(Args, Debug, Clone)]
-#[command(group(clap::ArgGroup::new("conversation").required(true).args(["session", "new"])))]
 pub struct Attach {
     /// The worktree: any directory in it. Never the repo's main checkout
     pub path: String,
 
-    /// The agent's session to resume there (Claude Code's session id)
-    #[arg(short, long)]
+    /// The agent's session to resume there (Claude Code's session id;
+    /// default: the newest had there, in the config dir of the agent's
+    /// harness, else your own, copied from there)
+    #[arg(short, long, conflicts_with = "new")]
     pub session: Option<String>,
 
     /// Start a new session there instead
@@ -48,9 +49,10 @@ pub struct Attach {
     pub say: Option<String>,
 }
 
-/// What `attach` prints: the worker, and how it ends.
+/// What `attach` prints: the worker, the session it resumes, and how it
+/// ends.
 #[derive(Debug)]
-pub struct Attached(pub WorktreeInfo);
+pub struct Attached(pub WorkerAttached);
 
 impl serde::Serialize for Attached {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -60,12 +62,60 @@ impl serde::Serialize for Attached {
 
 impl Render for Attached {
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.render(f)?;
+        self.0.worker.render(f)?;
+        if let Some(session) = &self.0.session {
+            write!(f, "\n{}", Resumed(session))?;
+        }
         write!(
             f,
             "\nit ends as any worker: when its PR merges, its session, this worktree and its \
              local branch go"
         )
+    }
+}
+
+/// The session a worker resumes: which, from when, what was first said
+/// in it, and where it was copied from.
+struct Resumed<'a>(&'a ResumedSession);
+
+impl fmt::Display for Resumed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let session = self.0;
+        let which = if session.newest {
+            "the newest had there"
+        } else {
+            "the one given"
+        };
+        write!(f, "resuming session {}, {which}", session.id)?;
+        if let Some(at) = session
+            .written_at
+            .as_deref()
+            .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+        {
+            write!(
+                f,
+                ", last written {}",
+                at.with_timezone(&Local).format("%b %d %H:%M")
+            )?;
+        }
+        if let Some(prompt) = &session.first_prompt {
+            write!(f, "\n  first said: {}", cut(prompt, 100))?;
+        }
+        if let (Some(from), Some(to)) = (&session.copied_from, &session.file) {
+            write!(
+                f,
+                "\n  copied from {from}\n  to {to} (the original is left as it was)"
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// `text`, at most `max` characters of it.
+fn cut(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text.to_string(),
     }
 }
 
