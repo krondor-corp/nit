@@ -343,7 +343,7 @@ fn the_picker_lists_the_repos_that_match_what_was_typed_and_what_each_has_waitin
 }
 
 #[test]
-fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_would_start() {
+fn new_work_offers_a_task_an_issue_and_an_attach_then_the_issues_pickup_would_start() {
     let mut app = app();
     let board = serde_json::from_value(json!({
         "project": "app", "repo": "app",
@@ -362,9 +362,13 @@ fn new_work_offers_a_task_and_an_issue_then_the_issues_marking_those_pickup_woul
     assert!(shown.contains("new work · app ") && shown.contains("agent default · PR ready"));
     let task = shown.find("+ task").expect(&shown);
     let issue = shown.find("+ issue").expect(&shown);
+    let attach = shown.find("+ attach").expect(&shown);
     let rule = shown.find("│ ───").expect(&shown);
     let first = shown.find("KRO-1").expect(&shown);
-    assert!(task < issue && issue < rule && rule < first, "{shown}");
+    assert!(
+        task < issue && issue < attach && attach < rule && rule < first,
+        "{shown}"
+    );
     let line = |id: &str| shown.lines().find(|l| l.contains(id)).unwrap().to_string();
     assert!(
         line("KRO-1").contains("◆") && line("KRO-1").contains("rule 1 → opus"),
@@ -485,4 +489,48 @@ fn a_task_s_wizard_shows_the_agents_with_their_models_and_the_default() {
     };
     assert!(line("opus").contains("claude-opus-5-5"), "{shown}");
     assert!(line("haiku").contains("default"), "{shown}");
+}
+
+#[test]
+fn an_attach_shows_the_worktrees_nit_does_not_track_then_the_sessions_in_one_and_a_new_one() {
+    let mut app = app();
+    let board =
+        serde_json::from_value(json!({ "project": "app", "repo": "app", "issues": [] })).unwrap();
+    let mut work = NewWork::new("app".into(), board, vec!["opus".into()]);
+    work.start_attach(
+        serde_json::from_value(json!([
+            { "path": "/code/wip", "branch": "wip", "head": "0123abcd", "running": "claude (pid 7)",
+              "sessions": [
+                { "id": "s2", "written_at": "2026-12-22T10:00:00Z", "first_prompt": "fix the login", "copied": true },
+                { "id": "s1", "written_at": "2026-12-21T09:30:00Z", "first_prompt": "rename two" },
+              ] },
+            { "path": "/code/quiet", "branch": "quiet", "head": "4567abcd", "sessions": [] },
+        ]))
+        .unwrap(),
+    );
+    app.new_work = Some(work);
+    let shown = screen(&mut app);
+    assert!(shown.contains("attach · app · worktree"), "{shown}");
+    let line = |shown: &str, text: &str| {
+        shown
+            .lines()
+            .find(|l| l.contains(text))
+            .expect(shown)
+            .to_string()
+    };
+    let wip = line(&shown, "wip");
+    assert!(wip.contains("2 sessions · Dec 22 10:00"), "{shown}");
+    assert!(wip.contains("claude (pid 7) running"), "{shown}");
+    assert!(line(&shown, "quiet").contains("no session"), "{shown}");
+
+    app.handle(Action::Open);
+    let shown = screen(&mut app);
+    assert!(shown.contains("attach · app/wip · session"), "{shown}");
+    let login = line(&shown, "fix the login");
+    assert!(
+        login.contains("Dec 22 10:00") && login.contains("from your own config"),
+        "{shown}"
+    );
+    assert!(!line(&shown, "rename two").contains("from your own"));
+    assert!(shown.contains("+ new session"), "{shown}");
 }

@@ -290,7 +290,8 @@ iteration first: no root, no service.
 In order: a worker's changes as structured diffs from a
 procedure, with threads placed on their lines (the TUI parses raw
 diffs itself today, which the app would have to repeat); reviews (start,
-comment on lines, send); new work (a task or an issue, as `S`);
+comment on lines, send); new work (a task, an issue, or a worktree
+attached, as `S`: `worktree_strays` lists what can be attached);
 editing the config and the prompt (`config_get`/`config_set`); on the
 tailnet, `nit web --url` takes whoever has the token: answering only
 for your Tailscale login (`Tailscale-User-Login`, once it is verified

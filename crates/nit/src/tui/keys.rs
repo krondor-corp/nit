@@ -93,7 +93,7 @@ pub const HELP: &[(&str, &str)] = &[
         "D",
         "on the workers: end the worker, its session and worktree (D again to be sure)",
     ),
-    ("S", "new work: a task, or one of the repo's issues"),
+    ("S", "new work: a task, an issue, a worktree to attach"),
     ("enter", "in new work: start it, or open the worker on it"),
     ("a", "in new work: which agent starts it"),
     ("d", "in new work: a draft PR, or ready"),
