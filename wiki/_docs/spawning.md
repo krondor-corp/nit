@@ -18,6 +18,7 @@ A spawn starts the agent in the worktree nit tracks for the branch, making one f
 
 ```bash
 nit worker ls                      # starting, running (working | idle | waiting on you), failed, exited
+nit worker watch app fix/login     # what its agent does, a line each as it does it
 nit worker send app fix/login "also cover the empty-password case"   # said in its task thread
 nit worker rm app fix/login        # ends the session, removes the worktree, keeps the branch
 ```

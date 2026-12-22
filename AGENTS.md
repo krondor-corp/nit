@@ -22,6 +22,8 @@ cargo run -p nit -- <args>
   type), `checkout/` (a repo and its worktrees), `config/` (everything
   the account sets). Synchronous.
 - `crates/nit-api` — the wire contract: one file per procedure.
+- `crates/nit-view` — what the CLI, the TUI and the web app all work out
+  from the wire to show: a worker's timeline.
 - `crates/nit-server` — the daemon, as a library. `database/` is the
   foundation; a subject (`repos`, `worktrees`, `linear`) owns its model,
   queries and side effects; `server/` delivers them and never the other

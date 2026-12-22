@@ -22,9 +22,11 @@ It opens on the repo's workers, one card each: its branch and issue, what it is 
 
 ## A worker's tabs
 
-`tab` goes through three:
+`tab` goes through four:
 
 **Threads**, in groups: **ready** (back with you), **working** (with the agent: queued, given, read, on it, or held in your review), and **resolved**, folded until you open it. `enter` opens a thread.
+
+**Steps**, what its agent did and what was said, turn by turn, as it happens: a line for each tool call (`✓ Bash make check`), the running one last with how long it has run. On the last line you follow along; `enter` on a message opens its thread.
 
 **Changes**, from the worker's base to now, uncommitted work included: a list of files, each with what happened to it (A, M, D, R), lines added and removed, and the open threads on it. `t` shows a tree of folders. `enter` opens one file's diff; `]` and `[` go to the next and previous file.
 

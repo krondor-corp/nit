@@ -224,8 +224,8 @@ last), opening on its workers, a card each with what it is doing, its
 PR and its last commit (`space w` from anywhere); for a worker, its
 threads (labelled held,
 queued, given, on it, answered, …; what the agent is on summed up), a
-thread as its messages with what changed by each; a worker's threads
-and its changes as tabs (`tab`), changes a list or tree of files (`t`),
+thread as its messages with what changed by each; a worker's threads, steps
+and changes as tabs (`tab`), changes a list or tree of files (`t`),
 each file's diff opened on its own; `c` writes a new thread or the next
 message by where you are, quoting the lines selected; `S` starts new
 work, a task or any open issue (◆ marks what pickup would take); `o`
@@ -244,6 +244,18 @@ with you; a worker's threads by whose move it is; a thread as a
 conversation (Markdown, with any HTML in it shown as text), answered or
 reopened from a box, and a new thread on a worker.
 
+**A worker's timeline** (2026-12-22, KRO-360). What its agent did and
+what was said, as one conversation: a turn, from a prompt to the stop,
+is a group; a tool call is one line in it (`✓ Bash make check`), what is
+under way last with how long it has run; threads' messages fall in by
+when they were said. On the worker's page in the web app, beside its
+threads, and as the TUI's `steps` tab; `nit worker watch <repo>
+<branch>` prints steps and state as they come (one JSON object a line
+under `--json`) until the worktree is removed. The newest 500 steps are
+read, without inputs and outputs, and those before them on asking
+(`worker_steps`: `brief`, `before`). What the three work out alike is in
+`nit-view`.
+
 **The stream of changes** (`GET /events`, 2026-12-14, KRO-357). The
 daemon says what changed, by id, as Server-Sent Events on its socket: a
 worker (its state, phase, activity, PR, reviews) or a thread (its state,
@@ -256,8 +268,9 @@ Running sessions are looked at every 5s with one multiplexer listing
 (and on each `worktree_ls` and `inbox`), so an exit is heard with
 nobody asking. The web app and the TUI read on a change in place of
 polling, and every 30s only while the stream is down; `nit web`'s relay
-passes the stream through as it is written. `step` events come with
-steps (KRO-358).
+passes the stream through as it is written. A `step` event (KRO-360)
+carries the step itself, without its input and output, so following an
+agent takes no read per tool call.
 
 **Tests.** `make check`: unit tests, the server through its real router
 and jobs against stand-in Linear and GitHub, and the semantics suite (a
@@ -297,7 +310,7 @@ for your Tailscale login (`Tailscale-User-Login`, once it is verified
 that Serve drops one a client sends) would make the token a second
 lock, not the only one. Where a
 thread's status is worked out (`Doing`, `Group`) is in both clients
-today: a crate they share would hold it.
+today: `nit-view`, the crate they share, would hold it.
 
 ### Proposed, not decided (2026-12-14)
 
@@ -308,7 +321,9 @@ are agreed:
   the stream of changes above (KRO-357); each tool call recorded as a
   step from the agent's hooks, `PreToolUse` included (KRO-358); a
   worker's timeline of steps and threads, and `nit worker watch`
-  (KRO-360); what a Claude agent says, read from its transcript, and
+  (KRO-360, built); "say now", a message typed into a session mid-turn,
+  apart and after KRO-353, since typing is blind until nit knows the
+  agent took it (KRO-381, 2026-12-22); what a Claude agent says, read from its transcript, and
   the transcript kept (KRO-361). Decided (2026-12-14): steps are kept
   in nit's store whole (tool inputs and outputs) and for good,
   outliving the worktree as threads do; what is built on that record

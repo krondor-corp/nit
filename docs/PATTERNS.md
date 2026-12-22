@@ -10,8 +10,9 @@ is silent, do what they do.
 |---|---|---|
 | `nit-api` | The wire: one typed contract per procedure | nothing of ours |
 | `nit-core` | What needs no daemon: names, a checkout, the config | `nit-api`, for a wire type it produces |
+| `nit-view` | What every client works out from the wire to show it; no clock, no I/O (the web app is wasm) | `nit-api` |
 | `nit-server` | The daemon, as a library | `nit-api`, `nit-core` |
-| `nit` | The binary: the commands, and `nit serve` | all three |
+| `nit` | The binary: the commands, and `nit serve` | all four |
 
 `nit-core` is synchronous. The daemon calls it inside `spawn_blocking`,
 and `nit serve` is the one command that starts an async runtime.
@@ -164,7 +165,9 @@ then) and its session in the harness.
   running worker), and before a delivery or an open (`Worktree::observe`).
 - **A change is said once it is committed** (`changes.rs`): a worktree
   or thread that was written says so as it reads itself back, and
-  `GET /events` passes it on. Clients read again with procedures.
+  `GET /events` passes it on. Clients read again with procedures; a
+  step comes whole but for its input and output, and is merged
+  (`nit_view::Timeline`), in whatever order it and a read arrive.
 - **A session is told where to report and which worker it is**
   (`SessionFiles`): the socket, its id, and its system prompt, in files
   it reads as it starts.
