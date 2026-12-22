@@ -91,4 +91,5 @@ The hooks are how a worker reports what it is doing, and each step it takes (a p
 | `NIT_CONFIG_DIR`, `NIT_DATA_DIR`, `NIT_SOCKET` | where nit's files are (see [The daemon](/docs/daemon/)) |
 | `NIT_MUX`, `NIT_MUX_SERVER` | the multiplexer, over the config's, and which of its servers |
 | `NIT_NO_AUTOSTART` | commands never start a daemon themselves |
+| `NIT_TELEGRAM_URL` | Telegram's Bot API, for a stand-in; a bot's token is a file its profile names |
 | `GH_TOKEN` | the GitHub token, for the daemon; else `gh auth token` |

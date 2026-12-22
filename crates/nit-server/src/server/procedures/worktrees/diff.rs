@@ -10,6 +10,7 @@ use nit_api::worktrees::WorktreeDiffOutput;
 use nit_core::checkout::{Checkout, Snapshot};
 use nit_core::names::{Branch, CommitId, RepoName};
 
+use crate::repos::RepoError;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::worktrees::Worktree;
 
@@ -35,6 +36,9 @@ impl Procedure for WorktreeDiff {
         let from = self.from.as_deref().map(CommitId::parse).transpose()?;
         let to = self.to.as_deref().map(CommitId::parse).transpose()?;
         let worktree = Worktree::tracked(&repo, &branch, &ctx.state.db).await?;
+        if worktree.standing_for().is_some() {
+            return Err(RepoError::Home(repo).into());
+        }
         let Some(dir) = worktree.path().map(Path::to_path_buf) else {
             return Err(ProcedureError::failed(format!(
                 "there is no worktree for `{branch}` to diff"

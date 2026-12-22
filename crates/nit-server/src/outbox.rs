@@ -1,5 +1,6 @@
-//! [`Outbox`] — what nit is to post to GitHub for the agent: a reply in a
-//! review thread, resolving one. One row per action, written in the same
+//! [`Outbox`] — what nit is to post elsewhere for the agent: to GitHub, a
+//! reply in a review thread and resolving one; to Telegram, what a
+//! profile's standing worker said to its person. One row per action, written in the same
 //! transaction as the agent's message, so nothing said is lost and
 //! nothing is found twice.
 //!
@@ -13,7 +14,12 @@
 //! without the reply that says why). A post that could not be tried at
 //! all (no GitHub login, GitHub unreachable) is not a try.
 //!
-//! NOTE(canonical): everything nit posts to GitHub goes through here.
+//! Telegram's rows are sent by [`SendTelegram`](crate::tasks::SendTelegram)
+//! the same way, but for one thing: its thread is one long conversation,
+//! so a message that failed does not hold back what is said after it.
+//!
+//! NOTE(canonical): everything nit posts to GitHub or Telegram for an
+//! agent goes through here.
 
 use std::fmt;
 use std::str::FromStr;
@@ -34,6 +40,21 @@ pub enum Kind {
     Reply,
     /// The review thread resolved.
     Resolve,
+    /// The message, to the person on Telegram.
+    Tell,
+}
+
+/// Where rows go, each with its own sender.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    GitHub,
+    Telegram,
+}
+
+impl Channel {
+    const fn is_telegram(self) -> bool {
+        matches!(self, Channel::Telegram)
+    }
 }
 
 impl Kind {
@@ -41,6 +62,7 @@ impl Kind {
         match self {
             Kind::Reply => "reply",
             Kind::Resolve => "resolve",
+            Kind::Tell => "tell",
         }
     }
 }
@@ -52,7 +74,7 @@ impl fmt::Display for Kind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{0}` is not one of `reply`, `resolve`")]
+#[error("`{0}` is not one of `reply`, `resolve`, `tell`")]
 pub struct KindParseError(String);
 
 impl FromStr for Kind {
@@ -62,6 +84,7 @@ impl FromStr for Kind {
         match raw {
             "reply" => Ok(Kind::Reply),
             "resolve" => Ok(Kind::Resolve),
+            "tell" => Ok(Kind::Tell),
             other => Err(KindParseError(other.to_string())),
         }
     }
@@ -135,15 +158,17 @@ impl Outbox {
         Ok(())
     }
 
-    /// The oldest pending action of a thread with none in flight and
-    /// none failed, now claimed: no other sender will have it.
-    pub async fn claim(db: &Database) -> Result<Option<Entry>, sqlx::Error> {
+    /// The oldest pending action for `channel` of a thread with none in
+    /// flight and none failed (a failed message to Telegram aside), now
+    /// claimed: no other sender will have it.
+    pub async fn claim(channel: Channel, db: &Database) -> Result<Option<Entry>, sqlx::Error> {
         sqlx::query_as(
             "UPDATE outbox SET state = ?1, attempts = attempts + 1 \
              WHERE id = ( \
-               SELECT id FROM outbox WHERE state = ?2 \
+               SELECT id FROM outbox WHERE state = ?2 AND (kind = ?4) = ?5 \
                AND thread_id NOT IN \
-                 (SELECT thread_id FROM outbox WHERE state IN (?1, ?3)) \
+                 (SELECT thread_id FROM outbox \
+                  WHERE state = ?1 OR (state = ?3 AND kind != ?4)) \
                ORDER BY id LIMIT 1 \
              ) AND state = ?2 \
              RETURNING id, thread_id, message_id, kind, attempts",
@@ -151,6 +176,8 @@ impl Outbox {
         .bind(State::Sending.as_str())
         .bind(State::Pending.as_str())
         .bind(State::Failed.as_str())
+        .bind(Kind::Tell.as_str())
+        .bind(channel.is_telegram())
         .fetch_optional(&**db)
         .await
     }

@@ -93,14 +93,14 @@ pub use harness::{FoundSession, Harness, HarnessError, Provider, ProviderError, 
 pub use hooks::{Hooks, HooksError, Installed, Reported, WORKER_ENV};
 pub use mcp::{Mcp, McpError};
 pub use pickup::{Assign, Attached, Candidate, Conditions, Meets, Person, Priority, Rule};
-pub use profile::Profile;
 use profile::ProfileEntry;
+pub use profile::{Home, Profile, Telegram, STANDING};
 pub use project::Project;
 use project::ProjectEntry;
 pub use repo::RepoConfig;
 use repo::RepoEntry;
 
-pub use system_prompt::{Facts, SystemPrompt, SystemPromptError};
+pub use system_prompt::{Facts, StandingFacts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
 pub use transcript::{Transcribed, TranscriptError, Usage};
 
@@ -460,6 +460,29 @@ impl Config {
             }
             repos.insert(repo, entry.checkout());
         }
+        for profile in &profiles {
+            let Some(home) = profile.home() else {
+                continue;
+            };
+            if repos.contains_key(home.place()) {
+                return Err(invalid(format!(
+                    "profiles.{name}.home: there is a repo `{name}` too, and a profile's home \
+                     is known by the profile's name: rename one",
+                    name = profile.name()
+                )));
+            }
+            let taken = repos
+                .iter()
+                .find(|(_, repo)| repo.path.as_deref() == Some(home.path()));
+            if let Some((repo, _)) = taken {
+                return Err(invalid(format!(
+                    "profiles.{}.home: {} is the repo `{repo}`'s checkout: a standing worker \
+                     sits in a directory of its own, above its repos or apart from them",
+                    profile.name(),
+                    home.path().display()
+                )));
+            }
+        }
         let is_agent = |name: &AgentName| agents.contains_key(name);
         let mut projects = BTreeMap::new();
         for (name, entry) in file.projects {
@@ -646,13 +669,30 @@ impl Config {
         profiles.all(|other| other == first).then_some(first)
     }
 
+    /// The profile whose home is the place `place`.
+    pub fn home_at(&self, place: &RepoName) -> Option<&Profile> {
+        self.profiles
+            .iter()
+            .find(|profile| profile.home().is_some_and(|home| home.place() == place))
+    }
+
+    /// The profiles that have a home, and so a standing worker.
+    pub fn homes(&self) -> impl Iterator<Item = (&Profile, &Home)> {
+        self.profiles
+            .iter()
+            .filter_map(|profile| Some((profile, profile.home()?)))
+    }
+
     /// The agent a spawn in `repo` runs when it names none. The nearest
     /// that is set wins: the repo's, its profile's, then the machine's
-    /// default.
+    /// default. A profile's home is a place of its own: its standing
+    /// worker runs the profile's.
     pub fn agent_in(&self, repo: &RepoName) -> &AgentName {
         let repos = self.repos.get(repo).and_then(|r| r.agent.as_ref());
-        let profiles = || self.profile_of(repo).and_then(Profile::agent);
-        repos.or_else(profiles).unwrap_or(&self.default)
+        let profile = || self.home_at(repo).or_else(|| self.profile_of(repo));
+        repos
+            .or_else(|| profile().and_then(Profile::agent))
+            .unwrap_or(&self.default)
     }
 
     /// The file these came from, whether or not it exists.
@@ -744,9 +784,71 @@ fn read_profiles(
                 key_file,
                 team: entry.team.clone(),
                 agent: entry.agent.clone(),
+                home: read_home(name, entry, invalid)?,
             })
         })
         .collect()
+}
+
+/// Where the profile `name`'s standing worker sits, if `entry` gives it a
+/// home: every path in full, and the profile named as a place is.
+fn read_home(
+    name: &ProfileName,
+    entry: &ProfileEntry,
+    invalid: &dyn Fn(String) -> ConfigError,
+) -> Result<Option<Home>, ConfigError> {
+    let at = format!("profiles.{name}");
+    let full = |key: &str, path: &Path| {
+        let path = home_resolved(path)
+            .ok_or_else(|| invalid(format!("{at}.{key}: `~` needs HOME set")))?;
+        match path.is_absolute() {
+            true => Ok(path),
+            false => Err(invalid(format!(
+                "{at}.{key}: `{}` is not absolute: give the path in full",
+                path.display()
+            ))),
+        }
+    };
+    let Some(home) = &entry.home else {
+        return match (entry.dirs.is_empty(), &entry.prompt_file, &entry.telegram) {
+            (true, None, None) => Ok(None),
+            _ => Err(invalid(format!(
+                "{at}: `dirs`, `prompt_file` and `telegram` are its standing worker's, which \
+                 needs a `home` to sit in"
+            ))),
+        };
+    };
+    let place = RepoName::parse(name.as_str()).map_err(|_| {
+        invalid(format!(
+            "{at}.home: its home is a place nit knows by the profile's name, beside the repos, \
+             and `{name}` is not a name a repo could have: use lowercase letters, digits and \
+             single dashes"
+        ))
+    })?;
+    Ok(Some(Home {
+        place,
+        path: full("home", home)?,
+        dirs: entry
+            .dirs
+            .iter()
+            .map(|dir| full("dirs", dir))
+            .collect::<Result<_, _>>()?,
+        prompt_file: entry
+            .prompt_file
+            .as_deref()
+            .map(|file| full("prompt_file", file))
+            .transpose()?,
+        telegram: entry
+            .telegram
+            .as_ref()
+            .map(|telegram| {
+                Ok(Telegram {
+                    token_file: full("telegram.token_file", &telegram.token_file)?,
+                    user: telegram.user,
+                })
+            })
+            .transpose()?,
+    }))
 }
 
 fn is_variable(raw: &str) -> bool {
@@ -1224,6 +1326,69 @@ mod tests {
         );
         let teamless = said("[profiles.k]\nkey_file = \"/k\"\n[profiles.k.spawn]\nnit = {}\n");
         assert!(teamless.contains("there is no Linear `team`"), "{teamless}");
+    }
+
+    #[test]
+    fn a_profile_with_a_home_has_a_standing_worker_that_runs_its_agent() {
+        let config = parse(&format!(
+            "{TWO}[profiles.krondor]\nkey_file = \"/k\"\nagent = \"claude\"\n\
+             home = \"/home/ada/code\"\ndirs = [\"/home/ada/Dropbox\"]\n\
+             prompt_file = \"/home/ada/krondor.md\"\n\
+             [profiles.work]\nkey_file = \"/w\"\n"
+        ))
+        .unwrap();
+        let homes: Vec<_> = config.homes().collect();
+        let [(profile, home)] = homes.as_slice() else {
+            panic!("one home: {homes:?}");
+        };
+        assert_eq!(profile.name().as_str(), "krondor");
+        assert_eq!(home.place().as_str(), "krondor");
+        assert_eq!(home.path(), Path::new("/home/ada/code"));
+        assert_eq!(home.dirs(), [PathBuf::from("/home/ada/Dropbox")]);
+        assert_eq!(home.prompt_file(), Some(Path::new("/home/ada/krondor.md")));
+        assert_eq!(Home::standing().as_str(), STANDING);
+        // Its home is a place by the profile's name, and its worker runs
+        // the profile's agent, not the machine's default.
+        let place = repo("krondor");
+        assert_eq!(config.home_at(&place).unwrap().name().as_str(), "krondor");
+        assert_eq!(config.agent_in(&place).as_str(), "claude");
+        assert!(config.home_at(&repo("work")).is_none());
+    }
+
+    #[test]
+    fn a_home_that_can_t_be_one_is_refused_saying_why() {
+        let said = |profile: &str| {
+            parse(&format!("[profiles.k]\nkey_file = \"/k\"\n{profile}"))
+                .unwrap_err()
+                .to_string()
+        };
+        let relative = said("home = \"code\"\n");
+        assert!(
+            relative.contains("profiles.k.home: `code` is not absolute"),
+            "{relative}"
+        );
+        let homeless = said("dirs = [\"/d\"]\n");
+        assert!(homeless.contains("needs a `home`"), "{homeless}");
+        let dir = said("home = \"/h\"\ndirs = [\"d\"]\n");
+        assert!(
+            dir.contains("profiles.k.dirs: `d` is not absolute"),
+            "{dir}"
+        );
+        let named = said("home = \"/h\"\n[repos.k]\nbase = \"origin/main\"\n");
+        assert!(named.contains("there is a repo `k` too"), "{named}");
+        let checkout =
+            said("home = \"/code/app\"\n[repos.app]\norigin = \"a/app\"\npath = \"/code/app\"\n");
+        assert!(
+            checkout.contains("is the repo `app`'s checkout"),
+            "{checkout}"
+        );
+        let shouted = parse("[profiles.Work_1]\nkey_file = \"/k\"\nhome = \"/h\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            shouted.contains("not a name a repo could have"),
+            "{shouted}"
+        );
     }
 
     #[test]

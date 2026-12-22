@@ -40,6 +40,8 @@ use nit_server::tasks::TaskWorker;
 const NO_LINEAR: &str = "http://127.0.0.1:9/graphql";
 /// Where no GitHub is: a test that wants one starts a stand-in.
 const NO_GITHUB: &str = "http://127.0.0.1:9";
+/// Where no Telegram is: a test that wants one starts a stand-in.
+const NO_TELEGRAM: &str = "http://127.0.0.1:9";
 
 pub struct Server {
     pub state: AppState,
@@ -120,6 +122,14 @@ impl Server {
         server
     }
 
+    /// A server that takes `url` for Telegram's Bot API.
+    pub async fn with_telegram(url: &str) -> Self {
+        let mux = Arc::new(Memory::default());
+        let server = Self::build_with(mux.clone(), mux, NO_LINEAR, None, NO_GITHUB, url).await;
+        server.start_tasks();
+        server
+    }
+
     /// A server whose sessions go to a real multiplexer.
     pub async fn on(mux: Arc<dyn Multiplexer>) -> Self {
         let server =
@@ -134,6 +144,17 @@ impl Server {
         linear_url: &str,
         linear_key: Option<&str>,
         github_url: &str,
+    ) -> Self {
+        Self::build_with(mux, memory, linear_url, linear_key, github_url, NO_TELEGRAM).await
+    }
+
+    async fn build_with(
+        mux: Arc<dyn Multiplexer>,
+        memory: Arc<Memory>,
+        linear_url: &str,
+        linear_key: Option<&str>,
+        github_url: &str,
+        telegram_url: &str,
     ) -> Self {
         let dir = TempDir::new().unwrap();
         // The real path: macOS's temporary directory is behind a link.
@@ -150,6 +171,7 @@ impl Server {
             linear_url: linear_url.to_string(),
             github_url: github_url.to_string(),
             github_token: Some("gh-test".to_string()),
+            telegram_url: telegram_url.to_string(),
             pickup_interval_secs: 3600,
         };
         let state = AppState::new(db, paths, environment, mux);
@@ -941,4 +963,103 @@ pub fn github_thread(id: &str, path: &str, line: u32, login: &str, body: &str) -
             "createdAt": "2026-12-01T09:00:00Z", "author": { "login": login },
         }] },
     })
+}
+
+/// A stand-in for Telegram's Bot API, for the bot whose token is
+/// [`TELEGRAM_TOKEN`]: it gives what tests say was sent to the bot
+/// (`getUpdates`, honouring `offset`), and keeps what the bot said
+/// (`sendMessage`) in `said`. Another token is refused, as Telegram
+/// does.
+#[derive(Clone)]
+pub struct Telegram {
+    pub url: String,
+    updates: Arc<std::sync::Mutex<Vec<Value>>>,
+    pub said: Arc<std::sync::Mutex<Vec<Value>>>,
+    /// The chats the bot was shown as typing in, once for each time.
+    pub typed: Arc<std::sync::Mutex<Vec<i64>>>,
+}
+
+pub const TELEGRAM_TOKEN: &str = "123456:test-token";
+
+impl Telegram {
+    pub async fn start() -> Self {
+        let telegram = Self {
+            url: String::new(),
+            updates: Arc::default(),
+            said: Arc::default(),
+            typed: Arc::default(),
+        };
+        let (updates, said) = (telegram.updates.clone(), telegram.said.clone());
+        let typed = telegram.typed.clone();
+        let answer = move |axum::extract::Path((bot, method)): axum::extract::Path<(
+            String,
+            String,
+        )>,
+                           axum::Json(body): axum::Json<Value>| {
+            let (updates, said, typed) = (updates.clone(), said.clone(), typed.clone());
+            async move {
+                if bot != format!("bot{TELEGRAM_TOKEN}") {
+                    return axum::Json(
+                        json!({ "ok": false, "error_code": 401, "description": "Unauthorized" }),
+                    );
+                }
+                match method.as_str() {
+                    "getUpdates" => {
+                        let from = body["offset"].as_i64().unwrap_or(0);
+                        let mut updates = updates.lock().unwrap();
+                        // Asking from an offset confirms what is before it.
+                        updates.retain(|update| update["update_id"].as_i64().unwrap() >= from);
+                        axum::Json(json!({ "ok": true, "result": updates.clone() }))
+                    }
+                    "sendChatAction" => {
+                        typed
+                            .lock()
+                            .unwrap()
+                            .push(body["chat_id"].as_i64().unwrap());
+                        axum::Json(json!({ "ok": true, "result": true }))
+                    }
+                    "sendMessage" => {
+                        said.lock().unwrap().push(body);
+                        axum::Json(json!({ "ok": true, "result": { "message_id": 1 } }))
+                    }
+                    _ => axum::Json(
+                        json!({ "ok": false, "error_code": 404, "description": "Not Found" }),
+                    ),
+                }
+            }
+        };
+        let app = Router::new().route("/{bot}/{method}", axum::routing::post(answer));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self {
+            url: format!("http://{address}"),
+            ..telegram
+        }
+    }
+
+    /// `user` sends the bot `text`, in their own chat with it: update
+    /// number `id`.
+    pub fn sent(&self, id: i64, user: i64, text: &str) {
+        self.updates.lock().unwrap().push(json!({
+            "update_id": id,
+            "message": {
+                "message_id": id, "from": { "id": user, "is_bot": false },
+                "chat": { "id": user, "type": "private" }, "text": text,
+            },
+        }));
+    }
+
+    /// Everything the bot said, as `(chat, text)`.
+    pub fn said(&self) -> Vec<(i64, String)> {
+        let said = self.said.lock().unwrap();
+        said.iter()
+            .map(|m| {
+                (
+                    m["chat_id"].as_i64().unwrap(),
+                    m["text"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
 }

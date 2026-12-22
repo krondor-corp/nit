@@ -11,13 +11,13 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use nit_core::config::WORKER_ENV;
-use nit_core::config::{Harness, Provider, Session};
+use nit_core::config::{Harness, Home, Provider, Session};
 use nit_core::paths::SOCKET_ENV;
 use nit_core::sh;
 
 use super::worktree::Worktree;
 use crate::state::AppState;
-use nit_core::config::{Facts, SystemPrompt};
+use nit_core::config::{Facts, StandingFacts, SystemPrompt};
 
 pub(super) struct SessionFiles {
     /// Sourced by the session: the daemon's socket, the worker's id, and
@@ -38,23 +38,48 @@ impl SessionFiles {
         }
     }
 
-    /// Write both, for a session of `harness` that will run in `cwd`.
-    /// The key is read now: a new one in its file is the next start's.
+    /// Write both, for a session of `harness` that will run in `cwd`: a
+    /// standing worker's, with its profile's `home` as the config has it
+    /// now. The key is read now: a new one in its file is the next
+    /// start's.
     pub(super) fn write(
         &self,
         worktree: &Worktree,
         harness: &Harness,
         cwd: &Path,
+        home: Option<&Home>,
         state: &AppState,
     ) -> Result<(), String> {
-        let prompt = SystemPrompt::load(&state.paths.prompt_file())
-            .map_err(|e| e.to_string())?
-            .render(&Facts {
-                repo: worktree.repo(),
-                branch: worktree.branch(),
-                worktree: cwd,
-                issue: worktree.issue(),
-            });
+        let prompt = match (worktree.standing_for(), home) {
+            (Some(profile), Some(home)) => {
+                let instructions = match home.prompt_file() {
+                    Some(file) => Some(
+                        fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?,
+                    ),
+                    None => None,
+                };
+                SystemPrompt::standing(&StandingFacts {
+                    profile,
+                    home: cwd,
+                    dirs: home.dirs(),
+                    instructions: instructions.as_deref(),
+                })
+            }
+            (Some(profile), None) => {
+                return Err(format!(
+                    "the profile `{profile}` has no `home` in the config any more: its standing \
+                     worker has nowhere to sit"
+                ))
+            }
+            (None, _) => SystemPrompt::load(&state.paths.prompt_file())
+                .map_err(|e| e.to_string())?
+                .render(&Facts {
+                    repo: worktree.repo(),
+                    branch: worktree.branch(),
+                    worktree: cwd,
+                    issue: worktree.issue(),
+                }),
+        };
         let mut env = format!(
             "export {SOCKET_ENV}={}\nexport {WORKER_ENV}={}\n",
             sh::quote(&state.paths.socket().to_string_lossy()),
@@ -93,15 +118,16 @@ impl SessionFiles {
 
     /// The `sh` line the session runs in `cwd`: its environment, then the
     /// agent (`agent` is the line that starts it) in `session`, with
-    /// whatever of the system prompt, nit's MCP server and working
-    /// unattended its harness has words for, and `prompt` as its last
-    /// argument.
+    /// whatever of the system prompt, nit's MCP server, working
+    /// unattended and the other directories it may use (`dirs`) its
+    /// harness has words for, and `prompt` as its last argument.
     pub(super) fn line(
         &self,
         agent: &str,
         provider: Provider,
         session: &Session,
         cwd: &Path,
+        dirs: &[PathBuf],
         prompt: Option<&str>,
     ) -> String {
         let words = [
@@ -109,6 +135,7 @@ impl SessionFiles {
             provider.system_prompt_words(&self.system_prompt),
             provider.mcp_words(),
             provider.worker_words(cwd),
+            provider.dirs_words(dirs),
             prompt.map(|prompt| provider.prompt_words(prompt)),
         ];
         let mut line = format!(". {} && {agent}", sh::quote(&self.env.to_string_lossy()));
@@ -140,6 +167,7 @@ mod tests {
             Provider::ClaudeCode,
             &Session::New("s1".into()),
             Path::new("/repo/.nit/a"),
+            &[],
             Some("fix Ada's bug"),
         );
         assert_eq!(
@@ -156,13 +184,11 @@ mod tests {
             Provider::ClaudeCode,
             &Session::Resume("s1".into()),
             Path::new("/repo/.nit/a"),
+            &[PathBuf::from("/home/ada/Drop box")],
             None,
         );
         assert!(bare.contains("--resume 's1'"), "{bare}");
-        assert!(
-            bare.ends_with(&Provider::ClaudeCode.mcp_words().unwrap()),
-            "{bare}"
-        );
+        assert!(bare.ends_with("--add-dir '/home/ada/Drop box'"), "{bare}");
     }
 
     #[test]
@@ -178,6 +204,7 @@ mod tests {
             Provider::Antigravity,
             &Session::New("s1".into()),
             cwd,
+            &[],
             Some("fix it"),
         );
         assert_eq!(
@@ -192,6 +219,7 @@ mod tests {
             Provider::Antigravity,
             &Session::Resume("c1".into()),
             cwd,
+            &[],
             None,
         );
         assert_eq!(

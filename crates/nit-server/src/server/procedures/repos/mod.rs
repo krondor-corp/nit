@@ -22,6 +22,7 @@ impl From<&Repo> for RepoInfo {
             created_at: timestamp(repo.created_at()),
             origin: None,
             trouble: None,
+            home_of: repo.home_of().map(ToString::to_string),
         }
     }
 }

@@ -103,6 +103,7 @@ pub fn on(thread: &ThreadInfo) -> String {
     }
     let github = match thread.source {
         Source::Github => "PR · ",
+        Source::Telegram => "Telegram · ",
         Source::Nit => "",
     };
     format!("{github}{}", on_code(thread))

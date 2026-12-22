@@ -67,6 +67,9 @@ impl Procedure for WorktreeLs {
 /// What a worker's branch last added: shown with it, so read when
 /// workers are listed. Nothing when it can't be read.
 async fn last_commit(worktree: &Worktree, ctx: &Ctx<'_>) -> Option<CommitInfo> {
+    if worktree.standing_for().is_some() {
+        return None;
+    }
     let dir = worktree.path()?.to_path_buf();
     let root = worktree.repo_path().to_path_buf();
     let base = worktree.asked_base(ctx.state).await;

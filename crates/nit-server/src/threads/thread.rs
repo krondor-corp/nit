@@ -583,7 +583,8 @@ impl Thread {
 
     /// The agent says something, leaving the thread in `state`. For a
     /// thread from GitHub, what is to be posted there (the reply, and
-    /// resolving it) goes in the outbox in the same transaction.
+    /// resolving it) goes in the outbox in the same transaction; for one
+    /// from Telegram, the message to send there.
     async fn agent_says(
         &mut self,
         state: ThreadState,
@@ -599,11 +600,17 @@ impl Thread {
             .await?;
         self.open_or_refused()?;
         let message = Message::create(self.id(), said, &mut *tx).await?;
-        if self.source() == Source::Github {
-            Outbox::add(self.id(), Some(message), Kind::Reply, &mut *tx).await?;
-            if state == ThreadState::Resolved {
-                Outbox::add(self.id(), None, Kind::Resolve, &mut *tx).await?;
+        match self.source() {
+            Source::Github => {
+                Outbox::add(self.id(), Some(message), Kind::Reply, &mut *tx).await?;
+                if state == ThreadState::Resolved {
+                    Outbox::add(self.id(), None, Kind::Resolve, &mut *tx).await?;
+                }
             }
+            Source::Telegram => {
+                Outbox::add(self.id(), Some(message), Kind::Tell, &mut *tx).await?;
+            }
+            Source::Nit => {}
         }
         let from = self.state();
         Self::set_in(self.id, state, true, &mut tx).await?;

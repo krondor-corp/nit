@@ -23,6 +23,25 @@
 //! pack = { linear_project = "pack", rules = ["bot"] }   # only these of its rules
 //! ```
 //!
+//! A profile may have a **standing worker**: one long-lived session in a
+//! directory of its own, which is who you talk to when you talk to the
+//! profile.
+//!
+//! ```toml
+//! [profiles.krondor]
+//! home = "~/repos/k-corp"                     # where its standing worker sits
+//! dirs = ["~/Dropbox/krondor"]                # other directories it may use
+//! prompt_file = "~/.config/nit/krondor.md"    # its standing instructions, read at each start
+//! telegram = { token_file = "~/.config/nit/telegram-krondor", user = 123456789 }
+//! ```
+//!
+//! Its home is a place nit knows by the profile's name, beside the repos,
+//! and its worker is on [`STANDING`] there (`krondor home`, wherever a
+//! worker is named). nit makes the directory if nothing is there, and
+//! otherwise never writes into a home, and never removes one. With
+//! `telegram`, a bot of the profile's own is how its one `user` talks to
+//! the standing worker from a phone.
+//!
 //! A repo's entry under `spawn` says where its issues are in Linear: it is
 //! read as a project of the repo's name (see `project`). A repo is one
 //! profile's.
@@ -42,7 +61,11 @@ use serde::Deserialize;
 
 use super::pickup::OwnRule;
 use super::project::SpawnEntry;
-use crate::names::{AgentName, ProfileName, RepoName, RuleName, TeamKey};
+use crate::names::{AgentName, Branch, ProfileName, RepoName, RuleName, TeamKey};
+
+/// What a profile's standing worker is on, where a worktree's worker is
+/// on its branch: its home has no branches.
+pub const STANDING: &str = "home";
 
 /// A profile as the file has it.
 #[derive(Debug, Deserialize)]
@@ -63,6 +86,22 @@ pub(super) struct ProfileEntry {
     /// The repos it spawns in, by name.
     #[serde(default)]
     pub spawn: BTreeMap<RepoName, SpawnEntry>,
+    #[serde(default)]
+    pub home: Option<PathBuf>,
+    #[serde(default)]
+    pub dirs: Vec<PathBuf>,
+    #[serde(default)]
+    pub prompt_file: Option<PathBuf>,
+    #[serde(default)]
+    pub telegram: Option<TelegramEntry>,
+}
+
+/// A profile's Telegram bot as the file has it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TelegramEntry {
+    pub token_file: PathBuf,
+    pub user: i64,
 }
 
 impl ProfileEntry {
@@ -80,6 +119,73 @@ pub struct Profile {
     pub(super) key_file: PathBuf,
     pub(super) team: Option<TeamKey>,
     pub(super) agent: Option<AgentName>,
+    pub(super) home: Option<Home>,
+}
+
+/// Where a profile's standing worker sits, and what it is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Home {
+    /// What nit calls the place, beside the repos: the profile's name.
+    pub(super) place: RepoName,
+    pub(super) path: PathBuf,
+    pub(super) dirs: Vec<PathBuf>,
+    pub(super) prompt_file: Option<PathBuf>,
+    pub(super) telegram: Option<Telegram>,
+}
+
+/// The Telegram bot a profile's standing worker is talked to through:
+/// the bot's own, and the one person it listens to and writes to. What
+/// anyone else sends it is dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Telegram {
+    pub(super) token_file: PathBuf,
+    pub(super) user: i64,
+}
+
+impl Telegram {
+    /// The file holding the bot's token, read at each use.
+    pub fn token_file(&self) -> &Path {
+        &self.token_file
+    }
+
+    /// The Telegram user's id (a number, not a `@name`: names change
+    /// hands). Their private chat with the bot has the same id.
+    pub fn user(&self) -> i64 {
+        self.user
+    }
+}
+
+impl Home {
+    /// What nit calls the place, beside the repos: the profile's name.
+    pub fn place(&self) -> &RepoName {
+        &self.place
+    }
+
+    /// The directory its standing worker's session runs in.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The other directories its standing worker may use.
+    pub fn dirs(&self) -> &[PathBuf] {
+        &self.dirs
+    }
+
+    /// The file holding its standing instructions, read at each start.
+    pub fn prompt_file(&self) -> Option<&Path> {
+        self.prompt_file.as_deref()
+    }
+
+    /// The Telegram bot its standing worker is talked to through, if
+    /// the profile has one.
+    pub fn telegram(&self) -> Option<&Telegram> {
+        self.telegram.as_ref()
+    }
+
+    /// What its standing worker is on there.
+    pub fn standing() -> Branch {
+        Branch::parse(STANDING).expect("the standing worker's name is a branch name")
+    }
 }
 
 impl Profile {
@@ -102,6 +208,11 @@ impl Profile {
     /// nor the repo names one.
     pub fn agent(&self) -> Option<&AgentName> {
         self.agent.as_ref()
+    }
+
+    /// Where its standing worker sits, if it has one.
+    pub fn home(&self) -> Option<&Home> {
+        self.home.as_ref()
     }
 }
 

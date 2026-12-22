@@ -37,5 +37,6 @@ pub mod server;
 pub mod state;
 pub mod steps;
 pub mod tasks;
+pub mod telegram;
 pub mod threads;
 pub mod worktrees;

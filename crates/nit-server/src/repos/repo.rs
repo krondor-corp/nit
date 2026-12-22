@@ -1,4 +1,7 @@
-//! [`Repo`] — a registered checkout, and its queries.
+//! [`Repo`] — a place nit works in, and its queries: a registered
+//! checkout, or a profile's home, where its standing worker sits. A home
+//! is known beside the repos, by its profile's name, and is no checkout:
+//! nothing of git's is asked of it.
 
 use std::fs;
 use std::path::Path;
@@ -6,7 +9,7 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use nit_core::names::RepoName;
+use nit_core::names::{ProfileName, RepoName};
 
 use crate::database::{Database, DbText, DbUuid};
 
@@ -15,6 +18,8 @@ pub struct Repo {
     id: DbUuid,
     name: DbText<RepoName>,
     path: String,
+    /// The profile whose home it is; `None` for a checkout.
+    home_of: Option<DbText<ProfileName>>,
     created_at: DateTime<Utc>,
 }
 
@@ -34,6 +39,11 @@ pub enum RepoError {
         declared: String,
         registered: String,
     },
+    #[error(
+        "`{0}` is a profile's home, where its standing worker sits, and not a checkout: there \
+         are no branches, worktrees or diffs in it"
+    )]
+    Home(RepoName),
     #[error("no repo `{0}`: see `nit repo ls`")]
     NotFound(RepoName),
     #[error("nit tracks {worktrees} worktree(s) in `{name}`: remove them first (`nit wt ls --repo {name}`)")]
@@ -58,6 +68,41 @@ impl Repo {
 
     pub fn created_at(&self) -> &DateTime<Utc> {
         &self.created_at
+    }
+
+    /// The profile whose home it is; `None` for a checkout.
+    pub fn home_of(&self) -> Option<&ProfileName> {
+        self.home_of.as_deref()
+    }
+
+    /// It, as a checkout: refused for a profile's home, which is none.
+    pub fn checkout(self) -> Result<Self, RepoError> {
+        match self.home_of {
+            Some(_) => Err(RepoError::Home(self.name.into_inner())),
+            None => Ok(self),
+        }
+    }
+
+    /// Know the directory at `path` as `profile`'s home, called `place`.
+    /// A home already known there is the same one; one known at another
+    /// path is refused, naming both, as a repo declared elsewhere is.
+    pub async fn house(
+        place: &RepoName,
+        profile: &ProfileName,
+        path: &Path,
+        db: &Database,
+    ) -> Result<Self, RepoError> {
+        let known = Self::declare(place, path, db).await?;
+        if known.home_of() == Some(profile) {
+            return Ok(known);
+        }
+        Ok(
+            sqlx::query_as("UPDATE repos SET home_of = ? WHERE id = ? RETURNING *")
+                .bind(DbText::from(profile.clone()))
+                .bind(known.id)
+                .fetch_one(&**db)
+                .await?,
+        )
     }
 
     /// Register the checkout at `root` as `name`. `root` is taken as
@@ -122,6 +167,12 @@ impl Repo {
         Self::find_by_name(name, db)
             .await?
             .ok_or_else(|| RepoError::NotFound(name.clone()))
+    }
+
+    /// The checkout called `name`, which must be there, and no profile's
+    /// home: what anything that asks git takes.
+    pub async fn checkout_named(name: &RepoName, db: &Database) -> Result<Self, RepoError> {
+        Self::named(name, db).await?.checkout()
     }
 
     /// Every repo, by name.

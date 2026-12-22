@@ -80,6 +80,27 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   for a profile that uses neither `rules` nor `spawn`; they go next
   (KRO-375), and with them a project with no checkout here and several
   projects in one repo.
+- **A profile has a standing worker** (2026-12-22, KRO-376): with a
+  `home`, one long-lived session in that directory, with `dirs` beside
+  it and `prompt_file` as its standing instructions. Its home is a place
+  nit knows beside the repos, by the profile's name (a row in `repos`
+  with `home_of` set), and its worker a row on the branch `home` there:
+  so threads, delivery, steps, the TUI and the CLI reach it as
+  `<profile> home` with nothing of their own. It starts at the first
+  thing said to it and is resumed from then on; its agent is the
+  profile's, and does not change (rotation, later). A home is no
+  checkout: no snapshot, diff, PR or spawn in it, and nit never removes
+  it. What it may touch is whatever the directories hold: a broad parent
+  for now, permissions within it later.
+- **Telegram is how a standing worker is reached from a phone**
+  (2026-12-22, KRO-377, KRO-380): one bot per profile (`telegram =
+  { token_file, user }`), held by the daemon, which long-polls
+  `getUpdates` so nothing reaches the machine. It is bound to a user id,
+  not a chat: only that user's private messages are taken in, as the
+  next message in one thread (`source = telegram`) on the standing
+  worker; the rest are dropped and logged. What the agent says in that
+  thread goes back through the outbox, like a reply to GitHub. The bot
+  shows as typing while the worker is at work. Text only.
 - **A worker keeps to its own profile** (2026-12-11, KRO-354): its
   project is its repo's (the one in its issue's team, where the repo
   has several). It files there when it names no project, may name

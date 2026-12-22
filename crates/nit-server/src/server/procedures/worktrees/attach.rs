@@ -62,6 +62,7 @@ pub(crate) async fn given(path: &str, ctx: &Ctx<'_>) -> Result<(Repo, Stray), Pr
     let repos = Repo::ls(db).await?;
     let Some(repo) = repos
         .into_iter()
+        .filter(|repo| repo.home_of().is_none())
         .find(|repo| same_place(repo.path(), stray.checkout.root()))
     else {
         return Err(ProcedureError::Failed(format!(

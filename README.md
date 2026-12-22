@@ -491,6 +491,38 @@ that takes a project or a repo works on it as before. A repo is one
 profile's. A profile says its rules and repos this way or the older one
 (`pickup` and `[projects]`), never both.
 
+### A profile's standing worker
+
+A profile may also have a **standing worker**: one long-lived session in
+a directory of the profile's own, which is who you talk to when you talk
+to the profile.
+
+```toml
+[profiles.krondor]
+home = "~/repos/k-corp"                     # where it sits; made if nothing is there
+dirs = ["~/Dropbox/krondor"]                # other directories it may use
+prompt_file = "~/.config/nit/krondor.md"    # its standing instructions, read at each start
+telegram = { token_file = "~/.config/nit/telegram-krondor", user = 123456789 }
+```
+
+Its home is listed beside the repos, by the profile's name, and its
+worker is `krondor home` wherever a worker is named. It has no session
+until something is said to it; from then on the same conversation is
+resumed each time. A home is not a checkout: nit takes no snapshot of
+it, shows no diff, opens no PR, spawns nothing in it, and never removes
+it (`nit wt rm krondor home` ends the session and forgets the worker,
+and the directory stays). It runs the profile's `agent`.
+
+With `telegram`, a bot of the profile's own (made with @BotFather, its
+token in `token_file`, kept `0600`) is how you reach the standing worker
+from a phone. The daemon asks Telegram for what was sent to the bot, so
+nothing needs to reach your machine. What `user` writes to it (your
+numeric Telegram id, not a `@name`) is the next message in one thread on
+the standing worker, and what the agent says in that thread is sent
+back; the bot shows as typing while the worker is at work. Anyone else's
+message is dropped and logged, as is anything sent in a group. Only text
+is taken in.
+
 A project's issues are read, filed and changed with its profile's key, and
 `me` is that key's owner. A call that names only an issue (`issue get`,
 `issue set`, `issue ls --team`) finds the profile by the issue's team:

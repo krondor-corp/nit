@@ -1,0 +1,246 @@
+//! [`Listener`] — asks each profile's Telegram bot what was sent to it,
+//! and takes in what its person wrote.
+
+use std::time::Duration;
+
+use futures_util::future::join_all;
+use tokio::sync::watch;
+use tokio::time::sleep;
+
+use nit_api::threads::{Author, Source};
+use nit_core::config::{Home, Profile, Telegram};
+use nit_core::names::ProfileName;
+
+use super::{Bot, Sent, Update};
+use crate::database::Database;
+use crate::repos::Repo;
+use crate::runtime::Service;
+use crate::state::AppState;
+use crate::tasks::DeliverThreads;
+use crate::threads::{Anchor, NewThread, Said, Thread};
+use crate::worktrees::Worktree;
+
+/// How long one ask waits for something to be sent.
+const WAIT: Duration = Duration::from_secs(25);
+
+/// How long until the config is read again, when no profile has a bot,
+/// or the one asked could not answer.
+const PAUSE: Duration = Duration::from_secs(10);
+
+pub struct Listener;
+
+#[async_trait::async_trait]
+impl Service for Listener {
+    type State = AppState;
+
+    const NAME: &'static str = "telegram";
+
+    async fn run(state: AppState, mut shutdown_rx: watch::Receiver<()>) {
+        loop {
+            tokio::select! {
+                heard = Self::listen(&state, WAIT) => {
+                    if !heard {
+                        tokio::select! {
+                            _ = sleep(PAUSE) => {}
+                            _ = shutdown_rx.changed() => return,
+                        }
+                    }
+                }
+                _ = shutdown_rx.changed() => return,
+            }
+        }
+    }
+}
+
+impl Listener {
+    /// Ask every profile's bot once, as the config has them now, each
+    /// waiting up to `wait` for something, and take in what came.
+    /// Whether every bot answered (false with none to ask).
+    pub async fn listen(state: &AppState, wait: Duration) -> bool {
+        let config = match state.config().await {
+            Ok(config) => config,
+            Err(_) => return false, // Said when the daemon started.
+        };
+        let bots: Vec<_> = config
+            .homes()
+            .filter_map(|(profile, home)| Some((profile, home, home.telegram()?)))
+            .collect();
+        let asked = bots
+            .iter()
+            .map(|(profile, home, telegram)| Self::ask(profile, home, telegram, wait, state));
+        let answered = join_all(asked).await;
+        !answered.is_empty() && answered.into_iter().all(|ok| ok)
+    }
+
+    /// Show each bot whose profile's standing worker is at work as
+    /// typing, to its person: called every few seconds, as Telegram
+    /// shows it only that long. Nothing is said of one that can't be
+    /// shown: it is a courtesy, and asked again soon.
+    pub async fn show_at_work(state: &AppState) -> Result<(), sqlx::Error> {
+        let at_work = Worktree::ls_standing_at_work(&state.db).await?;
+        if at_work.is_empty() {
+            return Ok(());
+        }
+        let Ok(config) = state.config().await else {
+            return Ok(());
+        };
+        for worker in at_work {
+            let telegram = worker
+                .standing_for()
+                .and_then(|profile| config.profile(profile).ok())
+                .and_then(|profile| profile.home()?.telegram());
+            let Some(telegram) = telegram else { continue };
+            let shown = match Bot::read(&state.environment.telegram_url, telegram) {
+                Ok(bot) => bot.typing(telegram.user()).await,
+                Err(e) => Err(e),
+            };
+            match shown {
+                Ok(()) => tracing::debug!("telegram: typing shown for {}", worker.repo()),
+                Err(e) => tracing::warn!("telegram: could not show typing: {e}"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Ask `profile`'s bot, and take in each update in turn. Whether it
+    /// answered.
+    async fn ask(
+        profile: &Profile,
+        home: &Home,
+        telegram: &Telegram,
+        wait: Duration,
+        state: &AppState,
+    ) -> bool {
+        let db = &state.db;
+        let name = profile.name();
+        let heard = async {
+            let bot =
+                Bot::read(&state.environment.telegram_url, telegram).map_err(|e| e.to_string())?;
+            let after = Cursor::of(name, db).await.map_err(|e| e.to_string())?;
+            let updates = bot.updates(after, wait).await.map_err(|e| e.to_string())?;
+            for Update { update_id, message } in updates {
+                if let Some(sent) = message {
+                    Self::take_in(&sent, name, home, telegram, &bot, state).await?;
+                }
+                Cursor::set(name, update_id, db)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok::<(), String>(())
+        };
+        match heard.await {
+            Ok(()) => true,
+            Err(why) => {
+                tracing::warn!("telegram: the profile `{name}`'s bot: {why}");
+                false
+            }
+        }
+    }
+
+    /// One message sent to `profile`'s bot: from its person, the next in
+    /// its standing worker's thread from Telegram (a new one, if it has
+    /// none), and delivered. From anyone else, dropped.
+    async fn take_in(
+        sent: &Sent,
+        profile: &ProfileName,
+        home: &Home,
+        telegram: &Telegram,
+        bot: &Bot,
+        state: &AppState,
+    ) -> Result<(), String> {
+        let db = &state.db;
+        if !sent.is_from(telegram.user()) {
+            let from = sent.from.as_ref().map(|from| from.id);
+            tracing::warn!(
+                "telegram: the profile `{profile}`'s bot was sent a message by {from:?} in the \
+                 {} chat {}, which is not its person's: dropped",
+                sent.chat.kind,
+                sent.chat.id
+            );
+            return Ok(());
+        }
+        // Telling them is a courtesy: a message it could not send is not
+        // a reason to take this one in again.
+        let tell = |what: String| async move {
+            if let Err(e) = bot.say(telegram.user(), &what).await {
+                tracing::warn!("telegram: the profile `{profile}`'s bot: {e}");
+            }
+        };
+        let body = match sent.text.as_deref().map(str::trim) {
+            None | Some("") => {
+                tell(format!(
+                    "nit: only text reaches `{profile}`'s standing worker for now."
+                ))
+                .await;
+                return Ok(());
+            }
+            // What Telegram has a person send to begin with a bot.
+            Some("/start") => {
+                tell(format!(
+                    "nit: this is `{profile}`'s standing worker. What you write here is said to \
+                     it, and what it answers comes back here."
+                ))
+                .await;
+                return Ok(());
+            }
+            Some(text) => text,
+        };
+        let place = Repo::house(home.place(), profile, home.path(), db)
+            .await
+            .map_err(|e| e.to_string())?;
+        let standing = Worktree::stand(&place, db)
+            .await
+            .map_err(|e| e.to_string())?;
+        // The thread is the standing worker's, by its id: one removed
+        // and made again starts a new conversation.
+        let known = standing.id().to_string();
+        let thread = Thread::by_external(Source::Telegram, &known, db)
+            .await
+            .map_err(|e| e.to_string())?;
+        match thread {
+            Some(mut thread) => thread
+                .follow_up(&Said::just(Author::You, body), db)
+                .await
+                .map_err(|e| e.to_string())?,
+            None => {
+                let new = NewThread {
+                    source: Source::Telegram,
+                    external_id: Some(&known),
+                    ..NewThread::in_nit(&standing, Anchor::Worker, Author::You, body)
+                };
+                Thread::create(&new, db).await.map_err(|e| e.to_string())?;
+            }
+        }
+        state
+            .tasks
+            .push(DeliverThreads {
+                worktree: standing.id(),
+            })
+            .await
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// The last update taken in from a profile's bot.
+struct Cursor;
+
+impl Cursor {
+    async fn of(profile: &ProfileName, db: &Database) -> Result<Option<i64>, sqlx::Error> {
+        sqlx::query_scalar("SELECT update_id FROM telegram_cursors WHERE profile = ?")
+            .bind(profile.as_str())
+            .fetch_optional(&**db)
+            .await
+    }
+
+    async fn set(profile: &ProfileName, update: i64, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO telegram_cursors (profile, update_id) VALUES (?, ?) \
+             ON CONFLICT (profile) DO UPDATE SET update_id = excluded.update_id",
+        )
+        .bind(profile.as_str())
+        .bind(update)
+        .execute(&**db)
+        .await?;
+        Ok(())
+    }
+}

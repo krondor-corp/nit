@@ -58,6 +58,7 @@ mod tests {
                 created_at: String::new(),
                 origin: None,
                 trouble: None,
+                home_of: None,
             })
             .collect()
     }
