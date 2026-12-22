@@ -47,6 +47,12 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # phone: what `user` (a numeric id) writes to the bot is said to the
 # standing worker, and its answers come back. Nobody else is heard.
 # telegram = { token_file = "~/.config/nit/telegram-home", user = 123456789 }
+# A schedule says its prompt to the standing worker when it is due (cron's
+# five fields, the host's time); the answer is where you talk to it.
+# [[profiles.home.schedules]]
+# name = "deps"
+# cron = "0 6 * * 1"                # minute hour day month weekday
+# prompt = "Check for outdated dependencies."   # or prompt_file = "~/…/deps.md"
 
 [harnesses.claude]
 provider = "claude-code"

@@ -40,7 +40,8 @@
 //! worker is named). nit makes the directory if nothing is there, and
 //! otherwise never writes into a home, and never removes one. With
 //! `telegram`, a bot of the profile's own is how its one `user` talks to
-//! the standing worker from a phone.
+//! the standing worker from a phone. `[[profiles.<name>.schedules]]` are
+//! what nit says to it by the clock (see `schedule`).
 //!
 //! A repo's entry under `spawn` says where its issues are in Linear: it is
 //! read as a project of the repo's name (see `project`). A repo is one
@@ -61,6 +62,7 @@ use serde::Deserialize;
 
 use super::pickup::OwnRule;
 use super::project::SpawnEntry;
+use super::schedule::{Schedule, ScheduleEntry};
 use crate::names::{AgentName, Branch, ProfileName, RepoName, RuleName, TeamKey};
 
 /// What a profile's standing worker is on, where a worktree's worker is
@@ -94,6 +96,8 @@ pub(super) struct ProfileEntry {
     pub prompt_file: Option<PathBuf>,
     #[serde(default)]
     pub telegram: Option<TelegramEntry>,
+    #[serde(default)]
+    pub schedules: Vec<ScheduleEntry>,
 }
 
 /// A profile's Telegram bot as the file has it.
@@ -131,6 +135,7 @@ pub struct Home {
     pub(super) dirs: Vec<PathBuf>,
     pub(super) prompt_file: Option<PathBuf>,
     pub(super) telegram: Option<Telegram>,
+    pub(super) schedules: Vec<Schedule>,
 }
 
 /// The Telegram bot a profile's standing worker is talked to through:
@@ -180,6 +185,11 @@ impl Home {
     /// the profile has one.
     pub fn telegram(&self) -> Option<&Telegram> {
         self.telegram.as_ref()
+    }
+
+    /// What nit says to its standing worker by the clock.
+    pub fn schedules(&self) -> &[Schedule] {
+        &self.schedules
     }
 
     /// What its standing worker is on there.

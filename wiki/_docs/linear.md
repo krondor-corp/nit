@@ -74,6 +74,18 @@ Its home is listed beside the repos, by the profile's name, and its worker is `k
 
 With `telegram`, a bot of the profile's own (made with @BotFather, its token in `token_file`, kept `0600`) is how you reach the standing worker from a phone. The daemon asks Telegram for what was sent to the bot, so nothing needs to reach your machine. What `user` writes to it (your numeric Telegram id, not a `@name`) is the next message in one thread on the standing worker, and what the agent says in that thread is sent back; the bot shows as typing while the worker is at work. Anyone else's message is dropped and logged, as is anything sent in a group. Only text is taken in.
 
+A profile's **schedules** are what nit says to its standing worker by the clock:
+
+```toml
+[[profiles.krondor.schedules]]
+name = "deps"
+cron = "0 6 * * 1"                          # minute hour day month weekday, the host's time
+prompt = "Check for outdated dependencies."
+# prompt_file = "~/.config/nit/deps.md"     # in place of prompt; read at each run
+```
+
+When one is due, nit says its prompt to the standing worker, naming the schedule, once. It is delivered like anything else said to the worker: started if it has no session, and given when it next stops if it is at work. Every run is in the same long conversation, so the worker knows what the last run did, and you can ask it about one afterwards. The answer is where you talk to the profile: its Telegram chat when it has a bot, else a thread of its own in nit. `cron` takes numbers, `*`, ranges (`1-5`), lists (`1,15`) and steps (`*/15`); names (`mon`) are not read. A minute the daemon was not running in is not made up for.
+
 ## Whose key
 
 A project's issues are read, filed and changed with its profile's key, and `me` is that key's owner. A call that names only an issue (`issue get`, `issue set`, `issue ls --team`) finds the profile by the issue's team: the one the config puts that team in, else the one whose workspace has it. Where two have a team of that key, it is refused, naming them: say which with `--profile`.

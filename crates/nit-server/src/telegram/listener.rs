@@ -7,7 +7,7 @@ use futures_util::future::join_all;
 use tokio::sync::watch;
 use tokio::time::sleep;
 
-use nit_api::threads::{Author, Source};
+use nit_api::threads::Author;
 use nit_core::config::{Home, Profile, Telegram};
 use nit_core::names::ProfileName;
 
@@ -17,7 +17,7 @@ use crate::repos::Repo;
 use crate::runtime::Service;
 use crate::state::AppState;
 use crate::tasks::DeliverThreads;
-use crate::threads::{Anchor, NewThread, Said, Thread};
+use crate::threads::{Said, Thread};
 use crate::worktrees::Worktree;
 
 /// How long one ask waits for something to be sent.
@@ -191,26 +191,9 @@ impl Listener {
         let standing = Worktree::stand(&place, db)
             .await
             .map_err(|e| e.to_string())?;
-        // The thread is the standing worker's, by its id: one removed
-        // and made again starts a new conversation.
-        let known = standing.id().to_string();
-        let thread = Thread::by_external(Source::Telegram, &known, db)
+        Thread::in_conversation(&standing, &Said::just(Author::You, body), db)
             .await
             .map_err(|e| e.to_string())?;
-        match thread {
-            Some(mut thread) => thread
-                .follow_up(&Said::just(Author::You, body), db)
-                .await
-                .map_err(|e| e.to_string())?,
-            None => {
-                let new = NewThread {
-                    source: Source::Telegram,
-                    external_id: Some(&known),
-                    ..NewThread::in_nit(&standing, Anchor::Worker, Author::You, body)
-                };
-                Thread::create(&new, db).await.map_err(|e| e.to_string())?;
-            }
-        }
         state
             .tasks
             .push(DeliverThreads {

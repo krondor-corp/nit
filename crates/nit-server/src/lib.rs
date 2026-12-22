@@ -33,6 +33,7 @@ pub mod prs;
 pub mod repos;
 pub mod runtime;
 pub mod scheduler;
+pub mod schedules;
 pub mod server;
 pub mod state;
 pub mod steps;

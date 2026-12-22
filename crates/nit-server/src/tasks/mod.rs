@@ -25,6 +25,7 @@ mod github;
 mod jobs;
 mod linear;
 mod pickup;
+mod schedules;
 mod telegram;
 mod threads;
 mod worktrees;
@@ -47,6 +48,7 @@ pub use github::{SendOutbox, WatchPrs};
 pub use jobs::PruneJobs;
 pub use linear::StartIssue;
 pub use pickup::PickUp;
+pub use schedules::RunSchedules;
 pub use telegram::SendTelegram;
 pub use threads::DeliverThreads;
 pub use worktrees::SetUpWorktree;
@@ -154,6 +156,7 @@ impl Service for TaskWorker {
         let monitor = WatchPrs::register(monitor, state.clone());
         let monitor = SendOutbox::register(monitor, state.clone());
         let monitor = SendTelegram::register(monitor, state.clone());
+        let monitor = RunSchedules::register(monitor, state.clone());
         let monitor = PruneJobs::register(monitor, state);
         run_monitor(monitor, shutdown_rx).await;
     }

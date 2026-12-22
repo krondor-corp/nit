@@ -208,6 +208,32 @@ impl Thread {
         .await
     }
 
+    /// The next message in the conversation a profile's standing worker
+    /// `standing` has with its person on Telegram: one thread, by the
+    /// worker's id, so a worker removed and made again starts a new
+    /// one. What the agent says in it is sent there.
+    pub async fn in_conversation(
+        standing: &Worktree,
+        said: &Said<'_>,
+        db: &Database,
+    ) -> Result<Self, sqlx::Error> {
+        let known = standing.id().to_string();
+        match Self::by_external(Source::Telegram, &known, db).await? {
+            Some(mut thread) => {
+                thread.follow_up(said, db).await?;
+                Ok(thread)
+            }
+            None => {
+                let new = NewThread {
+                    source: Source::Telegram,
+                    external_id: Some(&known),
+                    ..NewThread::in_nit(standing, Anchor::Worker, said.author, said.body)
+                };
+                Self::create(&new, db).await
+            }
+        }
+    }
+
     /// When the agent read it, since it was last given it.
     pub fn agent_read_at(&self) -> Option<DateTime<Utc>> {
         self.agent_read_at

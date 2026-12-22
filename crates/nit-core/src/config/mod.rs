@@ -67,6 +67,7 @@ mod profile;
 mod project;
 mod removed;
 mod repo;
+mod schedule;
 mod step;
 mod system_prompt;
 mod template;
@@ -99,6 +100,7 @@ pub use project::Project;
 use project::ProjectEntry;
 pub use repo::RepoConfig;
 use repo::RepoEntry;
+pub use schedule::{Cron, Minute, Prompt, Schedule};
 
 pub use system_prompt::{Facts, StandingFacts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
@@ -810,11 +812,15 @@ fn read_home(
         }
     };
     let Some(home) = &entry.home else {
-        return match (entry.dirs.is_empty(), &entry.prompt_file, &entry.telegram) {
-            (true, None, None) => Ok(None),
-            _ => Err(invalid(format!(
-                "{at}: `dirs`, `prompt_file` and `telegram` are its standing worker's, which \
-                 needs a `home` to sit in"
+        let none = entry.dirs.is_empty()
+            && entry.prompt_file.is_none()
+            && entry.telegram.is_none()
+            && entry.schedules.is_empty();
+        return match none {
+            true => Ok(None),
+            false => Err(invalid(format!(
+                "{at}: `dirs`, `prompt_file`, `telegram` and `schedules` are its standing \
+                 worker's, which needs a `home` to sit in"
             ))),
         };
     };
@@ -848,7 +854,36 @@ fn read_home(
                 })
             })
             .transpose()?,
+        schedules: read_schedules(&at, entry, invalid)?,
     }))
+}
+
+/// The schedules of the profile at `at`, each with a name of its own.
+fn read_schedules(
+    at: &str,
+    entry: &ProfileEntry,
+    invalid: &dyn Fn(String) -> ConfigError,
+) -> Result<Vec<Schedule>, ConfigError> {
+    let full = |path: &Path| match home_resolved(path) {
+        Some(path) if path.is_absolute() => Ok(path),
+        Some(path) => Err(format!(
+            "`{}` is not absolute: give the path in full",
+            path.display()
+        )),
+        None => Err("`~` needs HOME set".to_string()),
+    };
+    let mut schedules: Vec<Schedule> = Vec::new();
+    for schedule in &entry.schedules {
+        let name = &schedule.name;
+        if schedules.iter().any(|known| known.name() == name) {
+            return Err(invalid(format!("{at}.schedules: two are called `{name}`")));
+        }
+        let checked = schedule
+            .check(&full)
+            .map_err(|why| invalid(format!("{at}.schedules `{name}`: {why}")))?;
+        schedules.push(checked);
+    }
+    Ok(schedules)
 }
 
 fn is_variable(raw: &str) -> bool {
@@ -1353,6 +1388,57 @@ mod tests {
         assert_eq!(config.home_at(&place).unwrap().name().as_str(), "krondor");
         assert_eq!(config.agent_in(&place).as_str(), "claude");
         assert!(config.home_at(&repo("work")).is_none());
+    }
+
+    #[test]
+    fn a_profile_s_schedules_say_something_to_its_standing_worker_by_the_clock() {
+        let config = parse(
+            "[profiles.k]\nkey_file = \"/k\"\nhome = \"/h\"\n\
+             [[profiles.k.schedules]]\nname = \"deps\"\ncron = \"0 6 * * 1\"\n\
+             prompt = \"Check the dependencies.\"\n\
+             [[profiles.k.schedules]]\nname = \"inbox\"\ncron = \"*/30 * * * *\"\n\
+             prompt_file = \"/prompts/inbox.md\"\n",
+        )
+        .unwrap();
+        let (_, home) = config.homes().next().unwrap();
+        let [deps, inbox] = home.schedules() else {
+            panic!("two schedules: {:?}", home.schedules());
+        };
+        assert_eq!(deps.name().as_str(), "deps");
+        assert_eq!(deps.cron().to_string(), "0 6 * * 1");
+        assert_eq!(
+            deps.prompt(),
+            &Prompt::Text("Check the dependencies.".into())
+        );
+        assert_eq!(inbox.prompt(), &Prompt::File("/prompts/inbox.md".into()));
+
+        let said = |schedule: &str| {
+            parse(&format!(
+                "[profiles.k]\nkey_file = \"/k\"\nhome = \"/h\"\n\
+                 [[profiles.k.schedules]]\nname = \"deps\"\n{schedule}"
+            ))
+            .unwrap_err()
+            .to_string()
+        };
+        let neither = said("cron = \"0 6 * * 1\"\n");
+        assert!(
+            neither.contains("schedules `deps`: give what it says"),
+            "{neither}"
+        );
+        let when = said("cron = \"0 25 * * *\"\nprompt = \"x\"\n");
+        assert!(when.contains("the hour `25` is not 0 to 23"), "{when}");
+        let twice = said(
+            "cron = \"0 6 * * *\"\nprompt = \"x\"\n\
+             [[profiles.k.schedules]]\nname = \"deps\"\ncron = \"0 7 * * *\"\nprompt = \"y\"\n",
+        );
+        assert!(twice.contains("two are called `deps`"), "{twice}");
+        let homeless = parse(
+            "[profiles.k]\nkey_file = \"/k\"\n\
+             [[profiles.k.schedules]]\nname = \"deps\"\ncron = \"0 6 * * *\"\nprompt = \"x\"\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(homeless.contains("needs a `home`"), "{homeless}");
     }
 
     #[test]
