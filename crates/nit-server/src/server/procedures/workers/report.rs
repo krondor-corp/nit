@@ -11,7 +11,7 @@ use nit_api::workers::WorkerReportOutput;
 use nit_api::worktrees::Activity;
 
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
-use crate::steps::{Secrets, Step};
+use crate::steps::{Secrets, Step, Transcript};
 use crate::threads::Delivery;
 use crate::worktrees::{Worktree, WorktreeError};
 
@@ -21,7 +21,8 @@ pub use nit_api::workers::WorkerReport;
 impl Procedure for WorkerReport {
     fn description() -> &'static str {
         "Records what a worker's agent is doing (working, idle, or waiting on a person) and the \
-         step it took, if one: a prompt, a tool call, a stop. Called by the agent's hooks (`nit \
+         step it took, if one: a prompt, a tool call, a stop. What the agent said is read \
+         from the session's `transcript`, when its harness keeps one nit reads. Called by the agent's hooks (`nit \
          hook`), not by hand. When the agent is stopping (`idle`) and has threads it was given \
          and has not answered, or threads are waiting for it, `hold` says what it is to do \
          first, and the hook keeps it going. A harness that gives its sessions their ids says \
@@ -47,11 +48,19 @@ impl Procedure for WorkerReport {
         let mut worker = Worktree::find_by_id(id, db)
             .await?
             .ok_or(WorktreeError::UnknownId(id))?;
-        if let Some(step) = &self.step {
+        // What is new in its transcript (what the agent said) is kept
+        // before the step the hook reports, so they are kept in the order
+        // they were done. A hook and the transcript both tell of a tool
+        // call: one at a time, so it is kept once.
+        if self.step.is_some() || self.transcript.is_some() || worker.transcript().is_some() {
+            let _reading = ctx.state.reading.hold(worker.id()).await;
             let secrets = Secrets::known(&worker, ctx.state).await;
-            Step::record(&worker, step, &secrets, db)
-                .await
-                .map_err(ProcedureError::internal)?;
+            Transcript::follow(&mut worker, self.transcript.as_deref(), &secrets, ctx.state).await;
+            if let Some(step) = &self.step {
+                Step::record(&worker, step, &secrets, db)
+                    .await
+                    .map_err(ProcedureError::internal)?;
+            }
         }
         // An agent that is stopping is kept going while it has threads to
         // answer or take up: it is working, not idle.

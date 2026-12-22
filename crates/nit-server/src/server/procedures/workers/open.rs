@@ -29,7 +29,7 @@ impl Procedure for WorkerOpen {
         let repo = RepoName::parse(&self.repo)?;
         let branch = Branch::parse(&self.branch)?;
         let mut worker = Worktree::tracked(&repo, &branch, db).await?;
-        worker.observe(mux, db).await;
+        worker.observe(ctx.state).await;
         let session = match (worker.state(), worker.session()) {
             (WorktreeState::Running, Some(session)) if worker.mux() == Some(mux.name()) => session,
             (state, _) => {

@@ -31,7 +31,7 @@ impl Procedure for Inbox {
             threads.push(info(thread, db).await?);
         }
         let mut stopped = Vec::new();
-        Worktree::observe_running(ctx.state.mux.as_ref(), db).await?;
+        Worktree::observe_running(ctx.state).await?;
         for worktree in Worktree::ls(db).await? {
             if matches!(
                 worktree.state(),

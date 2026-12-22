@@ -159,9 +159,7 @@ async fn a_session_that_ends_is_heard_of_without_anyone_reading() {
 
     server.mux.end(worker["session"].as_str().unwrap());
     // What the daemon's timer does.
-    Worktree::observe_running(server.state.mux.as_ref(), &server.state.db)
-        .await
-        .unwrap();
+    Worktree::observe_running(&server.state).await.unwrap();
     stream
         .until("worker", |w| w["worker"] == worker["id"])
         .await;

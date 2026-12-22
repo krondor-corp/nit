@@ -66,7 +66,7 @@ impl Service for Scheduler {
                     }
                 }
                 _ = sessions.tick() => {
-                    if let Err(e) = Worktree::observe_running(state.mux.as_ref(), &state.db).await {
+                    if let Err(e) = Worktree::observe_running(&state).await {
                         tracing::error!("looking at running sessions: {e}");
                     }
                 }
