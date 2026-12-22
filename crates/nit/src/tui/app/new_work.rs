@@ -1,9 +1,15 @@
 //! [`NewWork`] — new work in the repo the TUI is on: a task you write, a
-//! new Linear issue (for one of the repo's pickup rules, or none), or one
-//! of its issues.
+//! new Linear issue (for one of the repo's pickup rules, or none), a
+//! worktree made outside nit (and the session in it) attached, or one of
+//! its issues.
 
 use nit_api::linear::IssueState;
 use nit_api::pickup::{PickupDecision, PickupIssue, PickupProject};
+use nit_api::worktrees::Stray;
+
+/// How many lines start something new (a task, an issue, an attach)
+/// before the repo's issues.
+pub const NEW: usize = 3;
 
 /// A line of the new-work screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +18,8 @@ pub enum Pick<'a> {
     Task,
     /// A new issue you write, filed for the rule chosen.
     NewIssue,
+    /// A worktree nit does not track, then a session in it, as a worker.
+    Attach,
     Issue(&'a PickupIssue),
 }
 
@@ -19,7 +27,8 @@ pub struct NewWork {
     pub repo: String,
     /// The repo's open issues, and what pickup would do with each.
     pub board: PickupProject,
-    /// The cursor: 0 is the task, 1 a new issue, then the issues.
+    /// The cursor: 0 is the task, 1 a new issue, 2 an attach, then the
+    /// issues.
     pub at: usize,
     /// Every agent there is, by name, to choose from.
     pub agents: Vec<String>,
@@ -34,8 +43,11 @@ pub struct NewWork {
     /// Whether what it starts opens its PR as a draft, heard only while
     /// a draft (else ready for review).
     pub draft: bool,
+    /// The repo's worktrees nit does not track, read when an attach
+    /// starts.
+    pub strays: Vec<Stray>,
     /// A task's agent, or a new issue's state then rule, before your
-    /// editor.
+    /// editor; or an attach's worktree then session.
     pub wizard: Option<Wizard>,
 }
 
@@ -51,6 +63,11 @@ pub enum Wizard {
         state: Option<IssueState>,
         at: usize,
     },
+    /// Choosing the worktree to attach, among the strays.
+    Worktree { at: usize },
+    /// Choosing the session to resume in the stray at `stray`: its
+    /// sessions, then a new one.
+    Session { stray: usize, at: usize },
 }
 
 /// What a filing comes to, before your editor: its state and its rule.
@@ -69,6 +86,12 @@ pub enum Done {
         agent: String,
     },
     Issue(Chosen),
+    /// The worktree at `path` attached, resuming `session` (none: a new
+    /// one).
+    Attach {
+        path: String,
+        session: Option<String>,
+    },
 }
 
 impl NewWork {
@@ -83,28 +106,36 @@ impl NewWork {
             agent: None,
             branch: None,
             draft: false,
+            strays: Vec::new(),
             wizard: None,
         }
     }
 
     pub fn picks(&self) -> Vec<Pick<'_>> {
         let issues = self.board.issues.iter().map(Pick::Issue);
-        [Pick::Task, Pick::NewIssue]
+        [Pick::Task, Pick::NewIssue, Pick::Attach]
             .into_iter()
             .chain(issues)
             .collect()
     }
 
     pub fn pick(&self) -> Pick<'_> {
-        self.picks()
-            .swap_remove(self.at.min(self.board.issues.len() + 1))
+        self.picks().swap_remove(self.at.min(self.last()))
     }
 
     pub fn move_by(&mut self, rows: isize) {
-        self.at = self
-            .at
-            .saturating_add_signed(rows)
-            .min(self.board.issues.len() + 1);
+        self.at = self.at.saturating_add_signed(rows).min(self.last());
+    }
+
+    /// The last line's place.
+    fn last(&self) -> usize {
+        self.board.issues.len() + NEW - 1
+    }
+
+    /// Start an attach among `strays`: on the first worktree.
+    pub fn start_attach(&mut self, strays: Vec<Stray>) {
+        self.strays = strays;
+        self.wizard = Some(Wizard::Worktree { at: 0 });
     }
 
     /// Start filing a new issue: on its state, at unstarted; straight
@@ -168,14 +199,23 @@ impl NewWork {
             Some(Wizard::Agent { .. }) => self.agents.len(),
             Some(Wizard::State { .. }) => self.board.states.len(),
             Some(Wizard::Rule { .. }) => self.board.rules.len() + 1,
+            Some(Wizard::Worktree { .. }) => self.strays.len(),
+            Some(Wizard::Session { stray, .. }) => {
+                self.strays.get(*stray).map_or(0, |s| s.sessions.len()) + 1
+            }
             None => 0,
         }
     }
 
     pub fn wizard_move(&mut self, by: isize) {
         let last = self.choices().saturating_sub(1);
-        if let Some(Wizard::Agent { at, .. } | Wizard::State { at } | Wizard::Rule { at, .. }) =
-            &mut self.wizard
+        if let Some(
+            Wizard::Agent { at, .. }
+            | Wizard::State { at }
+            | Wizard::Rule { at, .. }
+            | Wizard::Worktree { at }
+            | Wizard::Session { at, .. },
+        ) = &mut self.wizard
         {
             *at = at.saturating_add_signed(by).min(last);
         }
@@ -199,11 +239,23 @@ impl NewWork {
                 let rule = self.board.rules.get(at).map(|rule| rule.rule.clone());
                 Some(Done::Issue(Chosen { state, rule }))
             }
+            Wizard::Worktree { at } => {
+                self.wizard = Some(Wizard::Session { stray: at, at: 0 });
+                None
+            }
+            Wizard::Session { stray, at } => {
+                self.wizard = None;
+                let stray = self.strays.get(stray)?;
+                Some(Done::Attach {
+                    path: stray.path.clone(),
+                    session: stray.sessions.get(at).map(|s| s.id.clone()),
+                })
+            }
         }
     }
 
-    /// `esc` in the wizard: a step back (a task's agent, to its branch),
-    /// or out of it.
+    /// `esc` in the wizard: a step back (a task's agent, to its branch;
+    /// an attach's session, to its worktree), or out of it.
     pub fn wizard_back(&mut self) {
         self.wizard = match self.wizard.take() {
             Some(Wizard::Agent { branch, .. }) => {
@@ -219,6 +271,7 @@ impl NewWork {
                     .unwrap_or(0);
                 Some(Wizard::State { at })
             }
+            Some(Wizard::Session { stray, .. }) => Some(Wizard::Worktree { at: stray }),
             _ => None,
         };
     }
@@ -245,7 +298,7 @@ impl NewWork {
                 PickupDecision::Take { agent, .. } => Some(agent.clone()),
                 _ => None,
             },
-            (None, Pick::Task | Pick::NewIssue) => None,
+            (None, Pick::Task | Pick::NewIssue | Pick::Attach) => None,
         }
     }
 }
@@ -253,6 +306,7 @@ impl NewWork {
 #[cfg(test)]
 mod tests {
     use nit_api::pickup::RuleInfo;
+    use nit_api::worktrees::StraySession;
 
     use super::*;
 
@@ -300,6 +354,8 @@ mod tests {
         assert_eq!(work.pick(), Pick::Task);
         work.move_by(1);
         assert_eq!(work.pick(), Pick::NewIssue);
+        work.move_by(1);
+        assert_eq!(work.pick(), Pick::Attach);
         work.move_by(9);
         assert!(matches!(work.pick(), Pick::Issue(i) if i.identifier == "KRO-2"));
         work.move_by(-9);
@@ -372,7 +428,7 @@ mod tests {
     #[test]
     fn an_issue_goes_to_its_rule_s_agent_unless_another_is_chosen() {
         let mut work = new_work();
-        work.move_by(2);
+        work.move_by(3);
         assert_eq!(work.agent_for(&work.pick()).as_deref(), Some("opus"));
         assert_eq!(work.agent_for(&Pick::Task), None);
         work.next_agent();
@@ -380,5 +436,69 @@ mod tests {
         assert_eq!(work.agent_for(&work.pick()).as_deref(), Some("sonnet"));
         work.next_agent();
         assert_eq!(work.agent, None);
+    }
+
+    fn stray(branch: &str, sessions: &[&str]) -> Stray {
+        Stray {
+            path: format!("/code/{branch}"),
+            branch: branch.to_string(),
+            head: "0123abcd".to_string(),
+            sessions: sessions
+                .iter()
+                .map(|id| StraySession {
+                    id: id.to_string(),
+                    written_at: "2026-12-22T10:00:00Z".to_string(),
+                    first_prompt: None,
+                    copied: false,
+                })
+                .collect(),
+            running: None,
+        }
+    }
+
+    #[test]
+    fn an_attach_asks_its_worktree_then_a_session_or_a_new_one_and_esc_steps_back() {
+        let board = PickupProject {
+            project: "app".to_string(),
+            repo: Some("app".to_string()),
+            away: None,
+            error: None,
+            issues: Vec::new(),
+            rules: Vec::new(),
+            states: Vec::new(),
+        };
+        let mut work = NewWork::new("app".into(), board, Vec::new());
+        work.start_attach(vec![stray("busy", &["s2", "s1"]), stray("quiet", &[])]);
+        assert_eq!(work.choices(), 2);
+        work.wizard_move(1);
+        assert_eq!(work.wizard_next(), None);
+        assert_eq!(work.wizard, Some(Wizard::Session { stray: 1, at: 0 }));
+        assert_eq!(work.choices(), 1, "a new session, only");
+        work.wizard_back();
+        assert_eq!(work.wizard, Some(Wizard::Worktree { at: 1 }));
+        work.wizard_move(-1);
+        work.wizard_next();
+        assert_eq!(work.choices(), 3, "two sessions, and a new one");
+        work.wizard_move(1);
+        assert_eq!(
+            work.wizard_next(),
+            Some(Done::Attach {
+                path: "/code/busy".into(),
+                session: Some("s1".into())
+            })
+        );
+        work.start_attach(vec![stray("busy", &["s2"])]);
+        work.wizard_next();
+        work.wizard_move(9);
+        assert_eq!(
+            work.wizard_next(),
+            Some(Done::Attach {
+                path: "/code/busy".into(),
+                session: None
+            })
+        );
+        work.start_attach(Vec::new());
+        work.wizard_back();
+        assert_eq!(work.wizard, None);
     }
 }

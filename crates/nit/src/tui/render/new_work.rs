@@ -1,11 +1,12 @@
 //! The new-work screen: a task to write, a new issue to file (for one of
-//! the repo's pickup rules, or none), then the repo's open issues, with ◆
+//! the repo's pickup rules, or none), a worktree made outside nit to
+//! attach (then the session in it), then the repo's open issues, with ◆
 //! on each that pickup would start by itself. An issue in progress has
 //! its state lit; one a worker is on says what that worker is doing.
 
 use nit_api::linear::IssueState;
 use nit_api::pickup::{PickupDecision, PickupIssue};
-use nit_api::worktrees::WorktreeInfo;
+use nit_api::worktrees::{Stray, StraySession, WorktreeInfo};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -13,8 +14,9 @@ use ratatui::widgets::{Block, List, ListItem, ListState};
 use ratatui::Frame;
 
 use super::palette;
+use super::when::when;
 use super::workers;
-use crate::tui::app::{App, Doing, NewWork, Pick, Wizard};
+use crate::tui::app::{App, Doing, NewWork, Pick, Wizard, NEW};
 
 /// What marks an issue pickup would start by itself.
 pub const AUTO: &str = "◆";
@@ -67,7 +69,8 @@ pub fn draw(frame: &mut Frame, area: Rect, work: &NewWork, app: &App) {
     frame.render_stateful_widget(list, area, &mut state);
 }
 
-/// A task's agent; a new issue's status, then its rule.
+/// A task's agent; a new issue's status, then its rule; an attach's
+/// worktree, then its session.
 fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
     let issue = |step: &str| format!(" new issue · {} · {step} ", work.repo);
     let (title, items, at): (String, Vec<ListItem>, usize) = match wizard {
@@ -116,6 +119,22 @@ fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
             items.push(ListItem::new("  no rule"));
             (issue("rule"), items, *at)
         }
+        Wizard::Worktree { at } => {
+            let items = work.strays.iter().map(stray_line).collect();
+            (format!(" attach · {} · worktree ", work.repo), items, *at)
+        }
+        Wizard::Session { stray, at } => {
+            let Some(stray) = work.strays.get(*stray) else {
+                return;
+            };
+            let mut items: Vec<ListItem> = stray.sessions.iter().map(session_line).collect();
+            items.push(ListItem::new(Line::from(vec![
+                Span::styled("  + ", palette::FOCUSED),
+                Span::styled("new session", Style::new().add_modifier(Modifier::BOLD)),
+            ])));
+            let title = format!(" attach · {}/{} · session ", work.repo, stray.branch);
+            (title, items, *at)
+        }
     };
     let list = List::new(items)
         .block(
@@ -132,10 +151,6 @@ fn draw_wizard(frame: &mut Frame, area: Rect, work: &NewWork, wizard: &Wizard) {
     frame.render_stateful_widget(list, area, &mut state);
 }
 
-/// How many lines start something new (a task, an issue) before the
-/// repo's issues.
-const NEW: usize = 2;
-
 fn line<'a>(pick: &Pick<'a>, app: &App) -> Line<'a> {
     match pick {
         Pick::Task => Line::from(vec![
@@ -145,6 +160,11 @@ fn line<'a>(pick: &Pick<'a>, app: &App) -> Line<'a> {
         Pick::NewIssue => Line::from(vec![
             Span::styled("  + ", palette::FOCUSED),
             Span::styled("issue", Style::new().add_modifier(Modifier::BOLD)),
+        ]),
+        Pick::Attach => Line::from(vec![
+            Span::styled("  + ", palette::FOCUSED),
+            Span::styled("attach", Style::new().add_modifier(Modifier::BOLD)),
+            Span::styled("  a worktree made outside nit", palette::DIM),
         ]),
         Pick::Issue(issue) => issue_line(issue, app.worker_on(&issue.identifier)),
     }
@@ -190,6 +210,44 @@ fn issue_line<'a>(issue: &'a PickupIssue, worker: Option<&WorktreeInfo>) -> Line
         spans.push(Span::styled(said, colour));
     }
     Line::from(spans)
+}
+
+/// A worktree nit does not track: its branch, how many sessions were
+/// had there and when the last was, and what of its harness still runs
+/// there; then where it is.
+fn stray_line(stray: &Stray) -> ListItem<'_> {
+    let sessions = match stray.sessions.as_slice() {
+        [] => "no session".to_string(),
+        [one] => format!("1 session · {}", when(&one.written_at)),
+        [newest, ..] => format!(
+            "{} sessions · {}",
+            stray.sessions.len(),
+            when(&newest.written_at)
+        ),
+    };
+    let mut spans = vec![
+        Span::raw(format!("  {:<32} ", clip(&stray.branch, 32))),
+        Span::styled(format!("{sessions:<26} "), palette::DIM),
+    ];
+    if let Some(running) = &stray.running {
+        spans.push(Span::styled(format!("{running} running "), palette::FAILED));
+    }
+    spans.push(Span::styled(stray.path.as_str(), palette::DIM));
+    ListItem::new(Line::from(spans))
+}
+
+/// A session had in a stray: when it was last written, what was first
+/// said in it, and whether resuming it copies it from your own config.
+fn session_line(session: &StraySession) -> ListItem<'_> {
+    let said = session.first_prompt.as_deref().unwrap_or("(nothing said)");
+    let mut spans = vec![
+        Span::styled(format!("  {}  ", when(&session.written_at)), palette::DIM),
+        Span::raw(format!("{:<56} ", clip(said, 56))),
+    ];
+    if session.copied {
+        spans.push(Span::styled("from your own config", palette::DIM));
+    }
+    ListItem::new(Line::from(spans))
 }
 
 /// `text`, cut to `width` characters.

@@ -6,6 +6,7 @@ pub mod create;
 pub mod diff;
 pub mod ls;
 pub mod rm;
+pub mod strays;
 
 use nit_api::worktrees::{PrInfo, WorktreeInfo};
 

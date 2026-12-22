@@ -62,6 +62,7 @@ async fn rpc_serves_every_procedure_and_names_what_it_lacks() {
             "worktree_diff",
             "worktree_ls",
             "worktree_rm",
+            "worktree_strays",
         ])
     );
 
