@@ -2,6 +2,7 @@
 
 mod not_found;
 mod thread;
+mod timeline;
 mod worker;
 mod workers;
 

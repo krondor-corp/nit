@@ -1,5 +1,6 @@
-//! A worker: what it is doing, and its threads by whose move it is. A
-//! new thread on the worker as a whole is written here.
+//! A worker: what it is doing, its threads by whose move it is, and
+//! beside them its timeline. A new thread on the worker as a whole is
+//! written here.
 
 use nit_api::events::Change;
 use nit_api::threads::{ThreadComment, ThreadInfo, ThreadLs, ThreadLsOutput};
@@ -9,6 +10,7 @@ use yew::prelude::*;
 use yew_router::prelude::*;
 
 use super::state_line;
+use super::timeline::Timeline;
 use crate::api::{call, ApiError};
 use crate::components::composer::Composer;
 use crate::live::use_live;
@@ -22,9 +24,12 @@ pub struct Props {
     pub branch: String,
 }
 
-struct Seen {
-    worker: Option<WorktreeInfo>,
-    threads: ThreadLsOutput,
+/// What the page reads of it.
+#[derive(PartialEq)]
+pub struct Seen {
+    /// None once its worktree is gone.
+    pub worker: Option<WorktreeInfo>,
+    pub threads: ThreadLsOutput,
 }
 
 async fn read(repo: String, branch: String) -> Result<Seen, ApiError> {
@@ -96,7 +101,7 @@ pub fn worker(props: &Props) -> Html {
     let worker = seen.worker.as_ref();
     let threads: Vec<&ThreadInfo> = seen.threads.threads.iter().collect();
     html! {
-        <section>
+        <section class="worker">
             <nav class="crumbs small">
                 <Link<Route> to={Route::Workers}>{ "Workers" }</Link<Route>>
                 <span class="muted">{ format!(" / {repo} /") }</span>
@@ -107,6 +112,8 @@ pub fn worker(props: &Props) -> Html {
                 Some(worker) => summary(worker),
                 None => html! { <p class="muted">{ "Its worktree is gone; its threads stay." }</p> },
             } }
+            <div class="worker__columns">
+            <div>
             { for Group::ALL.into_iter().map(|group| {
                 let mut in_it: Vec<&ThreadInfo> = threads
                     .iter()
@@ -152,6 +159,9 @@ pub fn worker(props: &Props) -> Html {
                     {on_send}
                 />
             </section>
+            </div>
+            <Timeline key={format!("{repo}/{branch}")} repo={repo.clone()} branch={branch.clone()} seen={seen.clone()} />
+            </div>
         </section>
     }
 }

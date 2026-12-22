@@ -10,6 +10,9 @@ use crate::time;
 #[derive(Properties, PartialEq)]
 pub struct Props {
     pub message: MessageInfo,
+    /// More for its head: which thread it is in, where that isn't plain.
+    #[prop_or_default]
+    pub children: Html,
 }
 
 #[function_component(Message)]
@@ -46,6 +49,7 @@ pub fn message(props: &Props) -> Html {
             <header class="message__head small">
                 <span class="message__who">{ who }</span>
                 <span class="muted">{ time::ago(&message.created_at) }</span>
+                { props.children.clone() }
             </header>
             { for quote }
             <div class="message__body prose">{ body }</div>

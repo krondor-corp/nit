@@ -120,6 +120,38 @@ pre, code { font-family: var(--font-mono); font-size: 0.85rem; }
 .thread-row.unread .thread-row__title { font-weight: 700; }
 .thread-row.unread .thread-row__title::before { content: "● "; color: hsl(var(--brand)); }
 
+/* Its threads, and its timeline beside them; under them, where narrow. */
+.page:has(.worker) { max-width: 96rem; }
+.worker__columns { display: grid; gap: 0 2rem; grid-template-columns: minmax(0, 1fr); }
+.worker__columns .group:first-child { margin-top: 0; }
+@media (min-width: 70rem) {
+  .worker__columns { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
+  .worker__columns .thread-row__link { grid-template-columns: 1fr auto; gap: 0.1rem 0.75rem; }
+  .worker__columns .thread-row__when { text-align: right; }
+}
+
+/* === Its timeline === */
+.timeline { min-width: 0; }
+.timeline__scroll {
+  max-height: calc(100vh - 14.5rem); overflow-y: auto; padding: 0.75rem;
+  border: 1px solid hsl(var(--border)); border-radius: var(--radius);
+}
+.timeline__scroll:empty { display: none; }
+.turn { margin: 0.75rem 0; padding-left: 0.75rem; border-left: 2px solid hsl(var(--border)); }
+.turn.live { border-color: hsl(var(--busy)); }
+.turn__prompt { font-weight: 600; margin-bottom: 0.25rem; overflow-wrap: anywhere; }
+.turn__prompt summary { cursor: pointer; }
+.turn__prompt pre {
+  margin: 0.35rem 0; padding: 0.5rem 0.65rem; max-height: 24rem; overflow: auto;
+  white-space: pre-wrap; font-weight: 400;
+  background: hsl(var(--muted)); border-radius: var(--radius);
+}
+.step { display: flex; gap: 0.5rem; font-size: 0.9rem; }
+.step__mark { width: 1rem; flex: none; text-align: center; }
+.step__words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .tone-busy:last-child { flex: none; }
+.messages.said { margin: 0.6rem 0; }
+
 /* === A thread === */
 .conversation__title { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .messages { display: flex; flex-direction: column; gap: 0.75rem; margin: 1rem 0; }

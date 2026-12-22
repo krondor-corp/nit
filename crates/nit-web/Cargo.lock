@@ -642,6 +642,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nit-view"
+version = "0.2.1"
+dependencies = [
+ "nit-api",
+]
+
+[[package]]
 name = "nit-web"
 version = "0.1.0"
 dependencies = [
@@ -650,6 +657,7 @@ dependencies = [
  "gloo-timers 0.3.0",
  "js-sys",
  "nit-api",
+ "nit-view",
  "pulldown-cmark",
  "serde",
  "serde_json",

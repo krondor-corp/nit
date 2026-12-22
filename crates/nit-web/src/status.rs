@@ -7,6 +7,8 @@ use nit_api::threads::{ThreadInfo, ThreadState};
 use nit_api::workers::{StepInfo, StepKind, StepStatus};
 use nit_api::worktrees::{Activity, WorktreeInfo, WorktreeState};
 
+use crate::time;
+
 /// Where a thread is, as you want to know it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doing {
@@ -104,10 +106,7 @@ impl Group {
 pub fn worker(worker: &WorktreeInfo) -> (String, &'static str) {
     match (worker.state, worker.activity) {
         (WorktreeState::Running, Some(Activity::Working)) => {
-            let doing = worker
-                .step
-                .as_ref()
-                .and_then(|step| step_words(step, js_sys::Date::now()));
+            let doing = worker.step.as_ref().and_then(step_words);
             (doing.unwrap_or_else(|| "working".into()), "tone-busy")
         }
         (WorktreeState::Running, Some(Activity::Waiting)) => ("waiting on you".into(), "tone-you"),
@@ -118,8 +117,8 @@ pub fn worker(worker: &WorktreeInfo) -> (String, &'static str) {
 }
 
 /// What a working agent's latest step says it is doing (as the TUI's
-/// `render/workers.rs` says it), `now` in milliseconds since the epoch.
-fn step_words(step: &StepInfo, now_ms: f64) -> Option<String> {
+/// `render/workers.rs` says it).
+fn step_words(step: &StepInfo) -> Option<String> {
     let reported = &step.step;
     match reported.kind {
         StepKind::Tool => {
@@ -129,12 +128,10 @@ fn step_words(step: &StepInfo, now_ms: f64) -> Option<String> {
             }
             match reported.status {
                 Some(StepStatus::Running) => {
-                    let at = js_sys::Date::parse(&step.at);
-                    if at.is_nan() {
+                    let Some(seconds) = time::since(&step.at) else {
                         return Some(words);
-                    }
-                    let seconds = ((now_ms - at) / 1000.0).max(0.0) as u64;
-                    Some(format!("{words} · {}", for_how_long(seconds)))
+                    };
+                    Some(format!("{words} · {}", time::for_how_long(seconds)))
                 }
                 Some(StepStatus::Failed) => Some(format!("{words} · failed")),
                 _ => Some(words),
@@ -143,15 +140,6 @@ fn step_words(step: &StepInfo, now_ms: f64) -> Option<String> {
         StepKind::Prompt => Some("thinking".into()),
         StepKind::Compacted => Some("compacting".into()),
         StepKind::Stopped | StepKind::Waiting => None,
-    }
-}
-
-/// `40s`, `3m`, `2h`.
-fn for_how_long(seconds: u64) -> String {
-    match seconds {
-        0..=59 => format!("{seconds}s"),
-        60..=3599 => format!("{}m", seconds / 60),
-        _ => format!("{}h", seconds / 3600),
     }
 }
 
