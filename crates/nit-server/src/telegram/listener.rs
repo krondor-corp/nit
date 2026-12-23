@@ -48,41 +48,63 @@ impl Service for Listener {
                 for (profile, home) in config.homes() {
                     let name = profile.name();
                     if home.telegram().is_some() && !listening.contains_key(name) {
-                        let task = Self::keep_asking(name.clone(), state.clone());
+                        let stop = shutdown_rx.clone();
+                        let task = Self::keep_asking(name.clone(), state.clone(), stop);
                         listening.insert(name.clone(), tokio::spawn(task));
                     }
                 }
             }
             tokio::select! {
                 _ = sleep(PAUSE) => {}
-                _ = shutdown_rx.changed() => {
-                    listening.values().for_each(JoinHandle::abort);
-                    return;
-                }
+                _ = shutdown_rx.changed() => break,
             }
+        }
+        // Each stops between messages, never in the middle of taking
+        // one in: a message kept is a message its worker is told of.
+        for task in listening.into_values() {
+            let _ = task.await;
         }
     }
 }
 
 impl Listener {
     /// Ask `profile`'s bot again and again, as the config has it each
-    /// time, until the config has no bot for it. After one that could
-    /// not answer, [`PAUSE`] first.
-    async fn keep_asking(profile: ProfileName, state: AppState) {
+    /// time, until the config has no bot for it or the daemon is asked
+    /// to `stop`. After one that could not answer, [`PAUSE`] first. Only
+    /// the waiting is given up for `stop`: what came is taken in whole.
+    async fn keep_asking(profile: ProfileName, state: AppState, mut stop: watch::Receiver<()>) {
         loop {
-            let Ok(config) = state.config().await else {
-                sleep(PAUSE).await;
-                continue;
+            let config = tokio::select! {
+                config = state.config() => config,
+                _ = stop.changed() => return,
             };
-            let found = config.profile(&profile).ok().and_then(|profile| {
+            let found = config.as_ref().ok().and_then(|config| {
+                let profile = config.profile(&profile).ok()?;
                 let home = profile.home()?;
                 Some((profile, home, home.telegram()?))
             });
-            let Some((profile, home, telegram)) = found else {
-                return;
+            let heard = match (&config, found) {
+                (Err(_), _) => Err("the config can't be read".to_string()),
+                (Ok(_), None) => return,
+                (Ok(_), Some((profile, home, telegram))) => {
+                    let came = tokio::select! {
+                        came = Self::hear(profile.name(), telegram, WAIT, &state) => came,
+                        _ = stop.changed() => return,
+                    };
+                    match came {
+                        Ok((bot, updates)) => {
+                            Self::take(updates, &bot, profile.name(), home, telegram, &state).await
+                        }
+                        Err(why) => Err(why),
+                    }
+                }
             };
-            if !Self::ask(profile, home, telegram, WAIT, &state).await {
-                sleep(PAUSE).await;
+            if let Err(why) = heard {
+                tracing::warn!("telegram: the profile `{profile}`'s bot: {why}");
+                tokio::select! {
+                    _ = sleep(PAUSE) => {}
+                    _ = stop.changed() => return,
+                }
             }
         }
     }
@@ -146,30 +168,56 @@ impl Listener {
         wait: Duration,
         state: &AppState,
     ) -> bool {
-        let db = &state.db;
         let name = profile.name();
-        let heard = async {
-            let bot =
-                Bot::read(&state.environment.telegram_url, telegram).map_err(|e| e.to_string())?;
-            let after = Cursor::of(name, db).await.map_err(|e| e.to_string())?;
-            let updates = bot.updates(after, wait).await.map_err(|e| e.to_string())?;
-            for Update { update_id, message } in updates {
-                if let Some(sent) = message {
-                    Self::take_in(&sent, name, home, telegram, &bot, state).await?;
-                }
-                Cursor::set(name, update_id, db)
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
-            Ok::<(), String>(())
+        let heard = match Self::hear(name, telegram, wait, state).await {
+            Ok((bot, updates)) => Self::take(updates, &bot, name, home, telegram, state).await,
+            Err(why) => Err(why),
         };
-        match heard.await {
+        match heard {
             Ok(()) => true,
             Err(why) => {
                 tracing::warn!("telegram: the profile `{name}`'s bot: {why}");
                 false
             }
         }
+    }
+
+    /// What has come for `profile`'s bot since what was last taken in,
+    /// waiting up to `wait` for something, and the bot to answer with.
+    /// Nothing is changed by it: giving up on it loses nothing.
+    async fn hear(
+        profile: &ProfileName,
+        telegram: &Telegram,
+        wait: Duration,
+        state: &AppState,
+    ) -> Result<(Bot, Vec<Update>), String> {
+        let bot =
+            Bot::read(&state.environment.telegram_url, telegram).map_err(|e| e.to_string())?;
+        let after = Cursor::of(profile, &state.db)
+            .await
+            .map_err(|e| e.to_string())?;
+        let updates = bot.updates(after, wait).await.map_err(|e| e.to_string())?;
+        Ok((bot, updates))
+    }
+
+    /// Take in each of `updates` in turn, keeping how far it got.
+    async fn take(
+        updates: Vec<Update>,
+        bot: &Bot,
+        profile: &ProfileName,
+        home: &Home,
+        telegram: &Telegram,
+        state: &AppState,
+    ) -> Result<(), String> {
+        for Update { update_id, message } in updates {
+            if let Some(sent) = message {
+                Self::take_in(&sent, profile, home, telegram, bot, state).await?;
+            }
+            Cursor::set(profile, update_id, &state.db)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// The thread of `standing`'s that the message Telegram numbers

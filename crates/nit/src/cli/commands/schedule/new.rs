@@ -1,6 +1,6 @@
 //! `nit schedule new PROFILE NAME (--cron … | --at … | --in …) PROMPT`.
 
-use clap::Args;
+use clap::{ArgGroup, Args};
 use nit_api::schedules::{ScheduleInfo, ScheduleNew};
 
 use crate::cli::commands::ServerError;
@@ -8,6 +8,7 @@ use crate::cli::op::{Op, Output};
 use crate::context::{AppCtx, Ctx};
 
 #[derive(Args, Debug, Clone)]
+#[command(group(ArgGroup::new("when").required(true)))]
 pub struct New {
     /// The profile whose standing worker is told
     pub profile: String,

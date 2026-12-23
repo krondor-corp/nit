@@ -278,6 +278,8 @@ async fn a_schedule_that_can_t_be_made_or_removed_is_refused_saying_why() {
     assert!(cron.contains("cron:"), "{cron}");
     let past = ask("schedule_new", new(json!({ "at": "2020-01-01T00:00:00Z" }))).await;
     assert!(past.contains("has passed"), "{past}");
+    let now = ask("schedule_new", new(json!({ "in_minutes": 0 }))).await;
+    assert!(now.contains("0 is now"), "{now}");
     // A name the config has, or it has made already.
     let declared = json!({ "name": "deps", "in_minutes": 5, "prompt": "x" });
     let taken = ask("schedule_new", declared).await;
@@ -313,4 +315,31 @@ async fn a_schedule_that_can_t_be_made_or_removed_is_refused_saying_why() {
         stranger.contains("only a profile's standing worker"),
         "{stranger}"
     );
+}
+
+#[tokio::test]
+async fn one_made_again_by_its_name_in_the_same_minute_is_said_again() {
+    let telegram = Telegram::start().await;
+    let server = Server::with_telegram(&telegram.url).await;
+    let token = server.dir.path().canonicalize().unwrap().join("token");
+    fs::write(&token, format!("{TELEGRAM_TOKEN}\n")).unwrap();
+    fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
+    let bot = format!(
+        "telegram = {{ token_file = \"{}\", user = 4242 }}\n",
+        token.display()
+    );
+    scheduled(&server, &bot).await;
+    let worker = standing(&server).await;
+    let once = json!({ "name": "nudge", "in_minutes": 1, "prompt": "Nudge." });
+    let later = Local::now() + chrono::Duration::minutes(2);
+    for said in 1..=2 {
+        server
+            .as_agent(&worker, "schedule_new", once.clone())
+            .await
+            .unwrap();
+        Run::due(later, &server.state).await;
+        assert_eq!(threads(&server).await.len(), said);
+    }
+    let left = server.ok("schedule_ls", json!({ "profile": "ada" })).await;
+    assert_eq!(left["schedules"].as_array().unwrap().len(), 1, "{left}");
 }

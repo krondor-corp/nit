@@ -100,14 +100,25 @@ impl Made {
         sqlx::query_as(&query).fetch_all(&**db).await
     }
 
-    /// The ones to say once whose time has come by `now`, taken: each
-    /// is gone, and whoever took it says it. One whose time passed
-    /// while the daemon was not running is among them: it is said late,
-    /// not never.
-    pub async fn take_due(now: DateTime<Utc>, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+    /// The ones to say once whose time has come by `now`. One whose
+    /// time passed while the daemon was not running is among them: it
+    /// is said late, not never.
+    pub async fn ls_due(now: DateTime<Utc>, db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         let query =
-            format!("DELETE FROM schedules WHERE at IS NOT NULL AND at <= ? RETURNING {COLUMNS}");
+            format!("SELECT {COLUMNS} FROM schedules WHERE at IS NOT NULL AND at <= ? ORDER BY at");
         sqlx::query_as(&query).bind(now).fetch_all(&**db).await
+    }
+
+    /// It was said, at the time it was for: it is gone. One made since
+    /// by its name, for another time, is not this one and stays.
+    pub async fn said(&self, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM schedules WHERE profile = ? AND name = ? AND at = ?")
+            .bind(self.profile.as_str())
+            .bind(self.name.as_str())
+            .bind(self.at)
+            .execute(&**db)
+            .await?;
+        Ok(())
     }
 
     /// Remove `profile`'s `name`. Whether there was one.

@@ -35,6 +35,7 @@ impl Procedure for ScheduleLs {
             .collect();
         let kept = Made::ls(profile.as_ref(), &ctx.state.db).await?;
         schedules.extend(kept.iter().map(made));
+        schedules.sort_by(|a, b| (&a.profile, &a.name).cmp(&(&b.profile, &b.name)));
         Ok(ScheduleLsOutput { schedules })
     }
 }

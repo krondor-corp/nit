@@ -5,8 +5,8 @@
 //! twice a minute, reading the config and the made schedules as they
 //! are then. A due schedule is claimed by a row in `schedule_runs`
 //! (profile, schedule, minute), so it is said once however many look;
-//! one made to be said once is claimed by being taken out. Each run is
-//! a thread of its own on the standing worker: from Telegram when the
+//! one made to be said once is removed when it has been said. Each run
+//! is a thread of its own on the standing worker, named for the run: from Telegram when the
 //! profile has a bot, so the answer is sent there (and a reply to it
 //! goes on in the run's thread), else in nit. Delivery does the rest: a
 //! worker at work gets it when it stops, one with no session is
@@ -17,7 +17,7 @@
 
 use std::fs;
 
-use chrono::{DateTime, Datelike, Duration, Local, Timelike, Utc};
+use chrono::{DateTime, Datelike, Duration, Local, SecondsFormat, Timelike, Utc};
 
 use nit_api::threads::{Author, Source};
 use nit_core::config::{Config, Cron, Home, Minute, Profile, Prompt, Schedule};
@@ -97,8 +97,7 @@ impl Run {
 
     /// Say the made schedules due at `now`: the ones whose cron has this
     /// minute, and the ones to say once whose time has come. One of a
-    /// profile that has no home now is left (or, said once, lost: there
-    /// is nobody to tell).
+    /// profile that has no home now is left.
     async fn made(
         now: DateTime<Local>,
         minute: Minute,
@@ -130,29 +129,36 @@ impl Run {
                 tracing::warn!("schedules: `{}`'s `{}`: {why}", made.profile(), made.name());
             }
         }
-        for made in Made::take_due(now.with_timezone(&Utc), db)
+        // Said first and removed after: one that could not be said is
+        // still there at the next look. Its run is named by its exact
+        // time, so being looked at twice says it once.
+        for made in Made::ls_due(now.with_timezone(&Utc), db)
             .await
             .map_err(said)?
         {
-            let Some((profile, home)) = home_of(&made) else {
-                tracing::warn!(
-                    "schedules: `{}`'s `{}` was due, and the profile has no home",
+            let (Some((profile, home)), Some(at)) = (home_of(&made), made.at()) else {
+                tracing::debug!(
+                    "schedules: `{}`'s `{}` is due, and the profile has no home",
                     made.profile(),
                     made.name()
                 );
                 continue;
             };
+            let at = at.to_rfc3339_opts(SecondsFormat::Nanos, true);
             let run = Self::say(
                 profile,
                 home,
                 made.name(),
                 "once",
                 made.prompt(),
-                due,
+                &at,
                 state,
             );
-            if let Err(why) = run.await {
-                tracing::warn!("schedules: `{}`'s `{}`: {why}", made.profile(), made.name());
+            match run.await {
+                Ok(()) => made.said(db).await.map_err(said)?,
+                Err(why) => {
+                    tracing::warn!("schedules: `{}`'s `{}`: {why}", made.profile(), made.name());
+                }
             }
         }
         Ok(())
@@ -175,18 +181,25 @@ impl Run {
         }
         let body = scheduled(name, when, prompt);
         let standing = Declarations::house(profile.name(), home, db).await?;
-        // With a bot, a thread from Telegram of the run's own: its
+        // A thread of the run's own, named for it: a run is one thread
+        // however often it is said. With a bot it is from Telegram: its
         // answer is sent there, and a reply to that goes on in it.
         let run = format!("{}:{name}:{due}", standing.id());
-        let new = match home.telegram() {
-            Some(_) => NewThread {
-                source: Source::Telegram,
-                external_id: Some(&run),
-                ..NewThread::in_nit(&standing, Anchor::Worker, Author::Nit, &body)
+        let new = NewThread {
+            source: match home.telegram() {
+                Some(_) => Source::Telegram,
+                None => Source::Nit,
             },
-            None => NewThread::in_nit(&standing, Anchor::Worker, Author::Nit, &body),
+            external_id: Some(&run),
+            ..NewThread::in_nit(&standing, Anchor::Worker, Author::Nit, &body)
         };
-        Thread::create(&new, db).await.map_err(|e| e.to_string())?;
+        match Thread::create(&new, db).await {
+            Ok(_) => {}
+            // Said before, by a look that stopped before the worker was
+            // told: telling it is all that is left.
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {}
+            Err(e) => return Err(e.to_string()),
+        }
         state
             .tasks
             .push(DeliverThreads {

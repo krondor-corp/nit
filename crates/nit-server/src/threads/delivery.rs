@@ -22,11 +22,13 @@
 
 use uuid::Uuid;
 
+use nit_api::threads::Source;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
 
 use super::thread::{Thread, ThreadError};
 use crate::mux::MuxError;
 use crate::state::AppState;
+use crate::tasks::SendTelegram;
 use crate::worktrees::{NewAgent, Want, Worktree, WorktreeError};
 
 /// How many stops in a row an agent is kept from with threads it has not
@@ -84,9 +86,18 @@ impl Delivery {
                 )));
             }
             let note = format!("nit: the agent stopped {MAX_HELD} times without answering this.");
+            let mut telling = false;
             for mut thread in unanswered {
                 waiting.retain(|w| w.id() != thread.id());
                 thread.hand_back(&note, db).await?;
+                telling |= thread.source() == Source::Telegram;
+            }
+            // Its person on Telegram is told now, not at the next tick.
+            // If this can't be queued, the tick still sends it.
+            if telling {
+                if let Err(e) = state.tasks.push(SendTelegram {}).await {
+                    tracing::warn!("could not have the hand-back sent to Telegram: {e}");
+                }
             }
         }
         worktree.release_stops(db).await?;

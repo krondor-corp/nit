@@ -55,6 +55,11 @@ impl Procedure for ScheduleNew {
                 }
                 When::Once(at)
             }
+            (None, None, Some(0)) => {
+                return Err(invalid(
+                    "in_minutes: 0 is now: say it, or give a time to come".to_string(),
+                ))
+            }
             (None, None, Some(minutes)) => When::Once(now + Duration::minutes(minutes.into())),
             _ => {
                 return Err(invalid(

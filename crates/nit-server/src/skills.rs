@@ -51,12 +51,8 @@ pub enum SkillError {
 pub struct Skill {
     name: String,
     description: String,
-    /// The whole file, frontmatter included: what an agent installs as
-    /// the skill's `SKILL.md`.
-    markdown: String,
-    /// Where the instructions start in `markdown`, after the
-    /// frontmatter.
-    body_start: usize,
+    /// The instructions: the file after its frontmatter.
+    body: String,
 }
 
 impl Skill {
@@ -86,11 +82,11 @@ impl Skill {
         if description.chars().count() > MAX_DESCRIPTION_CHARS {
             return Err(SkillError::DescriptionTooLong);
         }
+        let body = rest[end + "\n---\n".len()..].trim().to_string();
         Ok(Self {
             name,
             description,
-            markdown: raw.to_string(),
-            body_start: "---\n".len() + end + "\n---\n".len(),
+            body,
         })
     }
 
@@ -102,14 +98,9 @@ impl Skill {
         &self.description
     }
 
-    /// The whole `SKILL.md`, byte for byte.
-    pub fn markdown(&self) -> &str {
-        &self.markdown
-    }
-
     /// The instructions alone, without the frontmatter.
     pub fn body(&self) -> &str {
-        self.markdown[self.body_start..].trim()
+        &self.body
     }
 
     /// nit's own skills, compiled in.
@@ -126,7 +117,7 @@ impl Skill {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::procedures;
+    use crate::state::MCP_CATALOGUE;
 
     #[test]
     fn every_skill_nit_ships_is_one_and_is_named_for_its_folder() {
@@ -139,8 +130,9 @@ mod tests {
     }
 
     #[test]
-    fn no_skill_names_a_tool_nit_does_not_have() {
-        let known = procedures::registry().names();
+    fn no_skill_names_a_tool_an_agent_is_not_shown() {
+        // What an agent is shown, not everything the daemon can do.
+        let known = MCP_CATALOGUE;
         for skill in Skill::builtin() {
             let mut rest = skill.body();
             while let Some(open) = rest.find('`') {
@@ -153,7 +145,7 @@ mod tests {
                     word.contains('_') && word.chars().all(|c| c.is_ascii_lowercase() || c == '_');
                 assert!(
                     !tool || known.contains(&word),
-                    "the skill `{}` names `{word}`, which is no tool of nit's",
+                    "the skill `{}` names `{word}`, which is no tool an agent has",
                     skill.name()
                 );
             }

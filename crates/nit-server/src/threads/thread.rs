@@ -546,19 +546,35 @@ impl Thread {
     }
 
     /// nit hands it back to you for an agent that would not answer it,
-    /// saying so: it waits on you, as an answer does.
+    /// saying so: it waits on you, as an answer does. In a thread from
+    /// Telegram its person is waiting there, so the note is to be sent
+    /// there too, in the same transaction.
     pub async fn hand_back(&mut self, note: &str, db: &Database) -> Result<(), ThreadError> {
-        self.open_or_refused()?;
-        let said = Said::just(Author::Nit, note);
-        self.transition(ThreadState::Answered, true, Actor::NIT, Some(&said), db)
+        let mut tx = db.begin_write().await?;
+        self.state = sqlx::query_scalar("SELECT state FROM threads WHERE id = ?")
+            .bind(self.id)
+            .fetch_one(&mut *tx)
             .await?;
-        // In a thread from Telegram its person is waiting there, and
-        // would otherwise see only the typing stop.
+        self.open_or_refused()?;
+        let from = self.state();
+        let said = Said::just(Author::Nit, note);
+        let message = Message::create(self.id(), &said, &mut *tx).await?;
         if self.source() == Source::Telegram {
-            if let Some(note) = self.messages(db).await?.last() {
-                Outbox::add(self.id(), Some(note.id()), Kind::Tell, &**db).await?;
-            }
+            Outbox::add(self.id(), Some(message), Kind::Tell, &mut *tx).await?;
         }
+        Self::set_in(self.id, ThreadState::Answered, true, &mut tx).await?;
+        let to = ThreadState::Answered;
+        Event::record(
+            self.id(),
+            Some(from),
+            to,
+            Actor::NIT,
+            Some(message),
+            &mut *tx,
+        )
+        .await?;
+        tx.commit().await?;
+        *self = Self::changed(self.id, db).await?;
         Ok(())
     }
 
