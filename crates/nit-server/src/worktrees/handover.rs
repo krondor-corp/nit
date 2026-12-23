@@ -2,6 +2,8 @@
 //! found and brought to the config dir of the harness that resumes it;
 //! and that nothing of that harness still runs there.
 
+#[cfg(not(target_os = "linux"))]
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -308,7 +310,8 @@ fn processes() -> Vec<Process> {
         .collect()
 }
 
-/// The processes this account can see, from `lsof`.
+/// The processes this account can see, from `lsof`, each also under the
+/// names `ps` has for it.
 #[cfg(not(target_os = "linux"))]
 fn processes() -> Vec<Process> {
     let Ok(out) = process::Command::new("lsof")
@@ -336,5 +339,38 @@ fn processes() -> Vec<Process> {
             _ => {}
         }
     }
+    let run_as = run_as();
+    for process in &mut found {
+        if let Some(names) = run_as.get(&process.pid) {
+            process.names.extend(names.iter().cloned());
+        }
+    }
     found
+}
+
+/// The names each process was run as, from `ps`: the file names of its
+/// first two words. `lsof` names a script by its interpreter (`sh`,
+/// `node`), and the script's own name is the word after it. A path with
+/// a space in it is cut short there.
+#[cfg(not(target_os = "linux"))]
+fn run_as() -> HashMap<u32, Vec<String>> {
+    let Ok(out) = process::Command::new("ps")
+        .args(["-axww", "-o", "pid=,args="])
+        .output()
+    else {
+        return HashMap::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let pid = words.next()?.parse().ok()?;
+            let names = words
+                .take(2)
+                .filter_map(|word| Path::new(word).file_name())
+                .map(|name| name.to_string_lossy().to_string())
+                .collect();
+            Some((pid, names))
+        })
+        .collect()
 }
