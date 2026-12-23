@@ -3,6 +3,12 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.3.1 (2026-12-23)
+
+### Fixed
+
+- **worker**: Attach sees a harness run by an interpreter on macOS (KRO-386) (#48)
+
 ## 0.3.0 (2026-12-23)
 
 ### Added
