@@ -3,6 +3,28 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.3.0 (2026-12-23)
+
+### Added
+
+- **breaking**: Remove the old places for Linear settings (KRO-350) (#39)
+- **worker**: Attach an existing worktree, and the Claude session in it, as a worker (KRO-359) (#38)
+- **workers**: Record each tool call of a worker's agent as a step, whole and for good (KRO-358) (#40)
+- **worker**: Attach finds the newest session, copies it between config dirs, refuses while it runs (KRO-362) (#42)
+- A stream of changes from the daemon, GET /events, in place of polling (KRO-357) (#41)
+- **workers**: Record what a Claude Code agent says, from its transcript, and keep the transcript (KRO-361) (#43)
+- Attach a worktree from the TUI's new work (KRO-363) (#44)
+- **workers**: A worker's timeline in the web app and TUI, and nit worker watch (KRO-360) (#46)
+- **profiles**: A profile's standing worker, on Telegram and on a schedule (KRO-374, KRO-376, KRO-377, KRO-379, KRO-380) (#47)
+
+### Fixed
+
+- **pickup**: Overlapping pickups no longer fail each other's issues (KRO-367) (#37)
+
+### Docs
+
+- **roadmap**: Designs for live agent activity and attaching worktrees (#35)
+
 ## 0.2.1 (2026-12-11)
 
 ### Added
