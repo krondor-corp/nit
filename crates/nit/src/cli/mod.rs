@@ -47,6 +47,7 @@ crate::command_enum! {
     (Worker, commands::Worker),
     (Issue, commands::Issue),
     (Repo, commands::Repo),
+    (Schedule, commands::Schedule),
     (Config, commands::Config),
     (Daemon, commands::Daemon),
     (Serve, commands::Serve),

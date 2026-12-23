@@ -12,7 +12,7 @@ use nit_core::config::{Config, ConfigError, Profile};
 use nit_core::names::{ProfileName, RepoName, TeamKey};
 use nit_core::paths::AppPaths;
 
-use nit_api::{agents, linear, repos, server, threads, worktrees};
+use nit_api::{agents, linear, repos, schedules, server, threads, worktrees};
 
 use crate::database::Database;
 use crate::environment::Environment;
@@ -42,6 +42,9 @@ pub const MCP_CATALOGUE: &[&str] = &[
     repos::ls::NAME,
     repos::issues::NAME,
     worktrees::ls::NAME,
+    schedules::new::NAME,
+    schedules::ls::NAME,
+    schedules::rm::NAME,
 ];
 
 #[derive(Clone)]

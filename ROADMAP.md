@@ -116,6 +116,16 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   answer reaches the phone, else in nit. A minute
   the daemon was down for is skipped. Repo work from a schedule waits on
   the standing worker being able to start workers (KRO-378).
+- **A standing worker schedules itself, in the database** (2026-12-22):
+  `schedule_new`, `schedule_ls` and `schedule_rm` are procedures, shown
+  to agents. A made schedule is a row in `schedules`, said once (`at`,
+  or minutes from now; the row is taken out to say it, and one that
+  came due while the daemon was down is said late) or by a cron (claimed
+  in `schedule_runs`, as the config's are). A standing worker makes and
+  removes only its own profile's; you do the same with
+  `nit schedule`. The config's schedules stay, and keep their
+  names. This is the first of what the account sets to be kept by the
+  daemon and not the file: more of the config is expected to follow it.
 - **A worker keeps to its own profile** (2026-12-11, KRO-354): its
   project is its repo's (the one in its issue's team, where the repo
   has several). It files there when it names no project, may name

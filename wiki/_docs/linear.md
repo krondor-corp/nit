@@ -88,6 +88,17 @@ prompt = "Check for outdated dependencies."
 
 When one is due, nit says its prompt to the standing worker, naming the schedule, once. It is delivered like anything else said to the worker: started if it has no session, and given when it next stops if it is at work. Every run is in the same long conversation, so the worker knows what the last run did, and you can ask it about one afterwards. Each run is a thread of its own, and the answer is where you talk to the profile: its Telegram chat when it has a bot (reply to it there to go on with that run), else in nit. `cron` takes numbers, `*`, ranges (`1-5`), lists (`1,15`) and steps (`*/15`); names (`mon`) are not read. A minute the daemon was not running in is not made up for.
 
+The standing worker can also schedule itself. Ask it to remind you, to check back on something, or to do a thing every morning, and it has nit say so to it later with `schedule_new`: once (at a time, or so many minutes from now) or again and again (a cron). These are kept by the daemon, not in the config, and you see and change them too:
+
+```bash
+nit schedule ls                       # the config's and the made ones
+nit schedule new krondor standup --cron "30 9 * * 1-5" "Say what is open."
+nit schedule new krondor oven --in 20 "Ask whether the oven is off."
+nit schedule rm krondor standup       # one that was made; the config's are taken out there
+```
+
+One to be said once is gone when it is said, and one whose time passed while the daemon was not running is said when it is back. A standing worker makes and removes only its own profile's; a worker on a task has none.
+
 ## Whose key
 
 A project's issues are read, filed and changed with its profile's key, and `me` is that key's owner. A call that names only an issue (`issue get`, `issue set`, `issue ls --team`) finds the profile by the issue's team: the one the config puts that team in, else the one whose workspace has it. Where two have a team of that key, it is refused, naming them: say which with `--profile`.

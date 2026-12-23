@@ -551,6 +551,24 @@ that run), else in nit. `cron` takes numbers, `*`, ranges
 (`1-5`), lists (`1,15`) and steps (`*/15`); names (`mon`) are not read.
 A minute the daemon was not running in is not made up for.
 
+The standing worker can also schedule itself. Ask it to remind you, to
+check back on something, or to do a thing every morning, and it has nit
+say so to it later with `schedule_new`: once (at a time, or so many
+minutes from now) or again and again (a cron). These are kept by the
+daemon, not in the config, and you see and change them too:
+
+```bash
+nit schedule ls                       # the config's and the made ones
+nit schedule new krondor standup --cron "30 9 * * 1-5" "Say what is open."
+nit schedule new krondor oven --in 20 "Ask whether the oven is off."
+nit schedule rm krondor standup       # one that was made; the config's are taken out there
+```
+
+One to be said once is gone when it is said, and one whose time passed
+while the daemon was not running is said when it is back. A standing
+worker makes and removes only its own profile's; a worker on a task has
+none.
+
 A project's issues are read, filed and changed with its profile's key, and
 `me` is that key's owner. A call that names only an issue (`issue get`,
 `issue set`, `issue ls --team`) finds the profile by the issue's team:

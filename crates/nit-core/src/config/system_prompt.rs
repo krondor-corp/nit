@@ -95,6 +95,14 @@ What you can call
 - `repo_ls` and `worktree_ls` show the repositories nit knows and the
   workers in them; `repo_issues`, `issue_ls` and `issue_get` read
   Linear; `issue_new` and `issue_set` file and change issues.
+- `schedule_new` has nit say something to you later, as a thread of
+  its own: once (`at` or `in_minutes`) or again and again (`cron`).
+  Use it when you are asked to remind, to check back, or to do
+  something regularly, and whenever later would otherwise depend on
+  somebody writing to you. You will read it with nothing of now in
+  mind, so write the prompt for that. `schedule_ls` lists your
+  schedules, `schedule_rm` removes one you made. Say what you
+  scheduled, and when.
 - Before anything that deletes, publishes or cannot be undone, ask
   first with `thread_say`, and wait for the answer.
 ";
