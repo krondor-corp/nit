@@ -35,7 +35,8 @@ impl Secrets {
     }
 
     /// The secrets the daemon knows of for `worker`: its harness's key,
-    /// as its environment file has it, and every profile's Linear key. One that
+    /// as its environment file has it, and every profile's Linear key and
+    /// Telegram bot token. One that
     /// can't be read now is not known.
     pub async fn known(worker: &Worktree, state: &AppState) -> Self {
         let mut values = Vec::new();
@@ -45,8 +46,14 @@ impl Secrets {
             }
         }
         if let Ok(config) = state.config().await {
-            let files = config.profiles().iter().map(|p| p.key_file());
-            values.extend(files.filter_map(|file| fs::read_to_string(file).ok()));
+            let keys = config.profiles().iter().map(|p| p.key_file());
+            let tokens = config
+                .homes()
+                .filter_map(|(_, home)| Some(home.telegram()?.token_file()));
+            values.extend(
+                keys.chain(tokens)
+                    .filter_map(|file| fs::read_to_string(file).ok()),
+            );
         }
         Self::new(values)
     }

@@ -14,7 +14,7 @@ use nit_api::threads::Source;
 use crate::github::mutations::reply::Reply;
 use crate::github::mutations::resolve::Resolve;
 use crate::github::{signed, Client, GitHubError};
-use crate::outbox::{Entry, Kind, Outbox, MOST_TRIES};
+use crate::outbox::{Channel, Entry, Kind, Outbox, MOST_TRIES};
 use crate::state::AppState;
 use crate::tasks::{config, worker_name, Task};
 use crate::threads::{Message, Thread};
@@ -53,7 +53,7 @@ pub async fn handler(_task: SendOutbox, state: Data<AppState>) -> Result<(), Box
             return Ok(());
         }
     };
-    while let Some(entry) = Outbox::claim(db).await? {
+    while let Some(entry) = Outbox::claim(Channel::GitHub, &[], db).await? {
         match send(&entry, &github, &state).await {
             Ok(()) => Outbox::sent(&entry, db).await?,
             // Tried again on the next run, not in a loop now.
@@ -109,6 +109,7 @@ async fn give_up(entry: &Entry, error: &str, state: &AppState) {
     let what = match entry.kind() {
         Kind::Reply => "post this reply to",
         Kind::Resolve => "resolve this on",
+        Kind::Tell => "post this message for Telegram to",
     };
     let note = format!(
         "nit: could not {what} GitHub after {MOST_TRIES} tries, and has stopped trying: {error}"
@@ -163,5 +164,6 @@ async fn send(entry: &Entry, github: &Client, state: &AppState) -> Result<(), No
             Ok(message.mirrored(&posted, db).await?)
         }
         Kind::Resolve => Ok(github.execute(Resolve { thread: review }).await?),
+        Kind::Tell => Err(refused("a message for Telegram, not GitHub")),
     }
 }

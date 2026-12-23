@@ -19,6 +19,9 @@ command -v cargo-watch >/dev/null 2>&1 || {
 }
 
 echo "==> watching the daemon (crates/)" >&2
-exec cargo watch --quiet \
+# Not by git's ignore rules: a checkout that is a worktree under
+# another's ignored directory (`.nit/`) would have nothing watched.
+exec cargo watch --quiet --no-vcs-ignores \
     --watch crates --watch Cargo.toml \
+    --ignore 'crates/nit-web/dist/*' --ignore 'crates/nit-web/target/*' \
     --exec 'run -p nit -- serve'

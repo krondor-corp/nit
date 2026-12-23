@@ -294,9 +294,74 @@ pub struct Meets {
 /// A rule as a project has it: what it goes by there, and what it says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attached {
-    /// Its name under `[rules]`.
+    /// Its name: under `[rules]`, or the one its profile gives it.
     pub name: RuleName,
     pub rule: Rule,
+}
+
+/// A rule as a profile writes it, under `[[profiles.<name>.rules]]`: named
+/// where it is written, and tried in the order written. Its agent is the
+/// profile's when it names none.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OwnRule {
+    pub name: RuleName,
+    #[serde(default)]
+    pub agent: Option<AgentName>,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(flatten)]
+    pub all: Conditions,
+    #[serde(default)]
+    pub any: Vec<Conditions>,
+}
+
+impl OwnRule {
+    /// The rule it is, with `default` for the agent it does not name.
+    fn attached(&self, default: &AgentName) -> Attached {
+        Attached {
+            name: self.name.clone(),
+            rule: Rule {
+                agent: self.agent.clone().unwrap_or_else(|| default.clone()),
+                draft: self.draft,
+                all: self.all.clone(),
+                any: self.any.clone(),
+            },
+        }
+    }
+}
+
+/// A profile's own rules, in the order it writes them, each with
+/// `default` for the agent it does not name. Why not, if two share a
+/// name.
+pub(super) fn own(rules: &[OwnRule], default: &AgentName) -> Result<Vec<Attached>, String> {
+    let mut attached: Vec<Attached> = Vec::new();
+    for rule in rules {
+        if attached.iter().any(|a| a.name == rule.name) {
+            return Err(format!("two rules are called `{}`", rule.name));
+        }
+        attached.push(rule.attached(default));
+    }
+    Ok(attached)
+}
+
+/// The rules of `own` that `names` lists, in `own`'s order: a repo's
+/// narrower list of its profile's rules. Why not, if one isn't the
+/// profile's or is listed twice.
+pub(super) fn narrowed(names: &[RuleName], own: &[Attached]) -> Result<Vec<Attached>, String> {
+    for (at, name) in names.iter().enumerate() {
+        if !own.iter().any(|a| &a.name == name) {
+            return Err(format!("its profile has no rule `{name}`"));
+        }
+        if names[..at].contains(name) {
+            return Err(format!("it lists the rule `{name}` twice"));
+        }
+    }
+    Ok(own
+        .iter()
+        .filter(|a| names.contains(&a.name))
+        .cloned()
+        .collect())
 }
 
 /// Each rule `names` lists, found in `rules`. Why not, if one isn't

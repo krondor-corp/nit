@@ -39,7 +39,7 @@ impl Procedure for WorkerSpawn {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeInfo, ProcedureError> {
         let db = &ctx.state.db;
-        let repo = Repo::named(&RepoName::parse(&self.repo)?, db).await?;
+        let repo = Repo::checkout_named(&RepoName::parse(&self.repo)?, db).await?;
         let parent = match &self.parent {
             Some(branch) => {
                 Some(Worktree::tracked(repo.name(), &Branch::parse(branch)?, db).await?)

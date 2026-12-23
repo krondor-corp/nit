@@ -12,7 +12,7 @@ use tokio::task::spawn_blocking;
 
 use nit_api::worktrees::{Phase, WorktreeState};
 use nit_core::checkout::{Checkout, CheckoutError, CreateOptions, Setup, WORKTREES_DIR};
-use nit_core::config::{Config, Harness, Hooks, Mcp, Provider, Session};
+use nit_core::config::{Config, Harness, Home, Hooks, Mcp, Provider, Session};
 use nit_core::names::{AgentName, Branch, HarnessName, RepoName};
 use nit_core::paths::AppPaths;
 use uuid::Uuid;
@@ -64,7 +64,8 @@ struct Chosen {
 
 impl Chosen {
     /// The agent a worker runs. The nearest name that is set wins: the
-    /// spawn's, the repo's in the config, then the machine's default. Its
+    /// spawn's, the repo's in the config, its profile's, then the
+    /// machine's default. Its
     /// harness is run, to see that it is there and new enough.
     fn choose(
         paths: &AppPaths,
@@ -72,11 +73,7 @@ impl Chosen {
         spawn: Option<&AgentName>,
     ) -> Result<Self, String> {
         let agents = Config::load_from(&paths.config_file()).map_err(|e| e.to_string())?;
-        let name = match (spawn, agents.repo(repo).agent) {
-            (Some(name), _) => name.clone(),
-            (None, Some(name)) => name,
-            (None, None) => agents.default_name().clone(),
-        };
+        let name = spawn.unwrap_or_else(|| agents.agent_in(repo)).clone();
         let agent = agents.get(&name).map_err(|e| e.to_string())?;
         let harness = agents.harness_of(agent);
         startable(harness, paths).map_err(|e| format!("agent `{name}`: {e}"))?;
@@ -321,11 +318,21 @@ impl Worktree {
             }
         };
 
+        // A standing worker is told who it is, and given its profile's
+        // other directories, as the config says now.
+        let home = match self.standing_for() {
+            Some(profile) => match state.config().await {
+                Ok(config) => config.profile(profile).ok().and_then(|p| p.home().cloned()),
+                Err(e) => return self.fail(&e.to_string(), db).await,
+            },
+            None => None,
+        };
         let files = SessionFiles::of(self, state);
-        if let Err(error) = files.write(self, &run.harness(), &cwd, state) {
+        if let Err(error) = files.write(self, &run.harness(), &cwd, home.as_ref(), state) {
             return self.fail(&error, db).await;
         }
-        let line = files.line(&run.line, run.provider, &session, &cwd, prompt);
+        let dirs = home.as_ref().map(Home::dirs).unwrap_or_default();
+        let line = files.line(&run.line, run.provider, &session, &cwd, dirs, prompt);
         let launch = Launch {
             group: &self.group(),
             label: self.branch().as_str(),
@@ -349,7 +356,8 @@ impl Worktree {
     }
 
     /// Take this worktree down: its agent's session if it has one, the
-    /// worktree, its row. The branch is kept. A worktree with changes in
+    /// worktree, its row. (A standing worker's session and row: its
+    /// directory is its profile's home, and stays.) The branch is kept. A worktree with changes in
     /// it is refused unless `force`, and then nothing has been removed
     /// but the session. One still being set up is refused too, unless
     /// `force`: a setup that hangs, or that nothing is running any more,
@@ -382,7 +390,9 @@ impl Worktree {
         }
         // Its session is over: its transcript is kept.
         Transcript::keep(&mut self.clone(), state).await;
-        if self.path().is_some() {
+        // A standing worker's directory is its profile's home: never
+        // nit's to remove, and no worktree of anything.
+        if self.path().is_some() && self.standing_for().is_none() {
             let root = self.repo_path().to_path_buf();
             let branch = self.branch().clone();
             let removed = spawn_blocking(move || {

@@ -69,6 +69,72 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   away, not failed. Issue procedures take a `project`; a `repo` still
   works where it has one project. `linear_project` may be left out, for
   the team's every issue (2026-12-14).
+- **A profile owns its rules, its repos and its default agent**
+  (2026-12-22, KRO-374, pack `/nit/roadmap/agents-over-directories.md`):
+  a profile is who works. `[[profiles.<name>.rules]]` are its rules, in
+  the order tried; `[profiles.<name>.spawn]` the repos it works in, each
+  with its Linear project and, to narrow, some of those rules; `agent`
+  what a spawn in them runs when neither it nor the repo names one. A
+  repo under `spawn` is read as a project of the repo's name, and a repo
+  is one profile's. `[rules]`, `pickup` and `[projects]` are still read,
+  for a profile that uses neither `rules` nor `spawn`; they go next
+  (KRO-375), and with them a project with no checkout here and several
+  projects in one repo.
+- **A profile has a standing worker** (2026-12-22, KRO-376): with a
+  `home`, one long-lived session in that directory, with `dirs` beside
+  it and `prompt_file` as its standing instructions. Its home is a place
+  nit knows beside the repos, by the profile's name (a row in `repos`
+  with `home_of` set), and its worker a row on the branch `home` there:
+  so threads, delivery, steps, the TUI and the CLI reach it as
+  `<profile> home` with nothing of their own. It starts at the first
+  thing said to it and is resumed from then on; its agent is the
+  profile's, and does not change (rotation, later). A home is no
+  checkout: no snapshot, diff, PR or spawn in it, and nit never removes
+  it. What it may touch is whatever the directories hold: a broad parent
+  for now, permissions within it later.
+- **Telegram is how a standing worker is reached from a phone**
+  (2026-12-22, KRO-377, KRO-380): one bot per profile (`telegram =
+  { token_file, user }`), held by the daemon, which long-polls
+  `getUpdates` so nothing reaches the machine. It is bound to a user id,
+  not a chat: only that user's private messages are taken in, as the
+  next message in one thread (`source = telegram`) on the standing
+  worker; the rest are dropped and logged. What the agent says in that
+  thread goes back through the outbox, like a reply to GitHub. The bot
+  shows as typing while the worker is at work. Text only. The chat
+  holds several threads: nit keeps which thread each message in it is in
+  (`telegram_messages`), sends an answer as a reply to what it answers,
+  and says a reply to one of the bot's messages in that message's
+  thread; a plain message goes on in the main one.
+- **A profile's schedules are said to its standing worker** (2026-12-22,
+  KRO-379): `[[profiles.<name>.schedules]]`, each a name, a `cron` (five
+  fields, read by nit itself, the host's time) and a `prompt` or
+  `prompt_file`. There is one kind: when due, nit says the prompt to the
+  profile's standing worker, so every run is in its one context. A run
+  is a row in `schedule_runs` (profile, schedule, minute), which is what
+  makes it happen once; the scheduler looks twice a minute. Each run is
+  a thread of its own, from Telegram when the profile has a bot, so the
+  answer reaches the phone, else in nit. A minute
+  the daemon was down for is skipped. Repo work from a schedule waits on
+  the standing worker being able to start workers (KRO-378).
+- **A standing worker schedules itself, in the database** (2026-12-22):
+  `schedule_new`, `schedule_ls` and `schedule_rm` are procedures, shown
+  to agents. A made schedule is a row in `schedules`, said once (`at`,
+  or minutes from now; the row is taken out to say it, and one that
+  came due while the daemon was down is said late) or by a cron (claimed
+  in `schedule_runs`, as the config's are). A standing worker makes and
+  removes only its own profile's; you do the same with
+  `nit schedule`. The config's schedules stay, and keep their
+  names. This is the first of what the account sets to be kept by the
+  daemon and not the file: more of the config is expected to follow it.
+- **nit ships skills, served as MCP prompts** (2026-12-22): a skill is
+  `skills/<name>/SKILL.md` at the repo's root, in the Agent Skills
+  format, compiled into the daemon and offered on `/mcp` as
+  `prompts/list` and `prompts/get`, which a harness shows as slash
+  commands. It is how an agent that works with nit learns to, in a
+  session nit started or not, without a file being installed. The
+  system prompt stays what a worker must do; a skill is how to do one
+  kind of thing well. The account's own skills are not yet: they wait
+  on where the account's settings are kept (the database).
 - **A worker keeps to its own profile** (2026-12-11, KRO-354): its
   project is its repo's (the one in its issue's team, where the repo
   has several). It files there when it names no project, may name

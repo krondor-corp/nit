@@ -12,7 +12,8 @@ use uuid::Uuid;
 use nit_api::events::Change;
 use nit_api::workers::PrMode;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
-use nit_core::names::{AgentName, Branch, IssueId, RepoName};
+use nit_core::config::Home;
+use nit_core::names::{AgentName, Branch, IssueId, ProfileName, RepoName};
 
 use super::run::AgentRun;
 use crate::database::{Database, DbText, DbUuid};
@@ -25,7 +26,7 @@ use crate::steps::Transcript;
 /// in: what every read gives. A worktree has one worker for now, so the
 /// two are read as one.
 const SELECT: &str = r#"
-    SELECT w.id, r.name AS repo, r.path AS repo_path, w.branch, w.base,
+    SELECT w.id, r.name AS repo, r.path AS repo_path, r.home_of, w.branch, w.base,
            p.branch AS parent, w.path, w.issue, w.pr_number, w.pr_url, w.pr_draft,
            w.pr_state, w.state, w.phase, w.error,
            s.agent, s.run, s.harness_session,
@@ -47,6 +48,8 @@ pub struct Worktree {
     id: DbUuid,
     repo: DbText<RepoName>,
     repo_path: String,
+    /// The profile whose standing worker it is; `None` for a worktree.
+    home_of: Option<DbText<ProfileName>>,
     branch: DbText<Branch>,
     base: Option<String>,
     parent: Option<DbText<Branch>>,
@@ -169,6 +172,13 @@ impl Worktree {
         Path::new(&self.repo_path)
     }
 
+    /// The profile whose standing worker it is: it sits in the profile's
+    /// home, which is no checkout, so it has no base, diff or PR, and
+    /// its directory is never nit's to remove. `None` for a worktree.
+    pub fn standing_for(&self) -> Option<&ProfileName> {
+        self.home_of.as_deref()
+    }
+
     pub fn branch(&self) -> &Branch {
         &self.branch
     }
@@ -237,11 +247,12 @@ impl Worktree {
     }
 
     /// Every worktree with a worker whose PR is open, not found yet, or
-    /// merged: what the PR watch looks at. (A merged PR ends its worker;
+    /// merged: what the PR watch looks at. A standing worker has no PR. (A merged PR ends its worker;
     /// one still here is one whose ending failed, to be tried again.)
     pub async fn ls_watched(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
             "{SELECT} WHERE s.worktree_id IS NOT NULL AND w.path IS NOT NULL \
+             AND r.home_of IS NULL \
              AND (w.pr_state IS NULL OR w.pr_state IN ('open', 'merged')) \
              ORDER BY r.name, w.created_at"
         ))
@@ -480,6 +491,54 @@ impl Worktree {
         let made = Self::by_id(id, db).await?;
         made.say_changed(db);
         Ok(made)
+    }
+
+    /// Record the standing worker of the profile whose home `home` is,
+    /// in the directory it sits in: `ready`, with no session until
+    /// something is said to it. One already there is left as it is.
+    pub async fn stand(home: &Repo, db: &Database) -> Result<Self, sqlx::Error> {
+        let branch = Home::standing();
+        let now = Utc::now();
+        let made = sqlx::query(
+            r#"
+            INSERT INTO worktrees (id, repo_id, branch, path, state, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (repo_id, branch) DO NOTHING
+            "#,
+        )
+        .bind(DbUuid::new())
+        .bind(DbUuid::from(home.id()))
+        .bind(branch.as_str())
+        .bind(home.path().to_string_lossy().as_ref())
+        .bind(WorktreeState::Ready.as_str())
+        .bind(now)
+        .bind(now)
+        .execute(&**db)
+        .await?;
+        let standing: Self =
+            sqlx::query_as(&format!("{SELECT} WHERE w.repo_id = ? AND w.branch = ?"))
+                .bind(DbUuid::from(home.id()))
+                .bind(branch.as_str())
+                .fetch_one(&**db)
+                .await?;
+        if made.rows_affected() == 1 {
+            standing.say_changed(db);
+        }
+        Ok(standing)
+    }
+
+    /// Every standing worker at work now: its session being started, or
+    /// its agent in the middle of a turn.
+    pub async fn ls_standing_at_work(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "{SELECT} WHERE r.home_of IS NOT NULL \
+             AND (w.state = ? OR (w.state = ? AND s.activity = ?))"
+        ))
+        .bind(WorktreeState::Starting.as_str())
+        .bind(WorktreeState::Running.as_str())
+        .bind(Activity::Working.as_str())
+        .fetch_all(&**db)
+        .await
     }
 
     async fn by_id(id: DbUuid, db: &Database) -> Result<Self, sqlx::Error> {

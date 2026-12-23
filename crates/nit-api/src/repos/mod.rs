@@ -12,7 +12,7 @@ pub use issues::RepoIssues;
 pub use ls::{DeclaredRepo, RepoLs, RepoLsOutput, Standing};
 pub use prune::{RepoPrune, RepoPruneOutput};
 
-/// A repo registered in the workspace.
+/// A repo registered in the workspace, or a profile's home.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RepoInfo {
     /// What spawns and listings call it.
@@ -29,4 +29,9 @@ pub struct RepoInfo {
     /// while nit tracks worktrees in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trouble: Option<String>,
+    /// The profile whose home it is, where its standing worker sits: a
+    /// place nit knows beside the repos, and no checkout. Nothing can be
+    /// spawned in it. Left out for a repo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_of: Option<String>,
 }

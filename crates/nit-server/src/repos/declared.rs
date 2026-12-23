@@ -11,8 +11,16 @@
 //!
 //! A registered repo the config does not declare is forgotten (nothing on
 //! disk is deleted), unless nit still tracks worktrees in it.
+//!
+//! A profile's `home` is declared the same way, and known beside the
+//! repos by the profile's name: its directory is made if nothing is
+//! there, and its standing worker recorded, ready to be said something.
+//! Nothing else is ever written there. A home out of the config is kept
+//! while its standing worker is: remove that (`nit wt rm <profile>
+//! home`) and it is forgotten.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -23,13 +31,14 @@ use tokio::task::spawn_blocking;
 use tokio::time::{interval, MissedTickBehavior};
 
 use nit_core::checkout::{Checkout, Found};
-use nit_core::config::Config;
-use nit_core::names::{Origin, RepoName};
+use nit_core::config::{Config, Home};
+use nit_core::names::{Origin, ProfileName, RepoName};
 
 use super::{Repo, RepoError};
 use crate::database::Database;
 use crate::runtime::Service;
 use crate::state::AppState;
+use crate::worktrees::Worktree;
 
 /// How often the config file is looked at for a change made by hand.
 const LOOK_EVERY: Duration = Duration::from_secs(10);
@@ -88,6 +97,16 @@ impl Declarations {
                 Err(e) => Standing::Refused(e),
             };
             next.insert(name.clone(), standing);
+        }
+        for (profile, home) in config.homes() {
+            let standing = match Self::house(profile.name(), home, db).await {
+                Ok(_) => Standing::Here,
+                Err(why) => {
+                    tracing::warn!("repos: the profile `{}`'s home: {why}", profile.name());
+                    Standing::Refused(why)
+                }
+            };
+            next.insert(home.place().clone(), standing);
         }
         let declared: BTreeSet<&RepoName> = next.keys().collect();
         let gone = match Repo::ls(db).await {
@@ -160,6 +179,30 @@ impl Declarations {
             Found::Nothing => Ok(None),
             Found::Else(why) => Err(why),
         }
+    }
+
+    /// Know `profile`'s `home`, and record its standing worker there:
+    /// the worker. Its directory is made if nothing is at its path; a
+    /// refusal says why.
+    ///
+    /// NOTE(canonical): whoever is about to say something to a profile's
+    /// standing worker gets it through here, so its directory is there
+    /// before a session is started in it, whoever asks first.
+    pub async fn house(
+        profile: &ProfileName,
+        home: &Home,
+        db: &Database,
+    ) -> Result<Worktree, String> {
+        let path = home.path().to_path_buf();
+        let made = spawn_blocking(move || match path.is_dir() {
+            true => Ok(()),
+            false => fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display())),
+        });
+        made.await.map_err(|e| e.to_string())??;
+        let place = Repo::house(home.place(), profile, home.path(), db)
+            .await
+            .map_err(|e| e.to_string())?;
+        Worktree::stand(&place, db).await.map_err(|e| e.to_string())
     }
 
     async fn clone(

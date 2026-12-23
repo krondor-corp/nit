@@ -208,6 +208,32 @@ impl Thread {
         .await
     }
 
+    /// The next message in the conversation a profile's standing worker
+    /// `standing` has with its person on Telegram: one thread, by the
+    /// worker's id, so a worker removed and made again starts a new
+    /// one. What the agent says in it is sent there.
+    pub async fn in_conversation(
+        standing: &Worktree,
+        said: &Said<'_>,
+        db: &Database,
+    ) -> Result<Self, sqlx::Error> {
+        let known = standing.id().to_string();
+        match Self::by_external(Source::Telegram, &known, db).await? {
+            Some(mut thread) => {
+                thread.follow_up(said, db).await?;
+                Ok(thread)
+            }
+            None => {
+                let new = NewThread {
+                    source: Source::Telegram,
+                    external_id: Some(&known),
+                    ..NewThread::in_nit(standing, Anchor::Worker, said.author, said.body)
+                };
+                Self::create(&new, db).await
+            }
+        }
+    }
+
     /// When the agent read it, since it was last given it.
     pub fn agent_read_at(&self) -> Option<DateTime<Utc>> {
         self.agent_read_at
@@ -520,12 +546,35 @@ impl Thread {
     }
 
     /// nit hands it back to you for an agent that would not answer it,
-    /// saying so: it waits on you, as an answer does.
+    /// saying so: it waits on you, as an answer does. In a thread from
+    /// Telegram its person is waiting there, so the note is to be sent
+    /// there too, in the same transaction.
     pub async fn hand_back(&mut self, note: &str, db: &Database) -> Result<(), ThreadError> {
-        self.open_or_refused()?;
-        let said = Said::just(Author::Nit, note);
-        self.transition(ThreadState::Answered, true, Actor::NIT, Some(&said), db)
+        let mut tx = db.begin_write().await?;
+        self.state = sqlx::query_scalar("SELECT state FROM threads WHERE id = ?")
+            .bind(self.id)
+            .fetch_one(&mut *tx)
             .await?;
+        self.open_or_refused()?;
+        let from = self.state();
+        let said = Said::just(Author::Nit, note);
+        let message = Message::create(self.id(), &said, &mut *tx).await?;
+        if self.source() == Source::Telegram {
+            Outbox::add(self.id(), Some(message), Kind::Tell, &mut *tx).await?;
+        }
+        Self::set_in(self.id, ThreadState::Answered, true, &mut tx).await?;
+        let to = ThreadState::Answered;
+        Event::record(
+            self.id(),
+            Some(from),
+            to,
+            Actor::NIT,
+            Some(message),
+            &mut *tx,
+        )
+        .await?;
+        tx.commit().await?;
+        *self = Self::changed(self.id, db).await?;
         Ok(())
     }
 
@@ -583,7 +632,8 @@ impl Thread {
 
     /// The agent says something, leaving the thread in `state`. For a
     /// thread from GitHub, what is to be posted there (the reply, and
-    /// resolving it) goes in the outbox in the same transaction.
+    /// resolving it) goes in the outbox in the same transaction; for one
+    /// from Telegram, the message to send there.
     async fn agent_says(
         &mut self,
         state: ThreadState,
@@ -599,11 +649,17 @@ impl Thread {
             .await?;
         self.open_or_refused()?;
         let message = Message::create(self.id(), said, &mut *tx).await?;
-        if self.source() == Source::Github {
-            Outbox::add(self.id(), Some(message), Kind::Reply, &mut *tx).await?;
-            if state == ThreadState::Resolved {
-                Outbox::add(self.id(), None, Kind::Resolve, &mut *tx).await?;
+        match self.source() {
+            Source::Github => {
+                Outbox::add(self.id(), Some(message), Kind::Reply, &mut *tx).await?;
+                if state == ThreadState::Resolved {
+                    Outbox::add(self.id(), None, Kind::Resolve, &mut *tx).await?;
+                }
             }
+            Source::Telegram => {
+                Outbox::add(self.id(), Some(message), Kind::Tell, &mut *tx).await?;
+            }
+            Source::Nit => {}
         }
         let from = self.state();
         Self::set_in(self.id, state, true, &mut tx).await?;

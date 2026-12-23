@@ -17,6 +17,7 @@ date: 2026-12-05
 | `nit config show` / `edit` | the config file |
 | `nit config agent ls` / `setup` / `status` / `remove` | harnesses, agents, and nit's hooks in each harness |
 | `nit config prompt show` / `edit` / `reset` | what every worker's agent is told first |
+| `nit schedule ls` / `new` / `rm` | what a profile's standing worker is told at set times |
 | `nit daemon status` / `start` / `stop` / `restart` | the daemon |
 | `nit serve` | the daemon, in the foreground |
 | `nit info` | what the daemon is, and every procedure it serves |

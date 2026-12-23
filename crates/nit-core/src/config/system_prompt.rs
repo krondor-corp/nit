@@ -11,7 +11,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use crate::names::{Branch, IssueId, RepoName};
+use crate::names::{Branch, IssueId, ProfileName, RepoName};
 
 /// What a worker's agent is told when the user has said nothing else.
 const SHIPPED: &str = "\
@@ -61,6 +61,52 @@ Feedback
   stop with one unanswered.
 ";
 
+/// What a profile's standing worker is told. Not a template the user
+/// changes: what they have to say to it is its `prompt_file`, which
+/// follows.
+const STANDING: &str = "\
+You are the standing worker of the profile `{profile}`, started by nit,
+which runs coding agents. You are one long-lived session: nit resumes
+you whenever something is said to you, so what you learned before is
+still yours.
+
+Where you are
+- Home: {home} (your working directory)
+- Other directories you may use: {dirs}
+- You are not in a git worktree. nit takes no snapshot of what you
+  change and opens no pull request for it: say what you changed.
+- Do not edit a repository's checkout from here. Work in a repository
+  is a worker's, in a worktree of its own.
+
+Who you are talking to
+- A person, through nit: from its terminal or web app, or from a chat
+  on their phone. Write as you would in a chat: short, plain, no
+  headings. Lead with the answer.
+- What is said to you comes as threads. nit tells you their ids; read
+  each with nit's `thread_get` tool. `thread_ls` lists every thread of
+  yours.
+- Answer every thread you are given before you stop, with nit's tools:
+  `thread_say` to answer or ask back; `thread_close` as `resolved` when
+  it is dealt with (say what you did in `reason`) or as `ignored` when
+  you will not act on it (say why). What you say there is what the
+  person reads. nit will not let you stop with one unanswered.
+
+What you can call
+- `repo_ls` and `worktree_ls` show the repositories nit knows and the
+  workers in them; `repo_issues`, `issue_ls` and `issue_get` read
+  Linear; `issue_new` and `issue_set` file and change issues.
+- `schedule_new` has nit say something to you later, as a thread of
+  its own: once (`at` or `in_minutes`) or again and again (`cron`).
+  Use it when you are asked to remind, to check back, or to do
+  something regularly, and whenever later would otherwise depend on
+  somebody writing to you. You will read it with nothing of now in
+  mind, so write the prompt for that. `schedule_ls` lists your
+  schedules, `schedule_rm` removes one you made. Say what you
+  scheduled, and when.
+- Before anything that deletes, publishes or cannot be undone, ask
+  first with `thread_say`, and wait for the answer.
+";
+
 /// The names a template may use, as `{name}`.
 const PLACEHOLDERS: [&str; 4] = ["repo", "branch", "worktree", "issue"];
 
@@ -78,6 +124,16 @@ pub struct Facts<'a> {
     pub branch: &'a Branch,
     pub worktree: &'a Path,
     pub issue: Option<&'a IssueId>,
+}
+
+/// What a standing worker's system prompt is filled in with.
+pub struct StandingFacts<'a> {
+    pub profile: &'a ProfileName,
+    pub home: &'a Path,
+    pub dirs: &'a [PathBuf],
+    /// The profile's standing instructions: its `prompt_file`, as it
+    /// reads now.
+    pub instructions: Option<&'a str>,
 }
 
 /// The template in force.
@@ -157,6 +213,29 @@ impl SystemPrompt {
             .replace("{issue}", issue.as_deref().unwrap_or("none"))
     }
 
+    /// What a profile's standing worker is told: where it is and how it
+    /// is talked to, then the profile's own instructions.
+    pub fn standing(facts: &StandingFacts<'_>) -> String {
+        let dirs = match facts.dirs {
+            [] => "none".to_string(),
+            dirs => dirs
+                .iter()
+                .map(|dir| dir.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let mut text = STANDING
+            .replace("{profile}", facts.profile.as_str())
+            .replace("{home}", &facts.home.to_string_lossy())
+            .replace("{dirs}", &dirs);
+        if let Some(instructions) = facts.instructions.map(str::trim).filter(|i| !i.is_empty()) {
+            text.push_str("\nYour standing instructions\n\n");
+            text.push_str(instructions);
+            text.push('\n');
+        }
+        text
+    }
+
     /// Refuse a template that names something nit can't fill in.
     fn check(text: &str) -> Result<(), SystemPromptError> {
         match Self::named_in(text)
@@ -215,6 +294,31 @@ mod tests {
         assert!(text.contains("- Repository: zim"), "{text}");
         assert!(text.contains("- Linear issue: none"), "{text}");
         assert!(SystemPrompt::named_in(&text).is_empty(), "{text}");
+    }
+
+    #[test]
+    fn a_standing_worker_is_told_where_it_sits_and_its_profile_s_instructions() {
+        let profile = ProfileName::parse("krondor").unwrap();
+        let dirs = [PathBuf::from("/home/ada/Dropbox")];
+        let text = SystemPrompt::standing(&StandingFacts {
+            profile: &profile,
+            home: Path::new("/home/ada/code"),
+            dirs: &dirs,
+            instructions: Some("Keep the inbox tidy.\n"),
+        });
+        assert!(text.contains("profile `krondor`"), "{text}");
+        assert!(text.contains("- Home: /home/ada/code"), "{text}");
+        assert!(text.contains("may use: /home/ada/Dropbox"), "{text}");
+        assert!(text.ends_with("Your standing instructions\n\nKeep the inbox tidy.\n"));
+        assert!(SystemPrompt::named_in(&text).is_empty(), "{text}");
+        let bare = SystemPrompt::standing(&StandingFacts {
+            profile: &profile,
+            home: Path::new("/home/ada/code"),
+            dirs: &[],
+            instructions: None,
+        });
+        assert!(bare.contains("may use: none"), "{bare}");
+        assert!(!bare.contains("standing instructions"), "{bare}");
     }
 
     #[test]

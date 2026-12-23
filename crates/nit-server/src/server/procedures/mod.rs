@@ -28,6 +28,7 @@ pub mod prompt;
 pub mod repos;
 pub mod reviews;
 pub mod revision;
+pub mod schedules;
 pub mod server;
 pub mod threads;
 pub mod workers;
@@ -324,6 +325,9 @@ pub fn registry() -> ProcedureRegistry {
         .with::<threads::ls::ThreadLs>()
         .with::<threads::inbox::Inbox>()
         .with::<threads::get::ThreadGet>()
+        .with::<schedules::new::ScheduleNew>()
+        .with::<schedules::ls::ScheduleLs>()
+        .with::<schedules::rm::ScheduleRm>()
         .with::<reviews::start::ReviewStart>()
         .with::<reviews::find::ReviewFind>()
         .with::<reviews::ls::ReviewLs>()

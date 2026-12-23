@@ -16,6 +16,7 @@ mod profile_name;
 mod project_name;
 mod repo_name;
 mod rule_name;
+mod schedule_name;
 mod team_key;
 
 pub use agent_name::{AgentName, AgentNameError};
@@ -28,4 +29,5 @@ pub use profile_name::{ProfileName, ProfileNameError};
 pub use project_name::{ProjectName, ProjectNameError};
 pub use repo_name::{RepoName, RepoNameError};
 pub use rule_name::{RuleName, RuleNameError};
+pub use schedule_name::{ScheduleName, ScheduleNameError};
 pub use team_key::{TeamKey, TeamKeyError};

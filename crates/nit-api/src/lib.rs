@@ -16,6 +16,7 @@ pub mod pickup;
 pub mod prompt;
 pub mod repos;
 pub mod reviews;
+pub mod schedules;
 pub mod server;
 pub mod threads;
 pub mod workers;

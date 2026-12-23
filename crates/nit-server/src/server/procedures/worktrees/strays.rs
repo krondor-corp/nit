@@ -32,7 +32,7 @@ impl Procedure for WorktreeStrays {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeStraysOutput, ProcedureError> {
         let db = &ctx.state.db;
-        let repo = Repo::named(&RepoName::parse(&self.repo)?, db).await?;
+        let repo = Repo::checkout_named(&RepoName::parse(&self.repo)?, db).await?;
         let agent = self.agent.as_deref().map(AgentName::parse).transpose()?;
         if let Some(name) = &agent {
             let config = ctx.state.config().await.map_err(ProcedureError::failed)?;

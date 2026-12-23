@@ -187,6 +187,22 @@ impl Provider {
         }
     }
 
+    /// The `sh` words that let a session use `dirs` as well as the
+    /// directory it runs in. `None` with none to give, or for a harness
+    /// with no words for it: its agent's own arguments say.
+    pub fn dirs_words(self, dirs: &[PathBuf]) -> Option<String> {
+        match self {
+            Provider::ClaudeCode if !dirs.is_empty() => {
+                let dirs: Vec<String> = dirs
+                    .iter()
+                    .map(|dir| sh::quote(&dir.to_string_lossy()))
+                    .collect();
+                Some(format!("--add-dir {}", dirs.join(" ")))
+            }
+            Provider::ClaudeCode | Provider::Antigravity => None,
+        }
+    }
+
     /// The `sh` words every worker's session has, in the worktree `cwd`:
     /// what lets its agent work there with nobody watching. Antigravity
     /// has no hook that says it is waiting on a person, so its workers

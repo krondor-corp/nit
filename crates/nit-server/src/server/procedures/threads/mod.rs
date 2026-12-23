@@ -22,7 +22,7 @@ use nit_core::names::CommitId;
 
 use super::{timestamp, Caller, Ctx, ProcedureError};
 use crate::database::Database;
-use crate::tasks::{DeliverThreads, SendOutbox};
+use crate::tasks::{DeliverThreads, SendOutbox, SendTelegram};
 use crate::threads::{Anchor, DeliveryError, Review, ReviewError, Thread, ThreadError};
 use crate::worktrees::Worktree;
 
@@ -74,6 +74,11 @@ pub(crate) async fn snapshot_now(worktree: Option<Uuid>, ctx: &Ctx<'_>) -> Optio
     let worktree = Worktree::find_by_id(worktree?, &ctx.state.db)
         .await
         .ok()??;
+    // A standing worker's home is no checkout: there is nothing to
+    // snapshot it into.
+    if worktree.standing_for().is_some() {
+        return None;
+    }
     let dir = worktree.path()?.to_path_buf();
     let owner = worktree.id().to_string();
     let taken = ProcedureError::blocking(move || {
@@ -147,17 +152,16 @@ async fn anchor(
     })
 }
 
-/// What the agent said in a thread from GitHub is in the outbox: have
-/// it sent now, rather than at the next minute.
+/// What the agent said in a thread from GitHub or Telegram is in the
+/// outbox: have it sent now, rather than at the next minute.
 pub(crate) async fn mirror(thread: &Thread, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
-    if thread.source() != Source::Github {
-        return Ok(());
+    let tasks = &ctx.state.tasks;
+    match thread.source() {
+        Source::Github => tasks.push(SendOutbox {}).await,
+        Source::Telegram => tasks.push(SendTelegram {}).await,
+        Source::Nit => Ok(()),
     }
-    ctx.state
-        .tasks
-        .push(SendOutbox {})
-        .await
-        .map_err(ProcedureError::internal)
+    .map_err(ProcedureError::internal)
 }
 
 /// A thread's id, as the caller gave it.

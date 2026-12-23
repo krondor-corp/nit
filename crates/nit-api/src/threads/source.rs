@@ -16,6 +16,10 @@ pub enum Source {
     /// A review thread on the worker's PR: the agent's answers to it are
     /// mirrored there.
     Github,
+    /// The chat with a profile's Telegram bot: what its person writes
+    /// there is said to the profile's standing worker, and its answers
+    /// are sent back.
+    Telegram,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +27,7 @@ pub struct SourceParseError(String);
 
 impl fmt::Display for SourceParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "`{}` is not one of `nit`, `github`", self.0)
+        write!(f, "`{}` is not one of `nit`, `github`, `telegram`", self.0)
     }
 }
 
@@ -34,6 +38,7 @@ impl Source {
         match self {
             Source::Nit => "nit",
             Source::Github => "github",
+            Source::Telegram => "telegram",
         }
     }
 }
@@ -51,6 +56,7 @@ impl FromStr for Source {
         match raw {
             "nit" => Ok(Source::Nit),
             "github" => Ok(Source::Github),
+            "telegram" => Ok(Source::Telegram),
             other => Err(SourceParseError(other.to_string())),
         }
     }

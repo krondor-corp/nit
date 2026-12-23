@@ -32,7 +32,7 @@ impl Procedure for RepoPrune {
     async fn run(self, ctx: &Ctx<'_>) -> Result<RepoPruneOutput, ProcedureError> {
         let db = &ctx.state.db;
         let name = RepoName::parse(&self.repo)?;
-        let repo = Repo::named(&name, db).await?;
+        let repo = Repo::checkout_named(&name, db).await?;
         let here: HashSet<String> = Worktree::ls_by_repo(&name, db)
             .await?
             .iter()

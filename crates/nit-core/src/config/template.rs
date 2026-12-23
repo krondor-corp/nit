@@ -27,6 +27,32 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # key_file = "~/.config/nit/linear-home"   # the Linear API key; keep it 0600
 # team = "ENG"
 # pickup = ["bot"]                  # rules for every project in it that lists none
+#
+# A profile can say its rules and repos itself, in place of `pickup`, the
+# [rules] and the [projects] below:
+# agent = "claude"                  # what a spawn in its repos runs, unless it or the repo says
+# [[profiles.home.rules]]           # its rules, tried in the order written
+# name = "bot"
+# labels = ["bot"]                  # no agent named: the profile's
+# [profiles.home.spawn]             # the repos it works in, by name
+# app = { linear_project = "App" }  # add `rules = ["bot"]` for only some of its rules
+#
+# A profile may have a standing worker: one long-lived session in a
+# directory of the profile's own, started when something is first said to
+# it (`<profile> home`, wherever a worker is named) and resumed from then on.
+# home = "~/code"                   # where it sits (made if nothing is there)
+# dirs = ["~/Dropbox/notes"]        # other directories it may use
+# prompt_file = "~/.config/nit/home.md"   # its standing instructions
+# A Telegram bot of the profile's own (from @BotFather) reaches it from a
+# phone: what `user` (a numeric id) writes to the bot is said to the
+# standing worker, and its answers come back. Nobody else is heard.
+# telegram = { token_file = "~/.config/nit/telegram-home", user = 123456789 }
+# A schedule says its prompt to the standing worker when it is due (cron's
+# five fields, the host's time); the answer is where you talk to it.
+# [[profiles.home.schedules]]
+# name = "deps"
+# cron = "0 6 * * 1"                # minute hour day month weekday
+# prompt = "Check for outdated dependencies."   # or prompt_file = "~/…/deps.md"
 
 [harnesses.claude]
 provider = "claude-code"

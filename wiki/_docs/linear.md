@@ -32,6 +32,75 @@ pickup = ["bot"]                # its own list: replaces the profile's whole
 
 Several projects may name one repo. One whose repo is left out, or is not on this machine, files and changes issues, but nothing is spawned for it.
 
+## A profile's own rules and repos
+
+A profile can say all of this itself: its rules, in the order they are tried, the repos it spawns in, and the agent a spawn in them runs.
+
+```toml
+[profiles.krondor]
+key_file = "~/.config/nit/linear-krondor"
+team = "KRO"
+agent = "opus"                  # a spawn in its repos runs this, unless it or the repo names one
+
+[[profiles.krondor.rules]]      # tried in this order; the first match takes the issue
+name = "hard"
+labels = ["hard"]               # no agent named: the profile's
+
+[[profiles.krondor.rules]]
+name = "bot"
+agent = "sonnet"
+labels = ["bot"]
+
+[profiles.krondor.spawn]        # by repo name
+nit = { linear_project = "nit" }
+pack = { linear_project = "pack", rules = ["bot"] }   # only these of its rules
+```
+
+A repo under `spawn` is a project of the repo's name, so everything that takes a project or a repo works on it as before. A repo is one profile's. A profile says its rules and repos this way or the older one (`pickup` and `[projects]`), never both.
+
+## A profile's standing worker
+
+A profile may also have a **standing worker**: one long-lived session in a directory of the profile's own, which is who you talk to when you talk to the profile.
+
+```toml
+[profiles.krondor]
+home = "~/repos/k-corp"                     # where it sits; made if nothing is there
+dirs = ["~/Dropbox/krondor"]                # other directories it may use
+prompt_file = "~/.config/nit/krondor.md"    # its standing instructions, read at each start
+telegram = { token_file = "~/.config/nit/telegram-krondor", user = 123456789 }
+```
+
+Its home is listed beside the repos, by the profile's name, and its worker is `krondor home` wherever a worker is named. It has no session until something is said to it; from then on the same conversation is resumed each time. A home is not a checkout: nit takes no snapshot of it, shows no diff, opens no PR, spawns nothing in it, and never removes it (`nit wt rm krondor home` ends the session and forgets the worker, and the directory stays). It runs the profile's `agent`.
+
+With `telegram`, a bot of the profile's own (made with @BotFather, its token in `token_file`, kept `0600`) is how you reach the standing worker from a phone. The daemon asks Telegram for what was sent to the bot, so nothing needs to reach your machine. What `user` writes to it (your numeric Telegram id, not a `@name`) is the next message in one thread on the standing worker, and what the agent says in that thread is sent back; the bot shows as typing while the worker is at work. Anyone else's message is dropped and logged, as is anything sent in a group. Only text is taken in.
+
+The chat can hold more than one thread. A plain message goes on in the main one. An answer is sent as a reply to the message it answers, and replying to one of the bot's messages says it in that message's thread: a schedule's run is a thread of its own, so replying to its result goes on with that run.
+
+A profile's **schedules** are what nit says to its standing worker by the clock:
+
+```toml
+[[profiles.krondor.schedules]]
+name = "deps"
+cron = "0 6 * * 1"                          # minute hour day month weekday, the host's time
+prompt = "Check for outdated dependencies."
+# prompt_file = "~/.config/nit/deps.md"     # in place of prompt; read at each run
+```
+
+When one is due, nit says its prompt to the standing worker, naming the schedule, once. It is delivered like anything else said to the worker: started if it has no session, and given when it next stops if it is at work. Every run is in the same long conversation, so the worker knows what the last run did, and you can ask it about one afterwards. Each run is a thread of its own, and the answer is where you talk to the profile: its Telegram chat when it has a bot (reply to it there to go on with that run), else in nit. `cron` takes numbers, `*`, ranges (`1-5`), lists (`1,15`) and steps (`*/15`); names (`mon`) are not read. A minute the daemon was not running in is not made up for.
+
+The standing worker can also schedule itself. Ask it to remind you, to check back on something, or to do a thing every morning, and it has nit say so to it later with `schedule_new`: once (at a time, or so many minutes from now) or again and again (a cron). These are kept by the daemon, not in the config, and you see and change them too:
+
+```bash
+nit schedule ls                       # the config's and the made ones
+nit schedule new krondor standup --cron "30 9 * * 1-5" "Say what is open."
+nit schedule new krondor oven --in 20 "Ask whether the oven is off."
+nit schedule rm krondor standup       # one that was made; the config's are taken out there
+```
+
+One to be said once is gone when it is said, and one whose time passed while the daemon was not running is said when it is back. A standing worker makes and removes only its own profile's; a worker on a task has none.
+
+## Whose key
+
 A project's issues are read, filed and changed with its profile's key, and `me` is that key's owner. A call that names only an issue (`issue get`, `issue set`, `issue ls --team`) finds the profile by the issue's team: the one the config puts that team in, else the one whose workspace has it. Where two have a team of that key, it is refused, naming them: say which with `--profile`.
 
 ## Issues
