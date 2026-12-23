@@ -120,6 +120,7 @@ pub struct Entry {
     message_id: Option<DbUuid>,
     kind: DbText<Kind>,
     attempts: i64,
+    progress: i64,
 }
 
 impl Entry {
@@ -133,6 +134,12 @@ impl Entry {
 
     pub fn kind(&self) -> Kind {
         *self.kind
+    }
+
+    /// How many parts of it were sent before it was claimed: a message
+    /// sent in several is taken up where it stopped.
+    pub fn progress(&self) -> usize {
+        usize::try_from(self.progress).unwrap_or(0)
     }
 }
 
@@ -160,26 +167,50 @@ impl Outbox {
 
     /// The oldest pending action for `channel` of a thread with none in
     /// flight and none failed (a failed message to Telegram aside), now
-    /// claimed: no other sender will have it.
-    pub async fn claim(channel: Channel, db: &Database) -> Result<Option<Entry>, sqlx::Error> {
-        sqlx::query_as(
+    /// claimed: no other sender will have it. Never one of the threads
+    /// in `skipping`: those a sender could not post for in this run, so
+    /// one that is stuck does not hold up the rest.
+    pub async fn claim(
+        channel: Channel,
+        skipping: &[Uuid],
+        db: &Database,
+    ) -> Result<Option<Entry>, sqlx::Error> {
+        // Numbered, after the five below: the id is bound as it is
+        // stored, a string.
+        let skipped: Vec<String> = (0..skipping.len()).map(|n| format!("?{}", n + 6)).collect();
+        let skipped = skipped.join(", ");
+        let query = format!(
             "UPDATE outbox SET state = ?1, attempts = attempts + 1 \
              WHERE id = ( \
                SELECT id FROM outbox WHERE state = ?2 AND (kind = ?4) = ?5 \
                AND thread_id NOT IN \
                  (SELECT thread_id FROM outbox \
                   WHERE state = ?1 OR (state = ?3 AND kind != ?4)) \
+               AND thread_id NOT IN ({skipped}) \
                ORDER BY id LIMIT 1 \
              ) AND state = ?2 \
-             RETURNING id, thread_id, message_id, kind, attempts",
-        )
-        .bind(State::Sending.as_str())
-        .bind(State::Pending.as_str())
-        .bind(State::Failed.as_str())
-        .bind(Kind::Tell.as_str())
-        .bind(channel.is_telegram())
-        .fetch_optional(&**db)
-        .await
+             RETURNING id, thread_id, message_id, kind, attempts, progress"
+        );
+        let mut claim = sqlx::query_as(&query)
+            .bind(State::Sending.as_str())
+            .bind(State::Pending.as_str())
+            .bind(State::Failed.as_str())
+            .bind(Kind::Tell.as_str())
+            .bind(channel.is_telegram());
+        for thread in skipping {
+            claim = claim.bind(thread.to_string());
+        }
+        claim.fetch_optional(&**db).await
+    }
+
+    /// `parts` of `entry` have been sent so far.
+    pub async fn progressed(entry: &Entry, parts: usize, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE outbox SET progress = ? WHERE id = ?")
+            .bind(i64::try_from(parts).unwrap_or(i64::MAX))
+            .bind(entry.id)
+            .execute(&**db)
+            .await?;
+        Ok(())
     }
 
     pub async fn sent(entry: &Entry, db: &Database) -> Result<(), sqlx::Error> {

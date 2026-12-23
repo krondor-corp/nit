@@ -9,6 +9,7 @@ use apalis_sqlite::SqliteStorage;
 use serde::{Deserialize, Serialize};
 
 use crate::database::Database;
+use crate::schedules::Run;
 use crate::state::AppState;
 use crate::tasks::{config, worker_name, Task};
 
@@ -37,6 +38,7 @@ impl Task for PruneJobs {
 pub async fn handler(_task: PruneJobs, state: Data<AppState>) -> Result<(), BoxDynError> {
     let jobs = prune_done_jobs(&state.db).await?;
     let workers = prune_gone_workers(&state.db).await?;
+    Run::prune(&state.db).await?;
     if jobs + workers > 0 {
         tracing::info!(jobs, workers, "pruned the job queue");
     }

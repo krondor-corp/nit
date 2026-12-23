@@ -150,9 +150,13 @@ async fn a_schedule_whose_prompt_file_can_t_be_read_says_nothing() {
     ));
     Run::due(at(21, 6, 0), &server.state).await;
     assert!(server.mux.sessions().is_empty());
+    // Nor one with nothing in it.
+    fs::write(root.join("inbox.md"), "  \n").unwrap();
+    Run::due(at(21, 6, 1), &server.state).await;
+    assert!(server.mux.sessions().is_empty());
     // Written since: the next minute's run reads it as it is then.
     fs::write(root.join("inbox.md"), "Tidy the inbox.\n").unwrap();
-    Run::due(at(21, 6, 1), &server.state).await;
+    Run::due(at(21, 6, 2), &server.state).await;
     let threads = threads(&server).await;
     let body = threads[0]["messages"][0]["body"].as_str().unwrap();
     assert!(body.ends_with("Tidy the inbox."), "{body}");

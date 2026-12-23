@@ -848,6 +848,14 @@ fn read_home(
             .telegram
             .as_ref()
             .map(|telegram| {
+                // A group's or a channel's id is below zero.
+                if telegram.user <= 0 {
+                    return Err(invalid(format!(
+                        "{at}.telegram.user: `{}` is not a person's Telegram id (a number \
+                         above 0): the bot talks to one person, not a group",
+                        telegram.user
+                    )));
+                }
                 Ok(Telegram {
                     token_file: full("telegram.token_file", &telegram.token_file)?,
                     user: telegram.user,
@@ -1432,6 +1440,20 @@ mod tests {
              [[profiles.k.schedules]]\nname = \"deps\"\ncron = \"0 7 * * *\"\nprompt = \"y\"\n",
         );
         assert!(twice.contains("two are called `deps`"), "{twice}");
+        let named = parse(
+            "[profiles.k]\nkey_file = \"/k\"\nhome = \"/h\"\n\
+             [[profiles.k.schedules]]\nname = \"my deps\"\ncron = \"0 6 * * *\"\nprompt = \"x\"\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(named.contains("is not a schedule name"), "{named}");
+        let group = parse(
+            "[profiles.k]\nkey_file = \"/k\"\nhome = \"/h\"\n\
+             telegram = { token_file = \"/t\", user = -100123 }\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(group.contains("not a person's Telegram id"), "{group}");
         let homeless = parse(
             "[profiles.k]\nkey_file = \"/k\"\n\
              [[profiles.k.schedules]]\nname = \"deps\"\ncron = \"0 6 * * *\"\nprompt = \"x\"\n",

@@ -552,6 +552,13 @@ impl Thread {
         let said = Said::just(Author::Nit, note);
         self.transition(ThreadState::Answered, true, Actor::NIT, Some(&said), db)
             .await?;
+        // In a thread from Telegram its person is waiting there, and
+        // would otherwise see only the typing stop.
+        if self.source() == Source::Telegram {
+            if let Some(note) = self.messages(db).await?.last() {
+                Outbox::add(self.id(), Some(note.id()), Kind::Tell, &**db).await?;
+            }
+        }
         Ok(())
     }
 

@@ -977,6 +977,8 @@ pub struct Telegram {
     pub said: Arc<std::sync::Mutex<Vec<Value>>>,
     /// The chats the bot was shown as typing in, once for each time.
     pub typed: Arc<std::sync::Mutex<Vec<i64>>>,
+    /// What the next `sendMessage` calls are refused with, in turn.
+    failing: Arc<std::sync::Mutex<Vec<i64>>>,
 }
 
 pub const TELEGRAM_TOKEN: &str = "123456:test-token";
@@ -988,15 +990,17 @@ impl Telegram {
             updates: Arc::default(),
             said: Arc::default(),
             typed: Arc::default(),
+            failing: Arc::default(),
         };
         let (updates, said) = (telegram.updates.clone(), telegram.said.clone());
-        let typed = telegram.typed.clone();
+        let (typed, failing) = (telegram.typed.clone(), telegram.failing.clone());
         let answer = move |axum::extract::Path((bot, method)): axum::extract::Path<(
             String,
             String,
         )>,
                            axum::Json(body): axum::Json<Value>| {
             let (updates, said, typed) = (updates.clone(), said.clone(), typed.clone());
+            let failing = failing.clone();
             async move {
                 if bot != format!("bot{TELEGRAM_TOKEN}") {
                     return axum::Json(
@@ -1019,6 +1023,16 @@ impl Telegram {
                         axum::Json(json!({ "ok": true, "result": true }))
                     }
                     "sendMessage" => {
+                        let mut failing = failing.lock().unwrap();
+                        let code = match failing.is_empty() {
+                            true => 0,
+                            false => failing.remove(0),
+                        };
+                        if code != 0 {
+                            return axum::Json(
+                                json!({ "ok": false, "error_code": code, "description": "no" }),
+                            );
+                        }
                         let mut said = said.lock().unwrap();
                         said.push(body);
                         // The bot's messages are numbered from 1001.
@@ -1049,6 +1063,23 @@ impl Telegram {
             "message": {
                 "message_id": id, "from": { "id": user, "is_bot": false },
                 "chat": { "id": user, "type": "private" }, "text": text,
+            },
+        }));
+    }
+
+    /// Refuse the next `sendMessage` calls, one for each of `codes`: a
+    /// `0` among them is a call that is taken.
+    pub fn fail(&self, codes: &[i64]) {
+        self.failing.lock().unwrap().extend(codes);
+    }
+
+    /// `user` writes `text` where the bot is, in a group: update `id`.
+    pub fn sent_in_a_group(&self, id: i64, user: i64, text: &str) {
+        self.updates.lock().unwrap().push(json!({
+            "update_id": id,
+            "message": {
+                "message_id": id, "from": { "id": user, "is_bot": false },
+                "chat": { "id": -100, "type": "group" }, "text": text,
             },
         }));
     }

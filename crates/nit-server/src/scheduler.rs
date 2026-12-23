@@ -87,9 +87,14 @@ impl Service for Scheduler {
                     }
                 }
                 _ = typing.tick() => {
-                    if let Err(e) = Listener::show_at_work(&state).await {
-                        tracing::error!("showing standing workers at work: {e}");
-                    }
+                    // On a task of its own: Telegram being slow holds up
+                    // nothing here.
+                    let state = state.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = Listener::show_at_work(&state).await {
+                            tracing::error!("showing standing workers at work: {e}");
+                        }
+                    });
                 }
                 _ = schedules.tick() => {
                     if let Err(e) = state.tasks.push(RunSchedules {}).await {

@@ -25,6 +25,6 @@ mod bot;
 mod chat_log;
 mod listener;
 
-pub use bot::{Bot, Sent, TelegramError, Update, TELEGRAM_API_URL};
+pub use bot::{parts, Bot, Sent, TelegramError, Update, TELEGRAM_API_URL};
 pub use chat_log::ChatLog;
 pub use listener::Listener;

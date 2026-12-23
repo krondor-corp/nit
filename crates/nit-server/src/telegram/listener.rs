@@ -1,10 +1,12 @@
 //! [`Listener`] — asks each profile's Telegram bot what was sent to it,
 //! and takes in what its person wrote.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use futures_util::future::join_all;
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
 use nit_api::threads::Author;
@@ -13,7 +15,7 @@ use nit_core::names::ProfileName;
 
 use super::{Bot, ChatLog, Sent, Update};
 use crate::database::Database;
-use crate::repos::Repo;
+use crate::repos::Declarations;
 use crate::runtime::Service;
 use crate::state::AppState;
 use crate::tasks::DeliverThreads;
@@ -36,26 +38,59 @@ impl Service for Listener {
     const NAME: &'static str = "telegram";
 
     async fn run(state: AppState, mut shutdown_rx: watch::Receiver<()>) {
+        // Each bot is asked on a task of its own, so one that is slow,
+        // idle or broken holds up nobody else's. The config is read
+        // again every [`PAUSE`]: a bot added to it is listened to then.
+        let mut listening: HashMap<ProfileName, JoinHandle<()>> = HashMap::new();
         loop {
-            tokio::select! {
-                heard = Self::listen(&state, WAIT) => {
-                    if !heard {
-                        tokio::select! {
-                            _ = sleep(PAUSE) => {}
-                            _ = shutdown_rx.changed() => return,
-                        }
+            listening.retain(|_, task| !task.is_finished());
+            if let Ok(config) = state.config().await {
+                for (profile, home) in config.homes() {
+                    let name = profile.name();
+                    if home.telegram().is_some() && !listening.contains_key(name) {
+                        let task = Self::keep_asking(name.clone(), state.clone());
+                        listening.insert(name.clone(), tokio::spawn(task));
                     }
                 }
-                _ = shutdown_rx.changed() => return,
+            }
+            tokio::select! {
+                _ = sleep(PAUSE) => {}
+                _ = shutdown_rx.changed() => {
+                    listening.values().for_each(JoinHandle::abort);
+                    return;
+                }
             }
         }
     }
 }
 
 impl Listener {
+    /// Ask `profile`'s bot again and again, as the config has it each
+    /// time, until the config has no bot for it. After one that could
+    /// not answer, [`PAUSE`] first.
+    async fn keep_asking(profile: ProfileName, state: AppState) {
+        loop {
+            let Ok(config) = state.config().await else {
+                sleep(PAUSE).await;
+                continue;
+            };
+            let found = config.profile(&profile).ok().and_then(|profile| {
+                let home = profile.home()?;
+                Some((profile, home, home.telegram()?))
+            });
+            let Some((profile, home, telegram)) = found else {
+                return;
+            };
+            if !Self::ask(profile, home, telegram, WAIT, &state).await {
+                sleep(PAUSE).await;
+            }
+        }
+    }
+
     /// Ask every profile's bot once, as the config has them now, each
     /// waiting up to `wait` for something, and take in what came.
-    /// Whether every bot answered (false with none to ask).
+    /// Whether every bot answered (false with none to ask). The daemon
+    /// asks each on a task of its own; this is one pass, for a test.
     pub async fn listen(state: &AppState, wait: Duration) -> bool {
         let config = match state.config().await {
             Ok(config) => config,
@@ -84,21 +119,21 @@ impl Listener {
         let Ok(config) = state.config().await else {
             return Ok(());
         };
-        for worker in at_work {
+        let shown = at_work.iter().map(|worker| async {
             let telegram = worker
                 .standing_for()
                 .and_then(|profile| config.profile(profile).ok())
                 .and_then(|profile| profile.home()?.telegram());
-            let Some(telegram) = telegram else { continue };
+            let Some(telegram) = telegram else { return };
             let shown = match Bot::read(&state.environment.telegram_url, telegram) {
                 Ok(bot) => bot.typing(telegram.user()).await,
                 Err(e) => Err(e),
             };
-            match shown {
-                Ok(()) => tracing::debug!("telegram: typing shown for {}", worker.repo()),
-                Err(e) => tracing::warn!("telegram: could not show typing: {e}"),
+            if let Err(e) = shown {
+                tracing::debug!("telegram: could not show typing: {e}");
             }
-        }
+        });
+        join_all(shown).await;
         Ok(())
     }
 
@@ -169,6 +204,14 @@ impl Listener {
         state: &AppState,
     ) -> Result<(), String> {
         let db = &state.db;
+        // Taken in already, by a daemon that stopped before it kept that
+        // it had: Telegram sends it again, and it is not said twice.
+        let known = ChatLog::thread_of(profile, sent.message_id, db)
+            .await
+            .map_err(|e| e.to_string())?;
+        if known.is_some() {
+            return Ok(());
+        }
         if !sent.is_from(telegram.user()) {
             let from = sent.from.as_ref().map(|from| from.id);
             tracing::warn!(
@@ -205,12 +248,7 @@ impl Listener {
             }
             Some(text) => text,
         };
-        let place = Repo::house(home.place(), profile, home.path(), db)
-            .await
-            .map_err(|e| e.to_string())?;
-        let standing = Worktree::stand(&place, db)
-            .await
-            .map_err(|e| e.to_string())?;
+        let standing = Declarations::house(profile, home, db).await?;
         // A reply to a message nit has in one of this worker's threads
         // goes on in that thread; anything else, in the main one.
         let said = Said::just(Author::You, body);

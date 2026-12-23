@@ -53,7 +53,7 @@ pub async fn handler(_task: SendOutbox, state: Data<AppState>) -> Result<(), Box
             return Ok(());
         }
     };
-    while let Some(entry) = Outbox::claim(Channel::GitHub, db).await? {
+    while let Some(entry) = Outbox::claim(Channel::GitHub, &[], db).await? {
         match send(&entry, &github, &state).await {
             Ok(()) => Outbox::sent(&entry, db).await?,
             // Tried again on the next run, not in a loop now.

@@ -18,13 +18,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::names::RuleName;
+use crate::names::ScheduleName;
 
 /// A schedule as the file has it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ScheduleEntry {
-    pub name: RuleName,
+    pub name: ScheduleName,
     pub cron: String,
     #[serde(default)]
     pub prompt: Option<String>,
@@ -35,7 +35,7 @@ pub(super) struct ScheduleEntry {
 /// Something said to a profile's standing worker by the clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
-    pub(super) name: RuleName,
+    pub(super) name: ScheduleName,
     pub(super) cron: Cron,
     pub(super) prompt: Prompt,
 }
@@ -51,7 +51,7 @@ pub enum Prompt {
 impl Schedule {
     /// What it is called: letters, digits, `-` and `_`, and its
     /// profile's only one of that name.
-    pub fn name(&self) -> &RuleName {
+    pub fn name(&self) -> &ScheduleName {
         &self.name
     }
 
@@ -197,8 +197,11 @@ impl Field {
                 values |= 1 << value;
             }
         }
+        // As in cron, a field that begins with `*` is not a restriction
+        // on the day, with a step or without: `*/2` in the day of the
+        // month does not turn a weekday into "either".
         Ok(Self {
-            any: text == "*",
+            any: text.starts_with('*'),
             values,
         })
     }
@@ -248,6 +251,16 @@ mod tests {
         assert!(either.is_due(at(5, 20, 3, 9, 0)));
         assert!(either.is_due(at(2, 13, 3, 9, 0)));
         assert!(!either.is_due(at(2, 14, 3, 9, 0)));
+    }
+
+    #[test]
+    fn a_starred_day_with_a_step_still_leaves_the_other_day_to_decide() {
+        let mondays = Cron::parse("0 9 */1 * 1").unwrap();
+        assert!(mondays.is_due(at(1, 21, 12, 9, 0)));
+        assert!(!mondays.is_due(at(2, 22, 12, 9, 0)));
+        let odd_mondays = Cron::parse("0 9 */2 * 1").unwrap();
+        assert!(odd_mondays.is_due(at(1, 21, 12, 9, 0)));
+        assert!(!odd_mondays.is_due(at(1, 28, 12, 9, 0)));
     }
 
     #[test]

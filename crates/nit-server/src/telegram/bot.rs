@@ -4,6 +4,7 @@
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -19,6 +20,14 @@ const MOST_CHARS: usize = 4096;
 
 /// How much longer than the long poll itself a call may take.
 const SLACK: Duration = Duration::from_secs(10);
+
+/// How long showing the bot as typing may take: it is asked again in a
+/// few seconds, so a slow answer is not worth waiting for.
+const TYPING_WITHIN: Duration = Duration::from_secs(3);
+
+/// One client for every call: its connections to Telegram are kept, not
+/// made again for each (typing is shown every few seconds).
+static HTTP: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TelegramError {
@@ -108,7 +117,6 @@ struct Answer<T> {
 }
 
 pub struct Bot {
-    http: reqwest::Client,
     /// Telegram's API, with the bot's token: never shown.
     base: String,
 }
@@ -127,7 +135,6 @@ impl Bot {
             return Err(TelegramError::Empty(path));
         }
         Ok(Self {
-            http: reqwest::Client::new(),
             base: format!("{}/bot{token}", url.trim_end_matches('/')),
         })
     }
@@ -148,35 +155,31 @@ impl Bot {
         self.call("getUpdates", &asked, wait + SLACK).await
     }
 
-    /// Say `text` in `chat`, as it is written (no formatting is read
-    /// into it): in as many messages as its length needs, the first a
-    /// reply to the message numbered `answering`, if one is given (and
-    /// said all the same if that message is gone). Telegram's numbers
-    /// for what was said.
+    /// Say `part` in `chat`, as it is written (no formatting is read
+    /// into it): one message, a reply to the message numbered
+    /// `answering` if one is given (and said all the same if that
+    /// message is gone). Telegram's number for what was said. `part` is
+    /// one of [`parts`]: no longer than Telegram takes.
     pub async fn say(
         &self,
         chat: i64,
-        text: &str,
+        part: &str,
         answering: Option<i64>,
-    ) -> Result<Vec<i64>, TelegramError> {
-        let mut said = Vec::new();
-        for (index, part) in parts(text).into_iter().enumerate() {
-            let mut asked = json!({ "chat_id": chat, "text": part });
-            if let (0, Some(answering)) = (index, answering) {
-                asked["reply_parameters"] =
-                    json!({ "message_id": answering, "allow_sending_without_reply": true });
-            }
-            let sent: Replied = self.call("sendMessage", &asked, SLACK).await?;
-            said.push(sent.message_id);
+    ) -> Result<i64, TelegramError> {
+        let mut asked = json!({ "chat_id": chat, "text": part });
+        if let Some(answering) = answering {
+            asked["reply_parameters"] =
+                json!({ "message_id": answering, "allow_sending_without_reply": true });
         }
-        Ok(said)
+        let sent: Replied = self.call("sendMessage", &asked, SLACK).await?;
+        Ok(sent.message_id)
     }
 
     /// Show the bot as typing in `chat`, which Telegram does for a few
     /// seconds, or until the bot says something.
     pub async fn typing(&self, chat: i64) -> Result<(), TelegramError> {
         let asked = json!({ "chat_id": chat, "action": "typing" });
-        let _: Value = self.call("sendChatAction", &asked, SLACK).await?;
+        let _: Value = self.call("sendChatAction", &asked, TYPING_WITHIN).await?;
         Ok(())
     }
 
@@ -188,8 +191,7 @@ impl Bot {
     ) -> Result<T, TelegramError> {
         // The URL holds the token: no error carries it.
         let unreached = |e: reqwest::Error| TelegramError::Http(e.without_url().to_string());
-        let answer: Answer<T> = self
-            .http
+        let answer: Answer<T> = HTTP
             .post(format!("{}/{method}", self.base))
             .timeout(within)
             .json(asked)
@@ -212,8 +214,8 @@ impl Bot {
 }
 
 /// `text` in pieces Telegram takes, cut at a line's end where one is
-/// near enough.
-fn parts(text: &str) -> Vec<String> {
+/// near enough: each is one message. None, for nothing but space.
+pub fn parts(text: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut rest: Vec<char> = text.chars().collect();
     while rest.len() > MOST_CHARS {

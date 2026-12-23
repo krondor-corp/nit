@@ -15,18 +15,20 @@
 
 use std::fs;
 
-use chrono::{DateTime, Datelike, Local, Timelike, Utc};
+use chrono::{DateTime, Datelike, Duration, Local, Timelike, Utc};
 
 use nit_api::threads::{Author, Source};
 use nit_core::config::{Home, Minute, Profile, Prompt, Schedule};
-use nit_core::names::{ProfileName, RuleName};
+use nit_core::names::{ProfileName, ScheduleName};
 
 use crate::database::Database;
-use crate::repos::Repo;
+use crate::repos::Declarations;
 use crate::state::AppState;
 use crate::tasks::DeliverThreads;
 use crate::threads::{Anchor, NewThread, Thread};
-use crate::worktrees::Worktree;
+
+/// How long the record of a run is kept.
+const KEEP_DAYS: i64 = 7;
 
 /// A schedule's run at one due minute.
 pub struct Run;
@@ -45,6 +47,8 @@ impl Run {
             month: now.month(),
             weekday: now.weekday().num_days_from_sunday(),
         };
+        // The host's minute, with no offset: the hour a clock repeats
+        // when summer time ends is one due time, as cron has it.
         let due = now.format("%Y-%m-%dT%H:%M").to_string();
         for (profile, home) in config.homes() {
             for schedule in home.schedules() {
@@ -86,11 +90,11 @@ impl Run {
             Prompt::File(file) => fs::read_to_string(file)
                 .map_err(|e| format!("its prompt_file {}: {e}", file.display()))?,
         };
+        if prompt.trim().is_empty() {
+            return Err("its prompt is empty: nothing was said".to_string());
+        }
         let body = scheduled(schedule, &prompt);
-        let place = Repo::house(home.place(), profile.name(), home.path(), db)
-            .await
-            .map_err(|e| e.to_string())?;
-        let standing = Worktree::stand(&place, db).await.map_err(said)?;
+        let standing = Declarations::house(profile.name(), home, db).await?;
         // With a bot, a thread from Telegram of the run's own: its
         // answer is sent there, and a reply to that goes on in it.
         let run = format!("{}:{}:{due}", standing.id(), schedule.name());
@@ -112,10 +116,20 @@ impl Run {
             .map_err(|e| e.to_string())
     }
 
+    /// Forget runs older than [`KEEP_DAYS`]: a run's row matters only
+    /// while its minute could be looked at again.
+    pub async fn prune(db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM schedule_runs WHERE ran_at < ?")
+            .bind(Utc::now() - Duration::days(KEEP_DAYS))
+            .execute(&**db)
+            .await?;
+        Ok(())
+    }
+
     /// Whether this call is the one that runs `schedule` at `due`.
     async fn claim(
         profile: &ProfileName,
-        schedule: &RuleName,
+        schedule: &ScheduleName,
         due: &str,
         db: &Database,
     ) -> Result<bool, sqlx::Error> {

@@ -100,7 +100,7 @@ impl Declarations {
         }
         for (profile, home) in config.homes() {
             let standing = match Self::house(profile.name(), home, db).await {
-                Ok(()) => Standing::Here,
+                Ok(_) => Standing::Here,
                 Err(why) => {
                     tracing::warn!("repos: the profile `{}`'s home: {why}", profile.name());
                     Standing::Refused(why)
@@ -181,9 +181,18 @@ impl Declarations {
         }
     }
 
-    /// Know `profile`'s `home`, and record its standing worker there. Its
-    /// directory is made if nothing is at its path; a refusal says why.
-    async fn house(profile: &ProfileName, home: &Home, db: &Database) -> Result<(), String> {
+    /// Know `profile`'s `home`, and record its standing worker there:
+    /// the worker. Its directory is made if nothing is at its path; a
+    /// refusal says why.
+    ///
+    /// NOTE(canonical): whoever is about to say something to a profile's
+    /// standing worker gets it through here, so its directory is there
+    /// before a session is started in it, whoever asks first.
+    pub async fn house(
+        profile: &ProfileName,
+        home: &Home,
+        db: &Database,
+    ) -> Result<Worktree, String> {
         let path = home.path().to_path_buf();
         let made = spawn_blocking(move || match path.is_dir() {
             true => Ok(()),
@@ -193,10 +202,7 @@ impl Declarations {
         let place = Repo::house(home.place(), profile, home.path(), db)
             .await
             .map_err(|e| e.to_string())?;
-        Worktree::stand(&place, db)
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        Worktree::stand(&place, db).await.map_err(|e| e.to_string())
     }
 
     async fn clone(

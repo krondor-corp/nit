@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::outbox::{Channel, Entry, Outbox, MOST_TRIES};
 use crate::state::AppState;
 use crate::tasks::{config, worker_name, Task};
-use crate::telegram::{Bot, ChatLog, TelegramError};
+use crate::telegram::{parts, Bot, ChatLog, TelegramError};
 use crate::threads::{Message, Thread};
 use crate::worktrees::Worktree;
 
@@ -36,21 +36,24 @@ impl Task for SendTelegram {
 
 pub async fn handler(_task: SendTelegram, state: Data<AppState>) -> Result<(), BoxDynError> {
     let db = &state.db;
-    while let Some(entry) = Outbox::claim(Channel::Telegram, db).await? {
+    // The threads a row could not be sent for in this run: each is left
+    // for the next, and the others' rows go on (another profile's bot
+    // is not held up by this one's).
+    let mut stuck = Vec::new();
+    while let Some(entry) = Outbox::claim(Channel::Telegram, &stuck, db).await? {
         match send(&entry, &state).await {
             Ok(()) => Outbox::sent(&entry, db).await?,
-            // Tried again on the next run, not in a loop now.
             Err(NotSent::NotTried(error)) => {
                 tracing::warn!("telegram: {error}");
                 Outbox::release(&entry, &error, db).await?;
-                return Ok(());
+                stuck.push(entry.thread());
             }
             Err(NotSent::Refused(error)) => {
                 tracing::warn!("telegram: {error}");
                 if Outbox::not_sent(&entry, &error, db).await? {
                     give_up(&entry, &error, &state).await;
                 }
-                return Ok(());
+                stuck.push(entry.thread());
             }
         }
     }
@@ -132,11 +135,18 @@ async fn send(entry: &Entry, state: &AppState) -> Result<(), NotSent> {
             ))
         })?;
     let bot = Bot::read(&state.environment.telegram_url, telegram)?;
-    let answering = ChatLog::unanswered(thread.id(), db).await?;
-    let said = bot.say(telegram.user(), message.body(), answering).await?;
-    // Kept so a reply to any of them finds this thread. Not keeping one
-    // is not a reason to say it again.
-    for number in said {
+    let parts = parts(message.body());
+    // Taken up where an earlier try stopped: a part that was sent is
+    // not sent again. Only the first is a reply to what it answers.
+    for (index, part) in parts.iter().enumerate().skip(entry.progress()) {
+        let answering = match index {
+            0 => ChatLog::unanswered(thread.id(), db).await?,
+            _ => None,
+        };
+        let number = bot.say(telegram.user(), part, answering).await?;
+        Outbox::progressed(entry, index + 1, db).await?;
+        // Kept so a reply to it finds this thread. Not keeping it is not
+        // a reason to say it again.
         if let Err(e) = ChatLog::keep(profile, number, thread.id(), false, db).await {
             tracing::warn!("telegram: {e}");
         }

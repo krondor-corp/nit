@@ -14,6 +14,7 @@ use tokio::time::sleep;
 use common::{Server, Telegram, TELEGRAM_TOKEN};
 use nit_api::threads::{Author, Source};
 use nit_server::repos::Repo;
+use nit_server::tasks::SendTelegram;
 use nit_server::telegram::Listener;
 use nit_server::threads::{Anchor, NewThread, Thread};
 use nit_server::worktrees::Worktree;
@@ -21,25 +22,36 @@ use nit_server::worktrees::Worktree;
 /// The one person the bot listens to.
 const ADA: i64 = 4242;
 
-/// A server whose profile `ada` has a home and a bot that listens to
-/// [`ADA`], and the stand-in Telegram it talks to.
-async fn with_a_bot() -> (Server, Telegram) {
+/// `[profiles.<name>]` with a home and a bot that listens to [`ADA`],
+/// its token `token` in a file of its own.
+fn profile(server: &Server, name: &str, token: &str) -> String {
+    let root = server.dir.path().canonicalize().unwrap();
+    let file = root.join(format!("{name}-token"));
+    fs::write(&file, format!("{token}\n")).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    format!(
+        "[profiles.{name}]\nkey_file = \"{}\"\nhome = \"{}\"\n\
+         telegram = {{ token_file = \"{}\", user = {ADA} }}\n",
+        root.join("no-key").display(),
+        root.join(format!("{name}-home")).display(),
+        file.display(),
+    )
+}
+
+/// A server with `profiles`, and the stand-in Telegram it talks to.
+async fn with_bots(profiles: &[(&str, &str)]) -> (Server, Telegram) {
     let telegram = Telegram::start().await;
     let server = Server::with_telegram(&telegram.url).await;
     let root = server.dir.path().canonicalize().unwrap();
-    let token = root.join("telegram-token");
-    fs::write(&token, format!("{TELEGRAM_TOKEN}\n")).unwrap();
-    fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
-    server.agents(&format!(
-        "[harnesses.agent]\nprovider = \"claude-code\"\nbin = \"{}\"\nconfig_dir = \"{}\"\n\
-         [profiles.ada]\nkey_file = \"{}\"\nhome = \"{}\"\n\
-         telegram = {{ token_file = \"{}\", user = {ADA} }}\n",
+    let mut text = format!(
+        "[harnesses.agent]\nprovider = \"claude-code\"\nbin = \"{}\"\nconfig_dir = \"{}\"\n",
         root.join("agent").display(),
         server.claude_dir(),
-        root.join("no-key").display(),
-        root.join("ada-home").display(),
-        token.display(),
-    ));
+    );
+    for (name, token) in profiles {
+        text.push_str(&profile(&server, name, token));
+    }
+    server.agents(&text);
     let config = server.state.config().await.unwrap();
     server
         .state
@@ -49,9 +61,44 @@ async fn with_a_bot() -> (Server, Telegram) {
     (server, telegram)
 }
 
+/// A server whose profile `ada` has a home and a bot that listens to
+/// [`ADA`], and the stand-in Telegram it talks to.
+async fn with_a_bot() -> (Server, Telegram) {
+    with_bots(&[("ada", TELEGRAM_TOKEN)]).await
+}
+
+/// The standing worker of `profile`, once its session is up.
+async fn running_in(server: &Server, profile: &str) -> Value {
+    for _ in 0..400 {
+        let worker = server.settled(profile, "home").await;
+        if worker["state"] == "running" {
+            return worker;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    panic!("`{profile}`'s standing worker never ran");
+}
+
+/// Have the outbox sent again, as the scheduler does each minute.
+async fn send_again(server: &Server) {
+    server.state.tasks.push(SendTelegram {}).await.unwrap();
+}
+
 /// Ask the bots once, as the daemon's listener does in a loop.
 async fn listen(server: &Server) {
     assert!(Listener::listen(&server.state, Duration::ZERO).await);
+}
+
+/// Say `body` as the agent of `worker` in `thread`.
+async fn answer(server: &Server, worker: &Value, thread: &str, body: &str) {
+    server
+        .as_agent(
+            worker["id"].as_str().unwrap(),
+            "thread_say",
+            json!({ "thread": thread, "body": body }),
+        )
+        .await
+        .unwrap();
 }
 
 /// The standing worker's threads.
@@ -303,4 +350,140 @@ async fn nobody_but_its_person_is_heard_and_only_text_is_taken_in() {
     };
     assert_eq!(*chat, ADA);
     assert!(text.contains("`ada`'s standing worker"), "{text}");
+}
+
+#[tokio::test]
+async fn its_person_writing_in_a_group_the_bot_is_in_is_not_heard() {
+    let (server, telegram) = with_a_bot().await;
+    telegram.sent_in_a_group(1, ADA, "hello all");
+    listen(&server).await;
+    assert!(threads(&server).await.is_empty());
+    assert!(telegram.said().is_empty());
+}
+
+#[tokio::test]
+async fn a_long_answer_is_sent_in_parts_and_a_reply_to_any_part_finds_its_thread() {
+    let (server, telegram) = with_a_bot().await;
+    telegram.sent(7, ADA, "tell me everything");
+    listen(&server).await;
+    let worker = running(&server).await;
+    let thread = threads(&server).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let long = format!("{}\n", "x".repeat(99)).repeat(60);
+    answer(&server, &worker, &thread, &long).await;
+    let parts = said(&telegram, 2).await;
+    assert_eq!(parts.len(), 2);
+    assert_eq!(format!("{}{}", parts[0].1, parts[1].1), long);
+    // Only the first is a reply to what it answers.
+    assert_eq!(telegram.answering(), [Some(7), None]);
+    // The second part is the bot's 1002: a reply to it goes on here.
+    telegram.replied(2000, ADA, "the last bit?", 1002);
+    listen(&server).await;
+    let threads = threads(&server).await;
+    assert_eq!(threads.len(), 1);
+    assert_eq!(threads[0]["messages"][2]["body"], "the last bit?");
+}
+
+#[tokio::test]
+async fn a_part_that_failed_is_sent_again_without_the_parts_before_it() {
+    let (server, telegram) = with_a_bot().await;
+    telegram.sent(7, ADA, "tell me everything");
+    listen(&server).await;
+    let worker = running(&server).await;
+    let thread = threads(&server).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Telegram takes the first part, and is in trouble for the second.
+    let long = format!("{}\n", "x".repeat(99)).repeat(60);
+    answer(&server, &worker, &thread, "short").await;
+    said(&telegram, 1).await;
+    telegram.fail(&[0, 500]);
+    answer(&server, &worker, &thread, &long).await;
+    said(&telegram, 2).await;
+    sleep(Duration::from_millis(300)).await;
+    assert_eq!(telegram.said().len(), 2, "{:?}", telegram.said());
+    // Tried again: the second part arrives, and the first not twice.
+    send_again(&server).await;
+    let parts = said(&telegram, 3).await;
+    assert_eq!(parts.len(), 3);
+    assert_eq!(format!("{}{}", parts[1].1, parts[2].1), long);
+}
+
+#[tokio::test]
+async fn a_message_telegram_refuses_is_given_up_on_and_does_not_hold_back_the_next() {
+    let (server, telegram) = with_a_bot().await;
+    telegram.sent(7, ADA, "hello");
+    listen(&server).await;
+    let worker = running(&server).await;
+    let thread = threads(&server).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Refused outright, each of the five times it is tried.
+    telegram.fail(&[400, 400, 400, 400, 400]);
+    answer(&server, &worker, &thread, "unsendable").await;
+    // Tried again each minute, as the scheduler has it, until nit gives
+    // up and says so in the thread.
+    let mut last = Value::Null;
+    for _ in 0..100 {
+        let messages = threads(&server).await[0]["messages"].clone();
+        last = messages.as_array().unwrap().last().unwrap().clone();
+        if last["author"] == "nit" {
+            break;
+        }
+        send_again(&server).await;
+        sleep(Duration::from_millis(200)).await;
+    }
+    assert!(
+        last["body"]
+            .as_str()
+            .unwrap()
+            .contains("could not send this to Telegram after 5 tries"),
+        "{last}"
+    );
+    assert!(telegram.said().is_empty());
+    // What is said next still goes out.
+    telegram.fail(&[]);
+    answer(&server, &worker, &thread, "sendable").await;
+    assert_eq!(said(&telegram, 1).await[0].1, "sendable");
+}
+
+#[tokio::test]
+async fn one_profile_s_broken_bot_does_not_hold_up_another_s() {
+    let (server, telegram) =
+        with_bots(&[("ada", "000:not-the-token"), ("bea", TELEGRAM_TOKEN)]).await;
+    // Something to answer in each: said in nit, in a thread from
+    // Telegram, as a schedule's run is.
+    let mut asked = Vec::new();
+    for name in ["ada", "bea"] {
+        let config = server.state.config().await.unwrap();
+        let (_, home) = config
+            .homes()
+            .find(|(profile, _)| profile.name().as_str() == name)
+            .unwrap();
+        let place = Repo::named(home.place(), &server.state.db).await.unwrap();
+        let standing = Worktree::stand(&place, &server.state.db).await.unwrap();
+        let new = NewThread {
+            source: Source::Telegram,
+            external_id: Some(name),
+            ..NewThread::in_nit(&standing, Anchor::Worker, Author::Nit, "Check in.")
+        };
+        let thread = Thread::create(&new, &server.state.db).await.unwrap();
+        server
+            .ok(
+                "thread_comment",
+                json!({ "repo": name, "branch": "home", "body": "go" }),
+            )
+            .await;
+        asked.push((name, thread.id().to_string()));
+    }
+    // Ada's answer is first in the outbox, and her bot's token is wrong.
+    for (name, thread) in &asked {
+        let worker = running_in(&server, name).await;
+        answer(&server, &worker, thread, &format!("from {name}")).await;
+    }
+    assert_eq!(said(&telegram, 1).await, [(ADA, "from bea".to_string())]);
 }
