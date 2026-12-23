@@ -523,6 +523,12 @@ back; the bot shows as typing while the worker is at work. Anyone else's
 message is dropped and logged, as is anything sent in a group. Only text
 is taken in.
 
+The chat can hold more than one thread. A plain message goes on in the
+main one. An answer is sent as a reply to the message it answers, and
+replying to one of the bot's messages says it in that message's thread:
+a schedule's run is a thread of its own, so replying to its result goes
+on with that run.
+
 A profile's **schedules** are what nit says to its standing worker by
 the clock:
 
@@ -538,9 +544,10 @@ When one is due, nit says its prompt to the standing worker, naming the
 schedule, once. It is delivered like anything else said to the worker:
 started if it has no session, and given when it next stops if it is at
 work. Every run is in the same long conversation, so the worker knows
-what the last run did, and you can ask it about one afterwards. The
-answer is where you talk to the profile: its Telegram chat when it has a
-bot, else a thread of its own in nit. `cron` takes numbers, `*`, ranges
+what the last run did, and you can ask it about one afterwards. Each run
+is a thread of its own, and the answer is where you talk to the profile:
+its Telegram chat when it has a bot (reply to it there to go on with
+that run), else in nit. `cron` takes numbers, `*`, ranges
 (`1-5`), lists (`1,15`) and steps (`*/15`); names (`mon`) are not read.
 A minute the daemon was not running in is not made up for.
 

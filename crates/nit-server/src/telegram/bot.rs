@@ -57,12 +57,23 @@ pub struct Update {
 /// A message sent to the bot.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Sent {
+    /// Telegram's number for it, in its chat.
+    pub message_id: i64,
+    /// The message it was written as a reply to, if it was.
+    #[serde(default)]
+    pub reply_to_message: Option<Replied>,
     #[serde(default)]
     pub from: Option<Sender>,
     pub chat: Chat,
     /// Left out for a photo, a voice note, a sticker.
     #[serde(default)]
     pub text: Option<String>,
+}
+
+/// A message, as far as nit reads one it was not sent: its number.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Replied {
+    pub message_id: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -138,13 +149,27 @@ impl Bot {
     }
 
     /// Say `text` in `chat`, as it is written (no formatting is read
-    /// into it): in as many messages as its length needs.
-    pub async fn say(&self, chat: i64, text: &str) -> Result<(), TelegramError> {
-        for part in parts(text) {
-            let asked = json!({ "chat_id": chat, "text": part });
-            let _: Value = self.call("sendMessage", &asked, SLACK).await?;
+    /// into it): in as many messages as its length needs, the first a
+    /// reply to the message numbered `answering`, if one is given (and
+    /// said all the same if that message is gone). Telegram's numbers
+    /// for what was said.
+    pub async fn say(
+        &self,
+        chat: i64,
+        text: &str,
+        answering: Option<i64>,
+    ) -> Result<Vec<i64>, TelegramError> {
+        let mut said = Vec::new();
+        for (index, part) in parts(text).into_iter().enumerate() {
+            let mut asked = json!({ "chat_id": chat, "text": part });
+            if let (0, Some(answering)) = (index, answering) {
+                asked["reply_parameters"] =
+                    json!({ "message_id": answering, "allow_sending_without_reply": true });
+            }
+            let sent: Replied = self.call("sendMessage", &asked, SLACK).await?;
+            said.push(sent.message_id);
         }
-        Ok(())
+        Ok(said)
     }
 
     /// Show the bot as typing in `chat`, which Telegram does for a few

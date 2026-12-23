@@ -100,16 +100,20 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   next message in one thread (`source = telegram`) on the standing
   worker; the rest are dropped and logged. What the agent says in that
   thread goes back through the outbox, like a reply to GitHub. The bot
-  shows as typing while the worker is at work. Text only.
+  shows as typing while the worker is at work. Text only. The chat
+  holds several threads: nit keeps which thread each message in it is in
+  (`telegram_messages`), sends an answer as a reply to what it answers,
+  and says a reply to one of the bot's messages in that message's
+  thread; a plain message goes on in the main one.
 - **A profile's schedules are said to its standing worker** (2026-12-22,
   KRO-379): `[[profiles.<name>.schedules]]`, each a name, a `cron` (five
   fields, read by nit itself, the host's time) and a `prompt` or
   `prompt_file`. There is one kind: when due, nit says the prompt to the
   profile's standing worker, so every run is in its one context. A run
   is a row in `schedule_runs` (profile, schedule, minute), which is what
-  makes it happen once; the scheduler looks twice a minute. The prompt
-  goes in the worker's thread from Telegram when the profile has a bot,
-  so the answer reaches the phone, else in a thread of its own. A minute
+  makes it happen once; the scheduler looks twice a minute. Each run is
+  a thread of its own, from Telegram when the profile has a bot, so the
+  answer reaches the phone, else in nit. A minute
   the daemon was down for is skipped. Repo work from a schedule waits on
   the standing worker being able to start workers (KRO-378).
 - **A worker keeps to its own profile** (2026-12-11, KRO-354): its

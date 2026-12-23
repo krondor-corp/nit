@@ -1019,8 +1019,11 @@ impl Telegram {
                         axum::Json(json!({ "ok": true, "result": true }))
                     }
                     "sendMessage" => {
-                        said.lock().unwrap().push(body);
-                        axum::Json(json!({ "ok": true, "result": { "message_id": 1 } }))
+                        let mut said = said.lock().unwrap();
+                        said.push(body);
+                        // The bot's messages are numbered from 1001.
+                        let number = 1000 + said.len();
+                        axum::Json(json!({ "ok": true, "result": { "message_id": number } }))
                     }
                     _ => axum::Json(
                         json!({ "ok": false, "error_code": 404, "description": "Not Found" }),
@@ -1048,6 +1051,27 @@ impl Telegram {
                 "chat": { "id": user, "type": "private" }, "text": text,
             },
         }));
+    }
+
+    /// `user` sends the bot `text` as a reply to the message numbered
+    /// `to`: update number `id`.
+    pub fn replied(&self, id: i64, user: i64, text: &str, to: i64) {
+        self.updates.lock().unwrap().push(json!({
+            "update_id": id,
+            "message": {
+                "message_id": id, "from": { "id": user, "is_bot": false },
+                "chat": { "id": user, "type": "private" }, "text": text,
+                "reply_to_message": { "message_id": to },
+            },
+        }));
+    }
+
+    /// The message each thing the bot said was a reply to, if any.
+    pub fn answering(&self) -> Vec<Option<i64>> {
+        let said = self.said.lock().unwrap();
+        said.iter()
+            .map(|m| m["reply_parameters"]["message_id"].as_i64())
+            .collect()
     }
 
     /// Everything the bot said, as `(chat, text)`.

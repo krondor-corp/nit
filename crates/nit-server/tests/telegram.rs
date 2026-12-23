@@ -12,7 +12,11 @@ use serde_json::{json, Value};
 use tokio::time::sleep;
 
 use common::{Server, Telegram, TELEGRAM_TOKEN};
+use nit_api::threads::{Author, Source};
+use nit_server::repos::Repo;
 use nit_server::telegram::Listener;
+use nit_server::threads::{Anchor, NewThread, Thread};
+use nit_server::worktrees::Worktree;
 
 /// The one person the bot listens to.
 const ADA: i64 = 4242;
@@ -186,6 +190,102 @@ async fn the_bot_is_typing_while_the_standing_worker_is_at_work_and_not_once_it_
         .await;
     Listener::show_at_work(&server.state).await.unwrap();
     assert_eq!(telegram.typed.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_answer_is_sent_as_a_reply_to_what_it_answers_and_only_the_first_is() {
+    let (server, telegram) = with_a_bot().await;
+    telegram.sent(7, ADA, "hello");
+    listen(&server).await;
+    let worker = running(&server).await;
+    let id = worker["id"].as_str().unwrap();
+    let thread = threads(&server).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for body in ["Hi Ada.", "One more thing."] {
+        server
+            .as_agent(id, "thread_say", json!({ "thread": thread, "body": body }))
+            .await
+            .unwrap();
+    }
+    said(&telegram, 2).await;
+    assert_eq!(telegram.answering(), [Some(7), None]);
+}
+
+#[tokio::test]
+async fn a_reply_to_one_of_the_bot_s_messages_goes_on_in_that_message_s_thread() {
+    let (server, telegram) = with_a_bot().await;
+    // Two threads in the one chat: the main one, and one nit started
+    // there (as a schedule's run is), each answered by the bot.
+    telegram.sent(1, ADA, "hello");
+    listen(&server).await;
+    let worker = running(&server).await;
+    let id = worker["id"].as_str().unwrap();
+    let main = threads(&server).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let config = server.state.config().await.unwrap();
+    let (_, home) = config.homes().next().unwrap();
+    let place = Repo::named(home.place(), &server.state.db).await.unwrap();
+    let standing = Worktree::stand(&place, &server.state.db).await.unwrap();
+    let new = NewThread {
+        source: Source::Telegram,
+        external_id: Some("a-run"),
+        ..NewThread::in_nit(
+            &standing,
+            Anchor::Worker,
+            Author::Nit,
+            "Check the dependencies.",
+        )
+    };
+    let run = Thread::create(&new, &server.state.db).await.unwrap();
+    let run = run.id().to_string();
+    for (thread, body) in [(&main, "Hi Ada."), (&run, "Two are outdated.")] {
+        server
+            .as_agent(id, "thread_say", json!({ "thread": thread, "body": body }))
+            .await
+            .unwrap();
+        // One at a time, so the bot's numbers are in this order.
+        said(&telegram, if thread == &main { 1 } else { 2 }).await;
+    }
+    // The bot's messages are 1001 (main) and 1002 (the run's), and
+    // Telegram numbers a chat's messages in the order they come. A reply
+    // to the run's answer goes on in the run's thread; a plain message,
+    // and a reply to something nit does not have, in the main one.
+    telegram.replied(2002, ADA, "which two?", 1002);
+    telegram.sent(2003, ADA, "and how are you?");
+    telegram.replied(2004, ADA, "about this", 555);
+    listen(&server).await;
+    let bodies = |thread: &Value| -> Vec<String> {
+        let messages = thread["messages"].as_array().unwrap();
+        messages
+            .iter()
+            .map(|m| m["body"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let all = threads(&server).await;
+    let of = |id: &str| all.iter().find(|t| t["id"] == id).unwrap();
+    assert_eq!(
+        bodies(of(&run)),
+        ["Check the dependencies.", "Two are outdated.", "which two?"]
+    );
+    assert_eq!(
+        bodies(of(&main)),
+        ["hello", "Hi Ada.", "and how are you?", "about this"]
+    );
+    // The answer in the run's thread is a reply to the question there.
+    server
+        .as_agent(
+            id,
+            "thread_say",
+            json!({ "thread": run, "body": "serde and tokio." }),
+        )
+        .await
+        .unwrap();
+    said(&telegram, 3).await;
+    assert_eq!(telegram.answering()[2], Some(2002));
 }
 
 #[tokio::test]

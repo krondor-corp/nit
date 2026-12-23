@@ -4,10 +4,10 @@
 //! The scheduler has [`RunSchedules`](crate::tasks::RunSchedules) look
 //! twice a minute, reading the config as it is then. A due schedule is
 //! claimed by a row in `schedule_runs` (profile, schedule, minute), so
-//! it is said once however many look. The prompt goes where the
-//! profile's person will read the answer: the standing worker's thread
-//! from Telegram, when the profile has a bot, else a thread of its own
-//! in nit. Delivery does the rest: a worker at work gets it when it
+//! it is said once however many look. Each run is a thread of its own
+//! on the standing worker: from Telegram when the profile has a bot, so
+//! the answer is sent there (and a reply to it goes on in the run's
+//! thread), else in nit. Delivery does the rest: a worker at work gets it when it
 //! stops, one with no session is started.
 //!
 //! A minute the daemon was not running in is not made up for. Times are
@@ -17,7 +17,7 @@ use std::fs;
 
 use chrono::{DateTime, Datelike, Local, Timelike, Utc};
 
-use nit_api::threads::Author;
+use nit_api::threads::{Author, Source};
 use nit_core::config::{Home, Minute, Profile, Prompt, Schedule};
 use nit_core::names::{ProfileName, RuleName};
 
@@ -25,7 +25,7 @@ use crate::database::Database;
 use crate::repos::Repo;
 use crate::state::AppState;
 use crate::tasks::DeliverThreads;
-use crate::threads::{Anchor, NewThread, Said, Thread};
+use crate::threads::{Anchor, NewThread, Thread};
 use crate::worktrees::Worktree;
 
 /// A schedule's run at one due minute.
@@ -91,17 +91,18 @@ impl Run {
             .await
             .map_err(|e| e.to_string())?;
         let standing = Worktree::stand(&place, db).await.map_err(said)?;
-        let message = Said::just(Author::Nit, &body);
-        match home.telegram() {
-            Some(_) => Thread::in_conversation(&standing, &message, db)
-                .await
-                .map(drop),
-            None => {
-                let new = NewThread::in_nit(&standing, Anchor::Worker, Author::Nit, &body);
-                Thread::create(&new, db).await.map(drop)
-            }
-        }
-        .map_err(said)?;
+        // With a bot, a thread from Telegram of the run's own: its
+        // answer is sent there, and a reply to that goes on in it.
+        let run = format!("{}:{}:{due}", standing.id(), schedule.name());
+        let new = match home.telegram() {
+            Some(_) => NewThread {
+                source: Source::Telegram,
+                external_id: Some(&run),
+                ..NewThread::in_nit(&standing, Anchor::Worker, Author::Nit, &body)
+            },
+            None => NewThread::in_nit(&standing, Anchor::Worker, Author::Nit, &body),
+        };
+        Thread::create(&new, db).await.map_err(said)?;
         state
             .tasks
             .push(DeliverThreads {

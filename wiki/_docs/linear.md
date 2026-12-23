@@ -74,6 +74,8 @@ Its home is listed beside the repos, by the profile's name, and its worker is `k
 
 With `telegram`, a bot of the profile's own (made with @BotFather, its token in `token_file`, kept `0600`) is how you reach the standing worker from a phone. The daemon asks Telegram for what was sent to the bot, so nothing needs to reach your machine. What `user` writes to it (your numeric Telegram id, not a `@name`) is the next message in one thread on the standing worker, and what the agent says in that thread is sent back; the bot shows as typing while the worker is at work. Anyone else's message is dropped and logged, as is anything sent in a group. Only text is taken in.
 
+The chat can hold more than one thread. A plain message goes on in the main one. An answer is sent as a reply to the message it answers, and replying to one of the bot's messages says it in that message's thread: a schedule's run is a thread of its own, so replying to its result goes on with that run.
+
 A profile's **schedules** are what nit says to its standing worker by the clock:
 
 ```toml
@@ -84,7 +86,7 @@ prompt = "Check for outdated dependencies."
 # prompt_file = "~/.config/nit/deps.md"     # in place of prompt; read at each run
 ```
 
-When one is due, nit says its prompt to the standing worker, naming the schedule, once. It is delivered like anything else said to the worker: started if it has no session, and given when it next stops if it is at work. Every run is in the same long conversation, so the worker knows what the last run did, and you can ask it about one afterwards. The answer is where you talk to the profile: its Telegram chat when it has a bot, else a thread of its own in nit. `cron` takes numbers, `*`, ranges (`1-5`), lists (`1,15`) and steps (`*/15`); names (`mon`) are not read. A minute the daemon was not running in is not made up for.
+When one is due, nit says its prompt to the standing worker, naming the schedule, once. It is delivered like anything else said to the worker: started if it has no session, and given when it next stops if it is at work. Every run is in the same long conversation, so the worker knows what the last run did, and you can ask it about one afterwards. Each run is a thread of its own, and the answer is where you talk to the profile: its Telegram chat when it has a bot (reply to it there to go on with that run), else in nit. `cron` takes numbers, `*`, ranges (`1-5`), lists (`1,15`) and steps (`*/15`); names (`mon`) are not read. A minute the daemon was not running in is not made up for.
 
 ## Whose key
 

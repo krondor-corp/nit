@@ -128,6 +128,9 @@ async fn with_a_bot_a_run_is_in_the_chat_s_thread_and_its_answer_goes_to_telegra
         sleep(Duration::from_millis(25)).await;
     }
     assert_eq!(telegram.said(), [(4242, "Two are outdated.".to_string())]);
+    // Each run is a thread of its own in the chat, not the main one.
+    Run::due(at(28, 6, 0), &server.state).await;
+    assert_eq!(self::threads(&server).await.len(), 2);
 }
 
 #[tokio::test]

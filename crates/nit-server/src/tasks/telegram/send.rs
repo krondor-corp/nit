@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::outbox::{Channel, Entry, Outbox, MOST_TRIES};
 use crate::state::AppState;
 use crate::tasks::{config, worker_name, Task};
-use crate::telegram::{Bot, TelegramError};
+use crate::telegram::{Bot, ChatLog, TelegramError};
 use crate::threads::{Message, Thread};
 use crate::worktrees::Worktree;
 
@@ -132,5 +132,14 @@ async fn send(entry: &Entry, state: &AppState) -> Result<(), NotSent> {
             ))
         })?;
     let bot = Bot::read(&state.environment.telegram_url, telegram)?;
-    Ok(bot.say(telegram.user(), message.body()).await?)
+    let answering = ChatLog::unanswered(thread.id(), db).await?;
+    let said = bot.say(telegram.user(), message.body(), answering).await?;
+    // Kept so a reply to any of them finds this thread. Not keeping one
+    // is not a reason to say it again.
+    for number in said {
+        if let Err(e) = ChatLog::keep(profile, number, thread.id(), false, db).await {
+            tracing::warn!("telegram: {e}");
+        }
+    }
+    Ok(())
 }

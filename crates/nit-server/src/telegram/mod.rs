@@ -10,13 +10,21 @@
 //! [`SendTelegram`](crate::tasks::SendTelegram). Anyone else's message is
 //! dropped, and said in the log.
 //!
+//! The chat holds more than one thread: the main one, which a plain
+//! message goes on in, and any other from Telegram (a schedule's run).
+//! nit keeps which thread each message in the chat is in ([`ChatLog`]),
+//! so an answer is sent as a reply to what it answers, and a reply to
+//! one of the bot's messages is said in that message's thread.
+//!
 //! Calls go to Telegram's Bot API over HTTP, at `NIT_TELEGRAM_URL` (a
 //! stand-in, in tests). The token is read from its file at each use, and
 //! is in no error or log: it is part of every URL, so a failed call's
 //! error is given without its URL.
 
 mod bot;
+mod chat_log;
 mod listener;
 
 pub use bot::{Bot, Sent, TelegramError, Update, TELEGRAM_API_URL};
+pub use chat_log::ChatLog;
 pub use listener::Listener;

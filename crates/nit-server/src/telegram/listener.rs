@@ -11,7 +11,7 @@ use nit_api::threads::Author;
 use nit_core::config::{Home, Profile, Telegram};
 use nit_core::names::ProfileName;
 
-use super::{Bot, Sent, Update};
+use super::{Bot, ChatLog, Sent, Update};
 use crate::database::Database;
 use crate::repos::Repo;
 use crate::runtime::Service;
@@ -137,9 +137,29 @@ impl Listener {
         }
     }
 
+    /// The thread of `standing`'s that the message Telegram numbers
+    /// `message` is in, if nit has it there.
+    async fn thread_replied_to(
+        profile: &ProfileName,
+        message: i64,
+        standing: &Worktree,
+        db: &Database,
+    ) -> Result<Option<Thread>, String> {
+        let Some(id) = ChatLog::thread_of(profile, message, db)
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok(None);
+        };
+        let thread = Thread::find_by_id(id, db)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(thread.filter(|thread| thread.worktree() == Some(standing.id())))
+    }
+
     /// One message sent to `profile`'s bot: from its person, the next in
-    /// its standing worker's thread from Telegram (a new one, if it has
-    /// none), and delivered. From anyone else, dropped.
+    /// the thread it replies to, else in its standing worker's main
+    /// thread from Telegram (a new one, if it has none), and delivered. From anyone else, dropped.
     async fn take_in(
         sent: &Sent,
         profile: &ProfileName,
@@ -162,7 +182,7 @@ impl Listener {
         // Telling them is a courtesy: a message it could not send is not
         // a reason to take this one in again.
         let tell = |what: String| async move {
-            if let Err(e) = bot.say(telegram.user(), &what).await {
+            if let Err(e) = bot.say(telegram.user(), &what, Some(sent.message_id)).await {
                 tracing::warn!("telegram: the profile `{profile}`'s bot: {e}");
             }
         };
@@ -191,7 +211,26 @@ impl Listener {
         let standing = Worktree::stand(&place, db)
             .await
             .map_err(|e| e.to_string())?;
-        Thread::in_conversation(&standing, &Said::just(Author::You, body), db)
+        // A reply to a message nit has in one of this worker's threads
+        // goes on in that thread; anything else, in the main one.
+        let said = Said::just(Author::You, body);
+        let replied = match &sent.reply_to_message {
+            Some(to) => Self::thread_replied_to(profile, to.message_id, &standing, db).await?,
+            None => None,
+        };
+        let thread = match replied {
+            Some(mut thread) => {
+                thread
+                    .follow_up(&said, db)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                thread
+            }
+            None => Thread::in_conversation(&standing, &said, db)
+                .await
+                .map_err(|e| e.to_string())?,
+        };
+        ChatLog::keep(profile, sent.message_id, thread.id(), true, db)
             .await
             .map_err(|e| e.to_string())?;
         state
