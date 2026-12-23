@@ -305,3 +305,31 @@ async fn a_browser_is_answered_only_from_nit_s_own_page_on_loopback() {
         .await;
     assert_eq!(rebound.status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn mcp_offers_nit_s_skills_as_prompts_an_agent_can_ask_for() {
+    let server = server().await;
+    let init = server.rpc("/mcp", "initialize", json!({})).await.json();
+    assert!(init["result"]["capabilities"]["prompts"].is_object());
+
+    let list = server.rpc("/mcp", "prompts/list", json!({})).await.json();
+    let prompts = list["result"]["prompts"].as_array().unwrap();
+    let nit = prompts.iter().find(|p| p["name"] == "nit").unwrap();
+    assert!(
+        nit["description"].as_str().unwrap().contains("hand work"),
+        "{nit}"
+    );
+
+    // The skill itself: its instructions, without the frontmatter.
+    let asked = json!({ "name": "nit" });
+    let got = server.rpc("/mcp", "prompts/get", asked).await.json();
+    let message = &got["result"]["messages"][0];
+    assert_eq!(message["role"], "user");
+    let text = message["content"]["text"].as_str().unwrap();
+    assert!(text.starts_with("# Working with nit"), "{text}");
+
+    let asked = json!({ "name": "nope" });
+    let none = server.rpc("/mcp", "prompts/get", asked).await.json();
+    let why = none["error"]["message"].as_str().unwrap();
+    assert!(why.contains("unknown prompt `nope`: there is nit"), "{why}");
+}

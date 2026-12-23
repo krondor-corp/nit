@@ -1,5 +1,6 @@
 //! The MCP request handler: `initialize`, `ping`, `tools/list`,
-//! `tools/call`, and notifications.
+//! `tools/call`, nit's skills as `prompts/list` and `prompts/get`, and
+//! notifications.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -15,6 +16,7 @@ use nit_api::workers::WORKER_HEADER;
 use uuid::Uuid;
 
 use crate::server::procedures::{Caller, Ctx};
+use crate::skills::Skill;
 use crate::state::AppState;
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -51,6 +53,12 @@ pub async fn handler(
                 Err((code, message)) => JsonRpcResponse::err(id, code, message),
             }
         }
+        // Skills as prompts: a harness lists them as slash commands.
+        "prompts/list" => JsonRpcResponse::ok(id, prompts_list()),
+        "prompts/get" => match prompts_get(&req.params) {
+            Ok(result) => JsonRpcResponse::ok(id, result),
+            Err((code, message)) => JsonRpcResponse::err(id, code, message),
+        },
         _ => JsonRpcResponse::err(
             id,
             METHOD_NOT_FOUND,
@@ -64,7 +72,7 @@ fn initialize() -> Value {
     json!({
         "protocolVersion": PROTOCOL_VERSION,
         "serverInfo": { "name": SERVER_NAME, "version": SERVER_VERSION },
-        "capabilities": { "tools": {} },
+        "capabilities": { "tools": {}, "prompts": {} },
     })
 }
 
@@ -82,4 +90,37 @@ async fn tools_call(
         .cloned()
         .unwrap_or_else(|| json!({}));
     mcp.call(name, ctx, args).await
+}
+
+/// Every skill nit ships, as a prompt.
+fn prompts_list() -> Value {
+    let prompts: Vec<Value> = Skill::builtin()
+        .iter()
+        .map(|skill| json!({ "name": skill.name(), "description": skill.description() }))
+        .collect();
+    json!({ "prompts": prompts })
+}
+
+/// One skill as a prompt. It takes no arguments and is the instructions
+/// alone, as one user message: the person says what they want in the
+/// conversation.
+fn prompts_get(params: &Value) -> Result<Value, (i32, String)> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or((INVALID_PARAMS, "missing prompt name".to_string()))?;
+    let skill = Skill::named(name).ok_or_else(|| {
+        let known: Vec<&str> = Skill::builtin().iter().map(Skill::name).collect();
+        (
+            INVALID_PARAMS,
+            format!("unknown prompt `{name}`: there is {}", known.join(", ")),
+        )
+    })?;
+    Ok(json!({
+        "description": skill.description(),
+        "messages": [{
+            "role": "user",
+            "content": { "type": "text", "text": skill.body() },
+        }],
+    }))
 }

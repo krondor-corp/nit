@@ -416,6 +416,18 @@ nit config prompt reset     # back to the one nit ships
 A worker keeps the system prompt it started with. The task itself (your
 prompt, or a Linear issue and its documents) is given after it.
 
+### Skills
+
+Beside the prompt, nit ships **skills**: guides in the
+[Agent Skills](https://agentskills.io) format that teach an agent one
+kind of work with nit. They are `skills/<name>/SKILL.md` in this repo,
+compiled into the daemon, and offered over nit's MCP server as prompts,
+so a harness connected to nit lists them as slash commands with nothing
+installed (in Claude Code, `/mcp__nit__nit`). `nit` is the first: how to
+see what nit is doing, hand work to a worker by filing the issue its
+rule takes, answer threads, and, for a standing worker, schedule itself.
+A skill that names a tool nit does not have fails the tests.
+
 ## Linear
 
 nit reads issues from Linear, and the documents they link to. A Linear

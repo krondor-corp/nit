@@ -28,6 +28,10 @@ cargo run -p nit -- <args>
   foundation; a subject (`repos`, `worktrees`, `linear`) owns its model,
   queries and side effects; `server/` delivers them and never the other
   way round.
+- `skills/<name>/SKILL.md` — what nit teaches the agents connected to
+  it: compiled into the daemon (`nit-server/src/skills.rs`) and served
+  as MCP prompts. A new tool an agent should know how to use is written
+  up there.
 - `crates/nit-web` — the web app (Yew, its own workspace), built by
   Trunk (`make web`) and embedded by the daemon; `nit web` opens it.
 

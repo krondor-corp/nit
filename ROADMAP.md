@@ -126,6 +126,15 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   `nit schedule`. The config's schedules stay, and keep their
   names. This is the first of what the account sets to be kept by the
   daemon and not the file: more of the config is expected to follow it.
+- **nit ships skills, served as MCP prompts** (2026-12-22): a skill is
+  `skills/<name>/SKILL.md` at the repo's root, in the Agent Skills
+  format, compiled into the daemon and offered on `/mcp` as
+  `prompts/list` and `prompts/get`, which a harness shows as slash
+  commands. It is how an agent that works with nit learns to, in a
+  session nit started or not, without a file being installed. The
+  system prompt stays what a worker must do; a skill is how to do one
+  kind of thing well. The account's own skills are not yet: they wait
+  on where the account's settings are kept (the database).
 - **A worker keeps to its own profile** (2026-12-11, KRO-354): its
   project is its repo's (the one in its issue's team, where the repo
   has several). It files there when it names no project, may name

@@ -35,6 +35,7 @@ pub mod runtime;
 pub mod scheduler;
 pub mod schedules;
 pub mod server;
+pub mod skills;
 pub mod state;
 pub mod steps;
 pub mod tasks;
