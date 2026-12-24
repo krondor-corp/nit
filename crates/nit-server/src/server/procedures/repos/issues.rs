@@ -22,7 +22,8 @@ impl Procedure for RepoIssues {
          says what pickup would do with it: a rule takes it (which, for which agent), it is \
          blocked, nit already tracks a worktree for it, no rule matches, or it is not \
          unstarted and so never picked up. Also the project's pickup rules, each by its name \
-         (`rule` on issue_new takes it), in the order they are tried. A project whose repo is \
+         (`rule` on issue_new takes it), in the order they are tried. `repo` may be a \
+         profile's home, where a project's issues are worked there. A project whose repo is \
          not on this machine says so in `away`: its issues are filed, never spawned for. One \
          Linear can't be read for says why in `error`."
     }

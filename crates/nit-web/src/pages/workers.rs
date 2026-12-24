@@ -102,6 +102,9 @@ fn card(worker: &WorktreeInfo, inbox: &InboxOutput) -> Html {
                             <span class="muted">{ format!(" · {}", time::ago(&commit.at)) }</span>
                         </>
                     },
+                    None if worker.home_of.is_some() => html! {
+                        <span class="muted">{ "in its profile's home" }</span>
+                    },
                     None => html! { <span class="muted">{ "no commits yet" }</span> },
                 } }
             </div>

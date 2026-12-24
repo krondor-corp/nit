@@ -16,7 +16,8 @@ pub struct IssueGet {
     pub issue: Option<String>,
     /// A directory in a checkout on the daemon's machine. The issue is
     /// the one nit recorded for that worktree, else the one its branch's
-    /// name contains.
+    /// name contains. A profile's home is no one issue's: there it is the
+    /// calling worker's own, and refused for anyone else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// The Linear profile the issue is in. Needed only where more than

@@ -23,7 +23,8 @@ impl Procedure for WorktreeLs {
          exited), where it is, and for a worker its agent, what the agent last reported doing \
          (working, idle, waiting on a person), the last step it took, and its multiplexer \
          session. A failed one \
-         carries the phase that failed and what was said."
+         carries the phase that failed and what was said. One with `home_of` is no worktree: \
+         its worker sits in that profile's home, and `branch` is its name there."
     }
 
     fn input_schema() -> Value {
@@ -67,7 +68,7 @@ impl Procedure for WorktreeLs {
 /// What a worker's branch last added: shown with it, so read when
 /// workers are listed. Nothing when it can't be read.
 async fn last_commit(worktree: &Worktree, ctx: &Ctx<'_>) -> Option<CommitInfo> {
-    if worktree.standing_for().is_some() {
+    if worktree.home_of().is_some() {
         return None;
     }
     let dir = worktree.path()?.to_path_buf();

@@ -17,7 +17,8 @@ impl Procedure for WorktreeRm {
     fn description() -> &'static str {
         "Removes a worktree nit tracks: ends its agent's session and revokes its key if it has \
          them, and removes the worktree. The branch is kept. A worktree with uncommitted or \
-         untracked changes is refused unless `force`."
+         untracked changes is refused unless `force`. A worker in a profile's home is ended and \
+         forgotten; the home, and all in it, stays, forced or not."
     }
 
     fn input_schema() -> Value {

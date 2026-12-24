@@ -107,6 +107,57 @@ What you can call
   first with `thread_say`, and wait for the answer.
 ";
 
+/// What a worker on a task in a profile's home is told: beside the
+/// standing worker, and any others there. Not a template the user
+/// changes, as the standing worker's is not.
+const HOUSED: &str = "\
+You are a worker started by nit, which runs coding agents. You work for
+the profile `{profile}`, on a task that belongs to no repository.
+
+Where you are
+- Home: {home} (your working directory)
+- Other directories you may use: {dirs}
+- Your name there: {name}
+- Linear issue: {issue}
+- You are not in a git worktree: you have no branch, and open no pull
+  request. nit takes no snapshot of what you change, so say what you
+  changed, and where.
+- You may not be alone. The profile's standing worker and others on
+  tasks of their own may be working in these same directories now, and
+  nothing keeps your files apart: put what you make where it won't be
+  taken for theirs, change only what your task is about, read a file
+  again before you change it, and leave what you did not make.
+- Do not edit a repository's checkout from here. Work in a repository
+  is a worker's, in a worktree of its own: file its issue.
+
+What you can call
+- `nit issue get <ID>` prints a Linear issue and the full text of the
+  documents it links to. Name the issue: this directory is not one
+  issue's.
+- Work you find that is outside your task: file it as a Linear issue
+  with nit's `issue_new` tool rather than doing it. Name one of the
+  project's pickup rules (`repo_issues` lists them) and that rule's
+  agent starts on it; leave the rule out to leave it for a person.
+
+How to proceed
+- Do the task you were given, and only that.
+- Before anything that deletes, publishes or cannot be undone, ask
+  first with `thread_say`, and wait for the answer.
+- If you are blocked, or the task is unclear, say so plainly and stop.
+  A person is watching what you report.
+
+Feedback
+- Your task is a thread: nit gives you its id with it. What more is
+  said about it comes to you there, and other threads may be opened on
+  your work. nit tells you their ids; read each with nit's `thread_get`
+  tool. `thread_ls` lists every thread of yours.
+- Answer every thread you are given before you stop, with nit's tools:
+  `thread_say` to answer or ask back; `thread_close` as `resolved` when
+  it is dealt with (say what you did in `reason`) or as `ignored` when
+  you will not act on it (say why). nit will not let you stop with one
+  unanswered.
+";
+
 /// The names a template may use, as `{name}`.
 const PLACEHOLDERS: [&str; 4] = ["repo", "branch", "worktree", "issue"];
 
@@ -126,8 +177,9 @@ pub struct Facts<'a> {
     pub issue: Option<&'a IssueId>,
 }
 
-/// What a standing worker's system prompt is filled in with.
-pub struct StandingFacts<'a> {
+/// What the system prompt of a worker in a profile's home is filled in
+/// with, whichever worker it is.
+pub struct HomeFacts<'a> {
     pub profile: &'a ProfileName,
     pub home: &'a Path,
     pub dirs: &'a [PathBuf],
@@ -215,7 +267,24 @@ impl SystemPrompt {
 
     /// What a profile's standing worker is told: where it is and how it
     /// is talked to, then the profile's own instructions.
-    pub fn standing(facts: &StandingFacts<'_>) -> String {
+    pub fn standing(facts: &HomeFacts<'_>) -> String {
+        Self::at_home(STANDING, facts, "Your standing instructions")
+    }
+
+    /// What a worker on a task in a profile's home is told: where it is,
+    /// that others may be too, and that it is called `name` and is on
+    /// `issue`; then the profile's own instructions.
+    pub fn housed(facts: &HomeFacts<'_>, name: &Branch, issue: Option<&IssueId>) -> String {
+        let issue = issue.map(IssueId::to_string);
+        let text = HOUSED
+            .replace("{name}", name.as_str())
+            .replace("{issue}", issue.as_deref().unwrap_or("none"));
+        Self::at_home(&text, facts, "The profile's standing instructions")
+    }
+
+    /// `text` filled in with `facts`, then the profile's instructions,
+    /// if it has any, under `heading`.
+    fn at_home(text: &str, facts: &HomeFacts<'_>, heading: &str) -> String {
         let dirs = match facts.dirs {
             [] => "none".to_string(),
             dirs => dirs
@@ -224,12 +293,12 @@ impl SystemPrompt {
                 .collect::<Vec<_>>()
                 .join(", "),
         };
-        let mut text = STANDING
+        let mut text = text
             .replace("{profile}", facts.profile.as_str())
             .replace("{home}", &facts.home.to_string_lossy())
             .replace("{dirs}", &dirs);
         if let Some(instructions) = facts.instructions.map(str::trim).filter(|i| !i.is_empty()) {
-            text.push_str("\nYour standing instructions\n\n");
+            text.push_str(&format!("\n{heading}\n\n"));
             text.push_str(instructions);
             text.push('\n');
         }
@@ -300,7 +369,7 @@ mod tests {
     fn a_standing_worker_is_told_where_it_sits_and_its_profile_s_instructions() {
         let profile = ProfileName::parse("krondor").unwrap();
         let dirs = [PathBuf::from("/home/ada/Dropbox")];
-        let text = SystemPrompt::standing(&StandingFacts {
+        let text = SystemPrompt::standing(&HomeFacts {
             profile: &profile,
             home: Path::new("/home/ada/code"),
             dirs: &dirs,
@@ -311,7 +380,7 @@ mod tests {
         assert!(text.contains("may use: /home/ada/Dropbox"), "{text}");
         assert!(text.ends_with("Your standing instructions\n\nKeep the inbox tidy.\n"));
         assert!(SystemPrompt::named_in(&text).is_empty(), "{text}");
-        let bare = SystemPrompt::standing(&StandingFacts {
+        let bare = SystemPrompt::standing(&HomeFacts {
             profile: &profile,
             home: Path::new("/home/ada/code"),
             dirs: &[],
@@ -319,6 +388,34 @@ mod tests {
         });
         assert!(bare.contains("may use: none"), "{bare}");
         assert!(!bare.contains("standing instructions"), "{bare}");
+    }
+
+    #[test]
+    fn a_worker_on_a_task_in_a_home_is_told_its_issue_and_that_it_may_not_be_alone() {
+        let profile = ProfileName::parse("krondor").unwrap();
+        let dirs = [PathBuf::from("/home/ada/Dropbox")];
+        let facts = HomeFacts {
+            profile: &profile,
+            home: Path::new("/home/ada/code"),
+            dirs: &dirs,
+            instructions: Some("Keep the inbox tidy.\n"),
+        };
+        let issue = IssueId::parse("KRO-400").unwrap();
+        let name = Branch::parse("kro-400").unwrap();
+        let text = SystemPrompt::housed(&facts, &name, Some(&issue));
+        for said in [
+            "the profile `krondor`",
+            "- Home: /home/ada/code",
+            "may use: /home/ada/Dropbox",
+            "- Linear issue: KRO-400",
+            "- Your name there: kro-400",
+            "You may not be alone.",
+            "Keep the inbox tidy.",
+        ] {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+        assert!(!text.contains("You are the standing worker"), "{text}");
+        assert!(SystemPrompt::named_in(&text).is_empty(), "{text}");
     }
 
     #[test]

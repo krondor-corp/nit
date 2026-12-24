@@ -13,7 +13,8 @@ its person.
 ## See what there is
 
 - `repo_ls`: the repositories nit knows, and each profile's home.
-- `worktree_ls`: the workers, each a worktree and the agent in it, with
+- `worktree_ls`: the workers, each a worktree (or a place in
+  a profile's home) and the agent in it, with
   its state (`starting`, `ready`, `running`, `failed`, `exited`),
   whether its agent is working, idle or waiting on someone, and what it
   is on.
@@ -41,6 +42,11 @@ session's. To start one, file the issue its rule takes:
 File with no `rule` for something to keep and not start. `issue_set`
 changes an issue's state, labels, assignee or priority; `issue_get` and
 `issue_ls` read them.
+
+Work that belongs to no repository can be a worker's too: a project may
+say its issues are worked in its profile's home. File for it the same
+way, by `project`. Its worker has no branch or pull request, and shares
+the home's files with whoever else is at work there.
 
 ## Threads
 

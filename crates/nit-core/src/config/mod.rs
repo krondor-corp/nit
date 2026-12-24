@@ -102,7 +102,7 @@ pub use repo::RepoConfig;
 use repo::RepoEntry;
 pub use schedule::{Cron, Minute, Prompt, Schedule};
 
-pub use system_prompt::{Facts, StandingFacts, SystemPrompt, SystemPromptError};
+pub use system_prompt::{Facts, HomeFacts, SystemPrompt, SystemPromptError};
 pub use template::TEMPLATE;
 pub use transcript::{Transcribed, TranscriptError, Usage};
 
@@ -149,6 +149,11 @@ pub enum ConfigError {
          [projects] ({path})"
     )]
     Unplaced { repo: RepoName, path: PathBuf },
+    #[error(
+        "no project is worked in the home of the profile `{profile}`: say `home = true` in one \
+         of its projects ({path})"
+    )]
+    Workless { profile: ProfileName, path: PathBuf },
     #[error("the repo `{repo}` has more than one project ({known}): name one ({path})")]
     SeveralProjects {
         repo: RepoName,
@@ -497,17 +502,36 @@ impl Config {
             let entry = &file.profiles[profile.name()];
             for (repo, spawn) in &entry.spawn {
                 let project = spawn
-                    .check(repo, profile, &own[profile.name()])
+                    .check(repo, profile, &own[profile.name()], &|name| {
+                        repos.contains_key(name)
+                    })
                     .map_err(&invalid)?;
                 if let Some(other) = projects.get(&project.name) {
                     return Err(invalid(format!(
-                        "profiles.{}.spawn.{repo}: the profile `{}` has the repo `{repo}` \
-                         already: a repo is one profile's",
+                        "profiles.{}.spawn.{repo}: the profile `{}` has `{repo}` already: a \
+                         repo is one profile's, and so is a project's name",
                         profile.name(),
                         other.profile.name()
                     )));
                 }
                 projects.insert(project.name.clone(), project);
+            }
+        }
+        // A home is no repo to name: a project says it is worked in its
+        // own profile's with `home`, and never in another's.
+        for project in projects.values().filter(|p| p.home().is_none()) {
+            let home = profiles
+                .iter()
+                .filter_map(Profile::home)
+                .find(|home| project.repo.as_ref() == Some(home.place()));
+            if let Some(home) = home {
+                return Err(invalid(format!(
+                    "the project `{}` names the repo `{place}`, which is the home of the \
+                     profile `{place}`: only a project of that profile is worked there, and it \
+                     says so with `home = true`",
+                    project.name,
+                    place = home.place()
+                )));
             }
         }
         Ok(Self {
@@ -576,7 +600,8 @@ impl Config {
             })
     }
 
-    /// The projects whose issues are worked in `repo`.
+    /// The projects whose issues are worked in `repo`: a repo, or a
+    /// profile's home, by its place's name.
     pub fn projects_in(&self, repo: &RepoName) -> Vec<&Project> {
         self.projects
             .values()
@@ -590,9 +615,15 @@ impl Config {
     pub fn project_in(&self, repo: &RepoName) -> Result<&Project, ConfigError> {
         match self.projects_in(repo).as_slice() {
             [one] => Ok(one),
-            [] => Err(ConfigError::Unplaced {
-                repo: repo.clone(),
-                path: self.path.clone(),
+            [] => Err(match self.home_at(repo) {
+                Some(profile) => ConfigError::Workless {
+                    profile: profile.name().clone(),
+                    path: self.path.clone(),
+                },
+                None => ConfigError::Unplaced {
+                    repo: repo.clone(),
+                    path: self.path.clone(),
+                },
             }),
             several => Err(ConfigError::SeveralProjects {
                 repo: repo.clone(),
@@ -687,8 +718,8 @@ impl Config {
 
     /// The agent a spawn in `repo` runs when it names none. The nearest
     /// that is set wins: the repo's, its profile's, then the machine's
-    /// default. A profile's home is a place of its own: its standing
-    /// worker runs the profile's.
+    /// default. A profile's home is a place of its own: its workers run
+    /// the profile's.
     pub fn agent_in(&self, repo: &RepoName) -> &AgentName {
         let repos = self.repos.get(repo).and_then(|r| r.agent.as_ref());
         let profile = || self.home_at(repo).or_else(|| self.profile_of(repo));
@@ -1497,6 +1528,71 @@ mod tests {
             shouted.contains("not a name a repo could have"),
             "{shouted}"
         );
+    }
+
+    /// A profile `k` with a home, for what follows to be worked in.
+    const HOUSED: &str = "[profiles.k]\nkey_file = \"/k\"\nteam = \"KRO\"\nhome = \"/h\"\n";
+
+    #[test]
+    fn a_project_s_issues_may_be_worked_in_its_profile_s_home_with_its_rules_found_as_any() {
+        let bot = "[rules.bot]\nagent = \"claude\"\nlabels = [\"bot\"]\n";
+        let config = parse(&format!(
+            "{}pickup = [\"bot\"]\n{bot}\
+             [projects.jobs]\nlinear_project = \"job-search\"\nhome = true\n\
+             [projects.app]\nrepo = \"app\"\n",
+            HOUSED
+        ))
+        .unwrap();
+        let jobs = config.project(&project("jobs")).unwrap();
+        assert_eq!(jobs.home().unwrap().path(), Path::new("/h"));
+        assert_eq!(names(&jobs.pickup), ["bot"]);
+        // The home is the place it is found by, as a repo's is.
+        assert_eq!(config.project_in(&repo("k")).unwrap().name, jobs.name);
+        assert!(config.project(&project("app")).unwrap().home().is_none());
+
+        // The same, where the profile says its rules and repos itself.
+        let config = parse(&format!(
+            "{HOUSED}[[profiles.k.rules]]\nname = \"bot\"\nlabels = [\"bot\"]\n\
+             [profiles.k.spawn]\napp = {{}}\n\
+             jobs = {{ linear_project = \"job-search\", home = true }}\n"
+        ))
+        .unwrap();
+        let jobs = config.project(&project("jobs")).unwrap();
+        assert_eq!(jobs.home().unwrap().path(), Path::new("/h"));
+        assert_eq!(jobs.linear_project.as_deref(), Some("job-search"));
+        assert_eq!(names(&jobs.pickup), ["bot"]);
+        assert!(config.project(&project("app")).unwrap().home().is_none());
+    }
+
+    #[test]
+    fn work_in_a_home_that_can_t_be_is_refused_saying_why() {
+        let said = |text: &str| parse(text).unwrap_err().to_string();
+        let both = said(&format!(
+            "{HOUSED}[projects.jobs]\nrepo = \"app\"\nhome = true\n"
+        ));
+        assert!(both.contains("not both"), "{both}");
+        let homeless = "[profiles.k]\nkey_file = \"/k\"\nteam = \"KRO\"\n";
+        let none = said(&format!("{homeless}[projects.jobs]\nhome = true\n"));
+        assert!(none.contains("the profile `k` has none"), "{none}");
+        let none = said(&format!(
+            "{homeless}[profiles.k.spawn]\njobs = {{ home = true }}\n"
+        ));
+        assert!(none.contains("profiles.k.spawn.jobs"), "{none}");
+        assert!(none.contains("the profile `k` has none"), "{none}");
+        let taken = said(&format!(
+            "{HOUSED}[profiles.k.spawn]\napp = {{ home = true }}\n\
+             [repos.app]\nbase = \"origin/main\"\n"
+        ));
+        assert!(taken.contains("there is a repo `app`"), "{taken}");
+        // A home is not a repo to name, least of all another profile's.
+        let named = said(&format!(
+            "{HOUSED}[profiles.w]\nkey_file = \"/w\"\nteam = \"WEB\"\n\
+             [projects.jobs]\nprofile = \"w\"\nrepo = \"k\"\n"
+        ));
+        assert!(named.contains("the home of the profile `k`"), "{named}");
+        let workless = parse(HOUSED).unwrap();
+        let workless = workless.project_in(&repo("k")).unwrap_err();
+        assert!(workless.to_string().contains("home = true"), "{workless}");
     }
 
     #[test]

@@ -7,10 +7,11 @@ use tokio::task::spawn_blocking;
 use nit_api::threads::Author;
 use nit_api::workers::PrMode;
 use nit_api::worktrees::{Phase, WorktreeInfo};
+use nit_core::config::Home;
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
 use crate::linear::{Document, Issue};
-use crate::repos::Repo;
+use crate::repos::{Declarations, Repo};
 use crate::server::procedures::linear::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::tasks::StartIssue;
@@ -30,6 +31,10 @@ impl Procedure for WorkerSpawn {
          `running` or `failed`. A branch has at most one worker, which lasts until it is \
          removed: a spawn on a branch whose worker's session ended resumes that session, \
          with `prompt`. \
+         `repo` may be a profile's home (repo_ls: one with `home_of`), for work that belongs to \
+         no repo: the agent is started in that directory, with no worktree, branch or PR, beside \
+         whoever else is at work there, and `branch` is the worker's name (the issue's id, if \
+         left out). \
          `agent` picks one of the agents configured on the server's machine."
     }
 
@@ -39,7 +44,8 @@ impl Procedure for WorkerSpawn {
 
     async fn run(self, ctx: &Ctx<'_>) -> Result<WorktreeInfo, ProcedureError> {
         let db = &ctx.state.db;
-        let repo = Repo::checkout_named(&RepoName::parse(&self.repo)?, db).await?;
+        let repo = place(&self, ctx).await?;
+        let in_home = repo.home_of().is_some();
         let parent = match &self.parent {
             Some(branch) => {
                 Some(Worktree::tracked(repo.name(), &Branch::parse(branch)?, db).await?)
@@ -77,8 +83,9 @@ impl Procedure for WorkerSpawn {
                 branch = Some(tracked.branch().clone());
             }
             if branch.is_none() {
-                // Linear's name for it, else the id itself.
-                let named = issue.branch_name.clone();
+                // Linear's name for it, else the id itself; in a home,
+                // which has no branches, always the id.
+                let named = issue.branch_name.clone().filter(|_| !in_home);
                 let named = named.unwrap_or_else(|| issue.id.to_string().to_lowercase());
                 branch = Some(Branch::parse(&named)?);
             }
@@ -90,6 +97,13 @@ impl Procedure for WorkerSpawn {
                 "give `branch`, or an `issue` to take it from".to_string(),
             ));
         };
+        if in_home && branch == Home::standing() {
+            return Err(ProcedureError::InvalidParams(format!(
+                "`{branch}` is the standing worker of `{}`, which is started by saying something \
+                 to it: give this one another name",
+                repo.name()
+            )));
+        }
 
         // A worktree nit already tracks for the branch is used; its
         // setup is not run again.
@@ -128,6 +142,8 @@ impl Procedure for WorkerSpawn {
                     issue: issue_id.as_ref(),
                 };
                 match Worktree::create(&new, db).await {
+                    // A home is there already: straight to the session.
+                    Ok(made) if in_home => (made, Phase::Session),
                     Ok(made) => (made, Phase::Worktree),
                     // Another spawn of the branch got there first.
                     Err(WorktreeError::Taken { repo, branch }) => {
@@ -162,9 +178,39 @@ impl Procedure for WorkerSpawn {
     }
 }
 
+/// Where `spawn`'s worker is to work: a checkout, or a profile's home,
+/// there and as the config has it now.
+async fn place(spawn: &WorkerSpawn, ctx: &Ctx<'_>) -> Result<Repo, ProcedureError> {
+    let db = &ctx.state.db;
+    let repo = Repo::named(&RepoName::parse(&spawn.repo)?, db).await?;
+    let Some(profile) = repo.home_of() else {
+        return Ok(repo);
+    };
+    if spawn.base.is_some() {
+        return Err(ProcedureError::InvalidParams(format!(
+            "base: `{}` is a profile's home, with no branches: there is nothing to fork from",
+            repo.name()
+        )));
+    }
+    let config = ctx.state.config().await.map_err(ProcedureError::failed)?;
+    let home = config
+        .profile(profile)
+        .map_err(ProcedureError::failed)?
+        .home()
+        .ok_or_else(|| {
+            ProcedureError::Failed(format!(
+                "the profile `{profile}` has no `home` in the config any more: nothing is \
+                 started there"
+            ))
+        })?;
+    Declarations::open(profile, home, db)
+        .await
+        .map_err(ProcedureError::Failed)
+}
+
 /// What a worker is told as it starts: its task thread is opened with
 /// `text`, said by `author`; the agent is given that, then `aside`, then
-/// what nit says of the thread and of its PR.
+/// what nit says of the thread and, in a worktree, of its PR.
 pub(super) struct Task<'a> {
     pub text: &'a str,
     pub author: Author,
@@ -194,11 +240,11 @@ pub(super) async fn start(
                 if let Some(aside) = &task.aside {
                     prompt.push_str(&format!("\n\n{aside}"));
                 }
-                prompt.push_str(&format!(
-                    "\n\n{}\n\n{}",
-                    task_line(&thread),
-                    pr_line(pr_mode)
-                ));
+                prompt.push_str(&format!("\n\n{}", task_line(&thread)));
+                // In a home there is no branch to open one for.
+                if worktree.home_of().is_none() {
+                    prompt.push_str(&format!("\n\n{}", pr_line(pr_mode)));
+                }
                 (Some(prompt), Some(thread))
             }
             None => (None, None),

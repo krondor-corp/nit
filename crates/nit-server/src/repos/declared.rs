@@ -16,8 +16,8 @@
 //! repos by the profile's name: its directory is made if nothing is
 //! there, and its standing worker recorded, ready to be said something.
 //! Nothing else is ever written there. A home out of the config is kept
-//! while its standing worker is: remove that (`nit wt rm <profile>
-//! home`) and it is forgotten.
+//! while any worker in it is: remove its standing worker (`nit wt rm
+//! <profile> home`) and the others, and it is forgotten.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -193,16 +193,23 @@ impl Declarations {
         home: &Home,
         db: &Database,
     ) -> Result<Worktree, String> {
+        let place = Self::open(profile, home, db).await?;
+        Worktree::stand(&place, db).await.map_err(|e| e.to_string())
+    }
+
+    /// Know `profile`'s `home`, its directory made if nothing is at its
+    /// path: what a worker beside the standing one is started in. A
+    /// refusal says why.
+    pub async fn open(profile: &ProfileName, home: &Home, db: &Database) -> Result<Repo, String> {
         let path = home.path().to_path_buf();
         let made = spawn_blocking(move || match path.is_dir() {
             true => Ok(()),
             false => fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display())),
         });
         made.await.map_err(|e| e.to_string())??;
-        let place = Repo::house(home.place(), profile, home.path(), db)
+        Repo::house(home.place(), profile, home.path(), db)
             .await
-            .map_err(|e| e.to_string())?;
-        Worktree::stand(&place, db).await.map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())
     }
 
     async fn clone(

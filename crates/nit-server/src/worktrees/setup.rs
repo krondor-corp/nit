@@ -318,9 +318,9 @@ impl Worktree {
             }
         };
 
-        // A standing worker is told who it is, and given its profile's
+        // A worker in a home is told whose it is, and given its profile's
         // other directories, as the config says now.
-        let home = match self.standing_for() {
+        let home = match self.home_of() {
             Some(profile) => match state.config().await {
                 Ok(config) => config.profile(profile).ok().and_then(|p| p.home().cloned()),
                 Err(e) => return self.fail(&e.to_string(), db).await,
@@ -356,8 +356,8 @@ impl Worktree {
     }
 
     /// Take this worktree down: its agent's session if it has one, the
-    /// worktree, its row. (A standing worker's session and row: its
-    /// directory is its profile's home, and stays.) The branch is kept. A worktree with changes in
+    /// worktree, its row. (In a home, its session and row: the directory
+    /// is its profile's, and stays, forced or not.) The branch is kept. A worktree with changes in
     /// it is refused unless `force`, and then nothing has been removed
     /// but the session. One still being set up is refused too, unless
     /// `force`: a setup that hangs, or that nothing is running any more,
@@ -390,9 +390,9 @@ impl Worktree {
         }
         // Its session is over: its transcript is kept.
         Transcript::keep(&mut self.clone(), state).await;
-        // A standing worker's directory is its profile's home: never
-        // nit's to remove, and no worktree of anything.
-        if self.path().is_some() && self.standing_for().is_none() {
+        // nit never removes a home, whichever worker in it ends: it is
+        // the profile's own directory, and no worktree of anything.
+        if self.path().is_some() && self.home_of().is_none() {
             let root = self.repo_path().to_path_buf();
             let branch = self.branch().clone();
             let removed = spawn_blocking(move || {

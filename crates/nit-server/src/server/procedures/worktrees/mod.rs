@@ -19,6 +19,7 @@ impl From<&Worktree> for WorktreeInfo {
             id: worktree.id().to_string(),
             repo: worktree.repo().to_string(),
             branch: worktree.branch().to_string(),
+            home_of: worktree.home_of().map(ToString::to_string),
             base: worktree.base().map(str::to_string),
             parent: worktree.parent().map(ToString::to_string),
             issue: worktree.issue().map(ToString::to_string),

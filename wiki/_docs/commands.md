@@ -9,7 +9,7 @@ date: 2026-12-05
 | Command | What |
 |---|---|
 | `nit` / `nit tui` | the terminal UI |
-| `nit spawn <repo> [branch] [prompt]` | start a worker: `--agent`, `--issue`, `--draft`, `--base` |
+| `nit spawn <repo> [branch] [prompt]` | start a worker: `--agent`, `--issue`, `--draft`, `--base`; in a profile's home, `nit spawn <profile> [name] [prompt]` |
 | `nit worker ls` / `watch` / `send` / `rm` | the workers: list, follow what one does, say something in a task thread, remove |
 | `nit wt create` / `ls` / `path` / `rm` | worktrees with no agent |
 | `nit repo ls` / `issues` / `prune` | the repos the config declares; `prune` clears removed workers' snapshots |

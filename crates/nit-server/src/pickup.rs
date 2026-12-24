@@ -60,7 +60,8 @@ pub struct Considered {
 #[derive(Debug, Clone)]
 pub struct Surveyed {
     pub project: ProjectName,
-    /// The repo its issues are worked in, if it names one.
+    /// Where its issues are worked: the repo it names, or its profile's
+    /// home. `None` if it only files.
     pub repo: Option<RepoName>,
     /// Why its issues are not worked on this machine, if they aren't.
     pub away: Option<String>,
@@ -112,9 +113,10 @@ impl Surveyed {
         let found = Repo::find_by_name(repo, &state.db)
             .await
             .map_err(|e| e.to_string())?;
-        Ok(found
-            .is_none()
-            .then(|| format!("its repo `{repo}` is not on this machine (`nit repo ls`)")))
+        Ok(found.is_none().then(|| match project.home() {
+            Some(_) => format!("its profile's home, `{repo}`, is not known here (`nit repo ls`)"),
+            None => format!("its repo `{repo}` is not on this machine (`nit repo ls`)"),
+        }))
     }
 
     /// Look at `project`: its issues in these `states`, in board order,
@@ -169,7 +171,7 @@ impl Surveyed {
     }
 }
 
-/// An issue a worker was started on.
+/// An issue a worker was started on, in a repo or a home.
 #[derive(Debug, Clone)]
 pub struct Started {
     pub repo: RepoName,
@@ -294,7 +296,7 @@ impl Survey {
         acted
     }
 
-    /// Start `agent` on `issue` in `repo`. The spawn moves the issue to
+    /// Start `agent` on `issue` in `repo` (or a home). The spawn moves the issue to
     /// started.
     async fn start(
         repo: &RepoName,

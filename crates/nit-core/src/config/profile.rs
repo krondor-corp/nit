@@ -45,7 +45,8 @@
 //!
 //! A repo's entry under `spawn` says where its issues are in Linear: it is
 //! read as a project of the repo's name (see `project`). A repo is one
-//! profile's.
+//! profile's. An entry with `home = true` is no repo's: its issues are
+//! worked in the profile's home, by workers beside the standing one.
 //!
 //! The older way to say the same is still read: rules under `[rules]`, a
 //! profile's `pickup` listing them, and `[projects.<name>]`. A profile
@@ -126,7 +127,8 @@ pub struct Profile {
     pub(super) home: Option<Home>,
 }
 
-/// Where a profile's standing worker sits, and what it is given.
+/// Where a profile's standing worker sits, and any on work that belongs
+/// to no repo, and what they are given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Home {
     /// What nit calls the place, beside the repos: the profile's name.
@@ -166,12 +168,12 @@ impl Home {
         &self.place
     }
 
-    /// The directory its standing worker's session runs in.
+    /// The directory its workers' sessions run in.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// The other directories its standing worker may use.
+    /// The other directories its workers may use.
     pub fn dirs(&self) -> &[PathBuf] {
         &self.dirs
     }

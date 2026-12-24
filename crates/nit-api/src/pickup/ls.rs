@@ -47,7 +47,8 @@ pub enum PickupDecision {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickupProject {
     pub project: String,
-    /// The repo its issues are worked in, if it names one.
+    /// The repo its issues are worked in, if it names one; or its
+    /// profile's home, by the profile's name, if they are worked there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
     /// Why its issues are not worked on this machine, if they aren't: it

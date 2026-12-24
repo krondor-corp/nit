@@ -15,7 +15,8 @@ use crate::tasks::{config, worker_name, Task};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartIssue {
-    /// The repo it is worked in.
+    /// The repo it is worked in, or the profile's home, by its place's
+    /// name.
     pub repo: RepoName,
     pub issue: IssueId,
 }

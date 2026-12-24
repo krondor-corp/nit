@@ -36,7 +36,7 @@ impl Procedure for WorktreeDiff {
         let from = self.from.as_deref().map(CommitId::parse).transpose()?;
         let to = self.to.as_deref().map(CommitId::parse).transpose()?;
         let worktree = Worktree::tracked(&repo, &branch, &ctx.state.db).await?;
-        if worktree.standing_for().is_some() {
+        if worktree.home_of().is_some() {
             return Err(RepoError::Home(repo).into());
         }
         let Some(dir) = worktree.path().map(Path::to_path_buf) else {

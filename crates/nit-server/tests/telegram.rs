@@ -487,3 +487,37 @@ async fn one_profile_s_broken_bot_does_not_hold_up_another_s() {
     }
     assert_eq!(said(&telegram, 1).await, [(ADA, "from bea".to_string())]);
 }
+
+#[tokio::test]
+async fn others_at_work_in_the_home_are_not_who_the_bot_speaks_for_or_to() {
+    let (server, telegram) = with_a_bot().await;
+    server
+        .ok(
+            "worker_spawn",
+            json!({ "repo": "ada", "branch": "letters", "prompt": "Write." }),
+        )
+        .await;
+    let other = server.settled("ada", "letters").await;
+    let id = other["id"].as_str().unwrap();
+    let report = json!({ "worker": id, "activity": "working" });
+    server.ok("worker_report", report).await;
+    Listener::show_at_work(&server.state).await.unwrap();
+    assert!(telegram.typed.lock().unwrap().is_empty());
+
+    telegram.sent(1, ADA, "hello");
+    listen(&server).await;
+    let standing = running(&server).await;
+    let threads = threads(&server).await;
+    let sent: Vec<&Value> = threads
+        .iter()
+        .filter(|t| t["source"] == "telegram")
+        .collect();
+    assert_eq!(sent.len(), 1, "{threads:?}");
+    assert_eq!(sent[0]["worktree"], standing["id"], "{threads:?}");
+    // What the other says in its own thread is not sent to the chat.
+    let task = threads.iter().find(|t| t["worktree"] == id).unwrap();
+    let say = json!({ "thread": task["id"], "body": "Written." });
+    server.as_agent(id, "thread_say", say).await.unwrap();
+    send_again(&server).await;
+    assert!(telegram.said().is_empty(), "{:?}", telegram.said());
+}

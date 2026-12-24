@@ -172,6 +172,7 @@ mod tests {
             id: String::new(),
             repo: "app".to_string(),
             branch: "a".to_string(),
+            home_of: None,
             base: None,
             parent: None,
             issue: None,

@@ -29,7 +29,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, page: &StepsPage) {
         items.push(ListItem::new(Span::styled("  no steps yet", palette::DIM)));
     }
     let title = match app.worker() {
-        Some(worker) => tabs::title(&worker.branch, Tab::Steps),
+        Some(worker) => tabs::title(Some(worker), Tab::Steps),
         None => Line::raw(" no worker "),
     };
     let list = List::new(items)
