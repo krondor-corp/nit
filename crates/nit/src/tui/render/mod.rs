@@ -78,6 +78,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
     let reviewing = app
         .worker()
         .is_some_and(|worker| app.reviews.contains_key(&worker.id));
+    let in_home = app.worker().is_some_and(|worker| worker.home_of.is_some());
     let hint = match (&app.new_work, &app.page) {
         (Some(_), _) => "enter start or open · a agent · d draft · u reread · esc back · ? help",
         (None, Page::Workers) => {
@@ -96,7 +97,9 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
             _ => "enter changes · c reply · x resolve · i ignore · esc back · ? help",
         },
         (None, Page::Steps(_)) => match app.thread() {
+            Some(_) if in_home => "enter open · c reply · x resolve · tab threads · ? help",
             Some(_) => "enter open · c reply · x resolve · tab changes · ? help",
+            None if in_home => "c comment · G latest · o session · tab threads · ? help",
             None => "c comment · G latest · o session · tab changes · ? help",
         },
         (None, Page::Reviews(page)) => match page.open {

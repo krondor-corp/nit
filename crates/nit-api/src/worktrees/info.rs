@@ -14,8 +14,14 @@ pub struct WorktreeInfo {
     pub id: String,
     /// The registered repo's name.
     pub repo: String,
-    /// Its branch. With the repo, this is what names it.
+    /// Its branch. With the repo, this is what names it. A worker in a
+    /// profile's home has no branch: this is its name there.
     pub branch: String,
+    /// The profile whose home it sits in, if it is in no worktree: then
+    /// `repo` is that home's name, and it has no base, commits, diff or
+    /// PR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_of: Option<String>,
     /// What the branch was asked to fork from; unset means the repo's
     /// default.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -30,8 +30,9 @@ pub struct RepoInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trouble: Option<String>,
     /// The profile whose home it is, where its standing worker sits: a
-    /// place nit knows beside the repos, and no checkout. Nothing can be
-    /// spawned in it. Left out for a repo.
+    /// place nit knows beside the repos, and no checkout. A worker
+    /// spawned in it works in the directory itself, on no branch. Left
+    /// out for a repo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_of: Option<String>,
 }

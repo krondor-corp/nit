@@ -17,7 +17,7 @@ use nit_core::sh;
 
 use super::worktree::Worktree;
 use crate::state::AppState;
-use nit_core::config::{Facts, StandingFacts, SystemPrompt};
+use nit_core::config::{Facts, HomeFacts, SystemPrompt};
 
 pub(super) struct SessionFiles {
     /// Sourced by the session: the daemon's socket, the worker's id, and
@@ -38,8 +38,8 @@ impl SessionFiles {
         }
     }
 
-    /// Write both, for a session of `harness` that will run in `cwd`: a
-    /// standing worker's, with its profile's `home` as the config has it
+    /// Write both, for a session of `harness` that will run in `cwd`: for
+    /// a worker in a home, with its profile's `home` as the config has it
     /// now. The key is read now: a new one in its file is the next
     /// start's.
     pub(super) fn write(
@@ -50,7 +50,7 @@ impl SessionFiles {
         home: Option<&Home>,
         state: &AppState,
     ) -> Result<(), String> {
-        let prompt = match (worktree.standing_for(), home) {
+        let prompt = match (worktree.home_of(), home) {
             (Some(profile), Some(home)) => {
                 let instructions = match home.prompt_file() {
                     Some(file) => Some(
@@ -58,17 +58,21 @@ impl SessionFiles {
                     ),
                     None => None,
                 };
-                SystemPrompt::standing(&StandingFacts {
+                let facts = HomeFacts {
                     profile,
                     home: cwd,
                     dirs: home.dirs(),
                     instructions: instructions.as_deref(),
-                })
+                };
+                match worktree.standing_for() {
+                    Some(_) => SystemPrompt::standing(&facts),
+                    None => SystemPrompt::housed(&facts, worktree.branch(), worktree.issue()),
+                }
             }
             (Some(profile), None) => {
                 return Err(format!(
-                    "the profile `{profile}` has no `home` in the config any more: its standing \
-                     worker has nowhere to sit"
+                    "the profile `{profile}` has no `home` in the config any more: a worker there \
+                     has nowhere to sit"
                 ))
             }
             (None, _) => SystemPrompt::load(&state.paths.prompt_file())

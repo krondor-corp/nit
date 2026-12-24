@@ -95,6 +95,20 @@ async fn a_due_schedule_is_said_to_the_standing_worker_once_and_starts_it() {
 }
 
 #[tokio::test]
+async fn a_schedule_is_said_to_the_standing_worker_and_no_other_in_its_home() {
+    let server = Server::new().await;
+    scheduled(&server, "").await;
+    let standing = standing(&server).await;
+    let spawn = json!({ "repo": "ada", "branch": "letters" });
+    server.ok("worker_spawn", spawn).await;
+    server.settled("ada", "letters").await;
+    Run::due(at(21, 6, 0), &server.state).await;
+    let threads = threads(&server).await;
+    assert_eq!(threads.len(), 1, "{threads:?}");
+    assert_eq!(threads[0]["worktree"], standing.as_str(), "{threads:?}");
+}
+
+#[tokio::test]
 async fn with_a_bot_a_run_is_in_the_chat_s_thread_and_its_answer_goes_to_telegram() {
     let telegram = Telegram::start().await;
     let server = Server::with_telegram(&telegram.url).await;

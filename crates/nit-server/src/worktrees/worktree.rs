@@ -12,7 +12,7 @@ use uuid::Uuid;
 use nit_api::events::Change;
 use nit_api::workers::PrMode;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
-use nit_core::config::Home;
+use nit_core::config::{Home, STANDING};
 use nit_core::names::{AgentName, Branch, IssueId, ProfileName, RepoName};
 
 use super::run::AgentRun;
@@ -48,7 +48,7 @@ pub struct Worktree {
     id: DbUuid,
     repo: DbText<RepoName>,
     repo_path: String,
-    /// The profile whose standing worker it is; `None` for a worktree.
+    /// The profile whose home it sits in; `None` for a worktree.
     home_of: Option<DbText<ProfileName>>,
     branch: DbText<Branch>,
     base: Option<String>,
@@ -101,9 +101,11 @@ pub enum WorktreeError {
     Database(#[from] sqlx::Error),
 }
 
-/// A worktree to make.
+/// A worktree to make; or, where `repo` is a profile's home, a place in
+/// it for one more worker, with nothing to make.
 pub struct NewWorktree<'a> {
     pub repo: &'a Repo,
+    /// In a home, the worker's name: there are no branches there.
     pub branch: &'a Branch,
     /// What a new branch forks from: any ref. `None` is the repo's
     /// default.
@@ -172,13 +174,26 @@ impl Worktree {
         Path::new(&self.repo_path)
     }
 
-    /// The profile whose standing worker it is: it sits in the profile's
-    /// home, which is no checkout, so it has no base, diff or PR, and
-    /// its directory is never nit's to remove. `None` for a worktree.
-    pub fn standing_for(&self) -> Option<&ProfileName> {
+    /// The profile whose home it sits in, as its standing worker or as
+    /// one of any number beside it; `None` for a worktree.
+    ///
+    /// NOTE(canonical): this is what to ask before anything of git's. A
+    /// home is no checkout: a worker there has no base, diff, snapshot
+    /// or PR, and its directory is never nit's to remove. Whether it is
+    /// the one the profile is talked to through is
+    /// [`Worktree::standing_for`].
+    pub fn home_of(&self) -> Option<&ProfileName> {
         self.home_of.as_deref()
     }
 
+    /// The profile whose standing worker it is: the one worker in its
+    /// home that Telegram, schedules and the profile's own prompt are
+    /// for. `None` for any other in the home, and for a worktree.
+    pub fn standing_for(&self) -> Option<&ProfileName> {
+        self.home_of().filter(|_| self.branch.as_str() == STANDING)
+    }
+
+    /// Its branch; in a home, its name there.
     pub fn branch(&self) -> &Branch {
         &self.branch
     }
@@ -247,7 +262,7 @@ impl Worktree {
     }
 
     /// Every worktree with a worker whose PR is open, not found yet, or
-    /// merged: what the PR watch looks at. A standing worker has no PR. (A merged PR ends its worker;
+    /// merged: what the PR watch looks at. A worker in a home has no PR. (A merged PR ends its worker;
     /// one still here is one whose ending failed, to be tried again.)
     pub async fn ls_watched(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
@@ -394,26 +409,32 @@ impl Worktree {
         format!("{} {}", *self.repo, *self.branch)
     }
 
-    /// Record a new worktree, `starting`. A branch has one: of two
+    /// Record a new worktree, `starting`; in a home, which is there
+    /// already, `ready` to be given its agent. A branch has one: of two
     /// requests for the same branch, the second gets
     /// [`WorktreeError::Taken`]. The table's unique constraint decides,
     /// not a check made first.
     pub async fn create(new: &NewWorktree<'_>, db: &Database) -> Result<Self, WorktreeError> {
         let id = DbUuid::new();
         let now = Utc::now();
+        let (path, state, phase) = match new.repo.home_of() {
+            Some(_) => (Some(new.repo.path()), WorktreeState::Ready, None),
+            None => (None, WorktreeState::Starting, Some(Phase::Worktree)),
+        };
         let inserted = sqlx::query(
             r#"
-            INSERT INTO worktrees (id, repo_id, branch, base, issue, state, phase, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO worktrees (id, repo_id, branch, base, path, issue, state, phase, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(id)
         .bind(DbUuid::from(new.repo.id()))
         .bind(new.branch.as_str())
         .bind(new.base)
+        .bind(path.map(Path::to_string_lossy))
         .bind(new.issue.map(IssueId::to_string))
-        .bind(WorktreeState::Starting.as_str())
-        .bind(Phase::Worktree.as_str())
+        .bind(state.as_str())
+        .bind(phase.map(Phase::as_str))
         .bind(now)
         .bind(now)
         .execute(&**db)
@@ -531,9 +552,10 @@ impl Worktree {
     /// its agent in the middle of a turn.
     pub async fn ls_standing_at_work(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as(&format!(
-            "{SELECT} WHERE r.home_of IS NOT NULL \
+            "{SELECT} WHERE r.home_of IS NOT NULL AND w.branch = ? \
              AND (w.state = ? OR (w.state = ? AND s.activity = ?))"
         ))
+        .bind(STANDING)
         .bind(WorktreeState::Starting.as_str())
         .bind(WorktreeState::Running.as_str())
         .bind(Activity::Working.as_str())
@@ -578,9 +600,11 @@ impl Worktree {
             .await
     }
 
-    /// The worktree at `path`.
+    /// The worktree at `path`. A home is never one: any number of workers
+    /// may be in it, and its path says which of them no more than its
+    /// profile does.
     pub async fn find_by_path(path: &Path, db: &Database) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as(&format!("{SELECT} WHERE w.path = ?"))
+        sqlx::query_as(&format!("{SELECT} WHERE w.path = ? AND r.home_of IS NULL"))
             .bind(path.to_string_lossy().as_ref())
             .fetch_optional(&**db)
             .await

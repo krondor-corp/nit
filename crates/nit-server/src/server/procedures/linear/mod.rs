@@ -59,8 +59,11 @@ pub fn project_of<'a>(
 /// files in the project it was spawned for unless it names another, and
 /// never reaches a project, issue or team of another Linear profile. It
 /// guards against mistakes; it is not a boundary (a worker says who it
-/// is, and its shell can reach the socket). A person, an agent nit
-/// didn't start, and a worker whose repo is in no project have none.
+/// is, and its shell can reach the socket). A worker on a task in a
+/// profile's home keeps to that profile, whether or not a project is
+/// worked there. A person, an agent nit didn't start, a worker whose
+/// repo is in no project, and a standing worker (which speaks for its
+/// person, on anything) have none.
 pub struct Lane {
     /// The profile of the worker's project.
     profile: Profile,
@@ -70,8 +73,8 @@ pub struct Lane {
 }
 
 impl Lane {
-    /// The caller's lane, if it is a worker whose repo is in a project:
-    /// its repo's projects, those in its issue's team first where it has
+    /// The caller's lane, if it is a worker whose repo is in a project, or
+    /// one on a task in a home: its repo's projects, those in its issue's team first where it has
     /// one. Where they are in more than one profile, it has none.
     pub async fn of(ctx: &Ctx<'_>, config: &Config) -> Result<Option<Self>, ProcedureError> {
         let Caller::Agent(Some(worker)) = ctx.caller else {
@@ -80,6 +83,9 @@ impl Lane {
         let Some(worktree) = Worktree::find_by_id(worker, &ctx.state.db).await? else {
             return Ok(None);
         };
+        if worktree.standing_for().is_some() {
+            return Ok(None);
+        }
         let mut projects = config.projects_in(worktree.repo());
         if let Some(issue) = worktree.issue() {
             let in_team: Vec<&Project> = projects
@@ -92,7 +98,11 @@ impl Lane {
             }
         }
         let Some(first) = projects.first() else {
-            return Ok(None);
+            let home = config.home_at(worktree.repo());
+            return Ok(home.map(|profile| Self {
+                profile: profile.clone(),
+                projects: Vec::new(),
+            }));
         };
         if projects.iter().any(|p| p.profile != first.profile) {
             return Ok(None);
@@ -107,6 +117,11 @@ impl Lane {
     fn own<'a>(&self, config: &'a Config) -> Result<&'a Project, ProcedureError> {
         match self.projects.as_slice() {
             [one] => config.project(one).map_err(ProcedureError::failed),
+            [] => Err(ProcedureError::InvalidParams(format!(
+                "no project is worked in the home of the profile {}, where this worker is: name \
+                 one of the profile's with `project`",
+                self.profile
+            ))),
             several => Err(ProcedureError::InvalidParams(format!(
                 "this worker's repo is in more than one project ({}): name one with `project`",
                 several

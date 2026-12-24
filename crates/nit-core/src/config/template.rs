@@ -36,6 +36,8 @@ pub const TEMPLATE: &str = r#"# nit's config for this user: the harnesses and ag
 # labels = ["bot"]                  # no agent named: the profile's
 # [profiles.home.spawn]             # the repos it works in, by name
 # app = { linear_project = "App" }  # add `rules = ["bot"]` for only some of its rules
+# Work that is no repo's is done in the profile's `home` (below), with no
+# branch or PR: job-search = { linear_project = "Job search", home = true }
 #
 # A profile may have a standing worker: one long-lived session in a
 # directory of the profile's own, started when something is first said to
@@ -112,6 +114,7 @@ harness = "claude"
 # linear_project = "App"           # left out: every issue of the team
 # team = "ENG"                      # the profile's, if left out
 # repo = "app"                      # where they are worked; left out, it only files
+# home = true                       # or, in place of a repo: worked in its profile's home
 # pickup = ["bot"]                  # its rules, by name, in the order they are tried
 #                                   # (the profile's, if left out)
 "#;

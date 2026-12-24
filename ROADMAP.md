@@ -89,9 +89,26 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   `<profile> home` with nothing of their own. It starts at the first
   thing said to it and is resumed from then on; its agent is the
   profile's, and does not change (rotation, later). A home is no
-  checkout: no snapshot, diff, PR or spawn in it, and nit never removes
-  it. What it may touch is whatever the directories hold: a broad parent
+  checkout: no snapshot, diff or PR in it, and nit never removes it,
+  whichever worker in it ends. What it may touch is whatever the directories hold: a broad parent
   for now, permissions within it later.
+- **Work that belongs to no repo is worked in a profile's home**
+  (2026-12-24, KRO-389): a project may say `home = true` in place of a
+  `repo` (or an entry of the profile's `spawn` may), and its issues get
+  workers as any other's do, by a rule or by hand, except that each sits
+  in the home: no branch, worktree or PR, and nothing set up. Any number
+  may be there at once, beside the standing worker. Each is one more row
+  in `worktrees` under the home's row in `repos`, its `path` the home and
+  its name in `branch` (the issue's id, `kro-400`): `path` is not unique,
+  so `sessions` needed no key of its own, and threads, delivery and steps
+  work as they are. Two questions are kept apart in the code: whether a
+  worker is in a home (`Worktree::home_of`: nothing of git's, and its
+  directory is never removed), and whether it is the standing one
+  (`Worktree::standing_for`: Telegram, schedules and its prompt). Linear
+  is reached through the profile. They share files, and are told so:
+  nothing isolates one from another. One is ended by hand for now;
+  ending it from Linear is next (pack
+  `/nit/roadmap/closing-workers-from-linear.md`).
 - **Telegram is how a standing worker is reached from a phone**
   (2026-12-22, KRO-377, KRO-380): one bot per profile (`telegram =
   { token_file, user }`), held by the daemon, which long-polls

@@ -74,9 +74,8 @@ pub(crate) async fn snapshot_now(worktree: Option<Uuid>, ctx: &Ctx<'_>) -> Optio
     let worktree = Worktree::find_by_id(worktree?, &ctx.state.db)
         .await
         .ok()??;
-    // A standing worker's home is no checkout: there is nothing to
-    // snapshot it into.
-    if worktree.standing_for().is_some() {
+    // A home is no checkout: there is nothing to snapshot it into.
+    if worktree.home_of().is_some() {
         return None;
     }
     let dir = worktree.path()?.to_path_buf();

@@ -28,6 +28,13 @@ impl Procedure for WorkerLook {
         let repo = RepoName::parse(&self.repo)?;
         let branch = Branch::parse(&self.branch)?;
         let worker = Worktree::tracked(&repo, &branch, &ctx.state.db).await?;
+        // What its home's own checkout has on GitHub, if it is one, is not
+        // this worker's.
+        if worker.home_of().is_some() {
+            return Err(ProcedureError::Failed(format!(
+                "`{branch}` works in a profile's home, where there are no branches: it has no PR"
+            )));
+        }
         let watched = Watch::look_one(worker, ctx.state)
             .await
             .map_err(ProcedureError::failed)?;

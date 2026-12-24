@@ -1,10 +1,11 @@
 //! [`Repo`] — a place nit works in, and its queries: a registered
-//! checkout, or a profile's home, where its standing worker sits. A home
+//! checkout, or a profile's home, where its standing worker sits, and
+//! any on work that belongs to no repo. A home
 //! is known beside the repos, by its profile's name, and is no checkout:
 //! nothing of git's is asked of it.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -40,8 +41,8 @@ pub enum RepoError {
         registered: String,
     },
     #[error(
-        "`{0}` is a profile's home, where its standing worker sits, and not a checkout: there \
-         are no branches, worktrees or diffs in it"
+        "`{0}` is a profile's home, where its workers sit, and not a checkout: there are no \
+         branches, worktrees or diffs in it"
     )]
     Home(RepoName),
     #[error("no repo `{0}`: see `nit repo ls`")]
@@ -160,6 +161,23 @@ impl Repo {
             .bind(root.to_string_lossy().as_ref())
             .fetch_optional(&**db)
             .await
+    }
+
+    /// The home `dir` is in: the innermost, if one is in another.
+    /// `dir` is a real path; a home is compared by its own.
+    pub async fn home_around(dir: &Path, db: &Database) -> Result<Option<Self>, sqlx::Error> {
+        let homes: Vec<Self> = sqlx::query_as("SELECT * FROM repos WHERE home_of IS NOT NULL")
+            .fetch_all(&**db)
+            .await?;
+        Ok(homes
+            .into_iter()
+            .filter(|home| dir.starts_with(home.real_path()))
+            .max_by_key(|home| home.real_path().components().count()))
+    }
+
+    /// Its directory, with no link in it, where it can be read.
+    pub fn real_path(&self) -> PathBuf {
+        fs::canonicalize(self.path()).unwrap_or_else(|_| self.path().to_path_buf())
     }
 
     /// The repo called `name`, which must be there.

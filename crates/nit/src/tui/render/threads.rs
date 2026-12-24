@@ -43,7 +43,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         items.push(ListItem::new(Span::styled("  no threads", palette::DIM)));
     }
     let title = match app.worker() {
-        Some(worker) => tabs::title(&worker.branch, Tab::Threads),
+        Some(worker) => tabs::title(Some(worker), Tab::Threads),
         None => Line::raw(" no worker "),
     };
     let list = List::new(items)

@@ -1,6 +1,7 @@
 //! The workers screen (`space w`): each of the repo's workers in brief,
 //! as a card. Its branch and issue; its state; what the agent is on and
-//! what waits; its PR; the last commit its branch added.
+//! what waits; its PR; the last commit its branch added. One in a
+//! profile's home has no branch: its name, and whose home it is in.
 
 use chrono::{DateTime, Utc};
 use nit_api::workers::{StepInfo, StepKind, StepStatus};
@@ -67,7 +68,9 @@ fn card(worker: &WorktreeInfo, tally: &Tally, width: usize) -> Vec<Line<'static>
             palette::doing(Doing::OnIt),
         ));
     }
+    let in_home = worker.home_of.is_some();
     let pr = match &worker.pr {
+        _ if in_home => "in its profile's home".to_string(),
         Some(pr) if pr.state == "open" && pr.draft => format!("PR #{} draft", pr.number),
         Some(pr) => format!("PR #{} {}", pr.number, pr.state),
         None => format!("no PR · {}", worker.pr_mode),
@@ -94,6 +97,7 @@ fn card(worker: &WorktreeInfo, tally: &Tally, width: usize) -> Vec<Line<'static>
             commit.subject,
             ago(&commit.at, Utc::now())
         ),
+        None if in_home => String::new(),
         None => "no commits yet".to_string(),
     };
     vec![

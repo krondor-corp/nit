@@ -52,12 +52,12 @@ impl Render for PickupProject {
     }
 }
 
-/// A project's name, its repo, and why it is not worked here if it
+/// A project's name, the repo (or home) it is worked in, and why it is not worked here if it
 /// isn't.
 pub fn heading(board: &PickupProject, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{}", board.project)?;
     if let Some(repo) = board.repo.as_ref().filter(|repo| **repo != board.project) {
-        write!(f, " (repo {repo})")?;
+        write!(f, " (in {repo})")?;
     }
     if let Some(away) = &board.away {
         write!(f, "\n  not on this machine: {away}")?;

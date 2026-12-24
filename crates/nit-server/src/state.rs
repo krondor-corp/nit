@@ -120,7 +120,8 @@ impl AppState {
         Ok(Linear::new(&self.environment.linear_url, key))
     }
 
-    /// Linear for an issue of `team` worked in `repo`: the profile of
+    /// Linear for an issue of `team` worked in `repo`: in a profile's
+    /// home, that profile's, whatever its team; else the profile of
     /// the repo's projects (those in `team` first, where they are in more
     /// than one), else as for an issue of `team` alone.
     pub async fn linear_in_repo(
@@ -129,6 +130,9 @@ impl AppState {
         team: &TeamKey,
     ) -> Result<Linear, ProfileError> {
         let config = self.config().await?;
+        if let Some(profile) = config.home_at(repo) {
+            return self.linear(profile).await;
+        }
         let projects = config.projects_in(repo);
         let in_team: Vec<_> = projects.iter().filter(|p| &p.team == team).collect();
         let candidates: Vec<&Profile> = match in_team.is_empty() {

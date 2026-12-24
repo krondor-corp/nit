@@ -160,6 +160,28 @@ fn it_opens_on_the_repo_s_workers_each_as_a_card() {
 }
 
 #[test]
+fn a_worker_in_a_home_is_a_card_by_its_name_with_no_pr_or_commits_and_no_diff() {
+    let mut app = app();
+    let worker = &mut app.feed.workers[1];
+    worker.branch = "kro-400".to_string();
+    worker.home_of = Some("ada".to_string());
+    let id = worker.id.clone();
+    let shown = screen(&mut app);
+    let at = shown.find(" kro-400 ").expect(&shown);
+    let card: String = shown[at..].lines().take(3).collect();
+    assert!(card.contains("in its profile's home"), "{shown}");
+    assert!(!card.contains("PR") && !card.contains("commits"), "{shown}");
+    // Its tabs are its threads and its steps: there is no diff.
+    app.worker = Some(id);
+    app.page = Page::Threads;
+    let shown = screen(&mut app);
+    assert!(shown.contains("kro-400 │ threads  steps ─"), "{shown}");
+    app.page = Page::Steps(StepsPage::default());
+    app.handle(Action::Tab);
+    assert!(matches!(app.page, Page::Threads));
+}
+
+#[test]
 fn a_worker_s_threads_are_ready_then_working_with_resolved_hidden_until_opened() {
     let mut app = app();
     app.page = Page::Threads;

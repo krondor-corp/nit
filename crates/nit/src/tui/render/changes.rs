@@ -129,10 +129,7 @@ fn file_line(
 
 fn title(app: &App, page: &ChangesPage) -> Line<'static> {
     match &page.of {
-        DiffOf::Worker => {
-            let branch = app.worker().map_or("", |w| w.branch.as_str());
-            tabs::title(branch, Tab::Changes)
-        }
+        DiffOf::Worker => tabs::title(app.worker(), Tab::Changes),
         DiffOf::Message(conversation) => Line::raw(format!(" {} ", by_message(app, conversation))),
     }
 }

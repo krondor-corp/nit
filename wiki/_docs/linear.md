@@ -30,7 +30,7 @@ repo = "nit"                    # a repo nit knows; left out, it only files
 pickup = ["bot"]                # its own list: replaces the profile's whole
 ```
 
-Several projects may name one repo. One whose repo is left out, or is not on this machine, files and changes issues, but nothing is spawned for it.
+Several projects may name one repo, and one may say its issues are worked in its profile's home (`home = true`, below). One whose repo is left out, or is not on this machine, files and changes issues, but nothing is spawned for it.
 
 ## A profile's own rules and repos
 
@@ -70,7 +70,7 @@ prompt_file = "~/.config/nit/krondor.md"    # its standing instructions, read at
 telegram = { token_file = "~/.config/nit/telegram-krondor", user = 123456789 }
 ```
 
-Its home is listed beside the repos, by the profile's name, and its worker is `krondor home` wherever a worker is named. It has no session until something is said to it; from then on the same conversation is resumed each time. A home is not a checkout: nit takes no snapshot of it, shows no diff, opens no PR, spawns nothing in it, and never removes it (`nit wt rm krondor home` ends the session and forgets the worker, and the directory stays). It runs the profile's `agent`.
+Its home is listed beside the repos, by the profile's name, and its worker is `krondor home` wherever a worker is named. It has no session until something is said to it; from then on the same conversation is resumed each time. A home is not a checkout: nit takes no snapshot of it, shows no diff, opens no PR, and never removes it (`nit wt rm krondor home` ends the session and forgets the worker, and the directory stays). It runs the profile's `agent`.
 
 With `telegram`, a bot of the profile's own (made with @BotFather, its token in `token_file`, kept `0600`) is how you reach the standing worker from a phone. The daemon asks Telegram for what was sent to the bot, so nothing needs to reach your machine. What `user` writes to it (your numeric Telegram id, not a `@name`) is the next message in one thread on the standing worker, and what the agent says in that thread is sent back; the bot shows as typing while the worker is at work. Anyone else's message is dropped and logged, as is anything sent in a group. Only text is taken in.
 
@@ -98,6 +98,32 @@ nit schedule rm krondor standup       # one that was made; the config's are take
 ```
 
 One to be said once is gone when it is said, and one whose time passed while the daemon was not running is said when it is back. A standing worker makes and removes only its own profile's; a worker on a task has none.
+
+## Work in a profile's home
+
+Work that belongs to no repo (a job search, say) can be Linear issues that get workers too. A project says its issues are worked in its profile's home, in place of naming a repo:
+
+```toml
+[projects.job-search]
+profile = "krondor"             # which must have a `home`
+linear_project = "job-search"
+home = true
+
+[profiles.krondor.spawn]        # or, where the profile says its own rules and repos
+job-search = { linear_project = "job-search", home = true }
+```
+
+Its rules are found as any project's are, and an issue one takes gets a worker, counted against `max_workers`. You can start one by hand too, on an issue or with a name and a prompt:
+
+```bash
+nit spawn krondor --issue KRO-400            # called kro-400, the issue's id
+nit spawn krondor letters "Draft the letters in letters/."
+nit wt rm krondor kro-400                    # end it: the home, and all in it, stays
+```
+
+Such a worker's session runs in the home itself, with the profile's `dirs`: it has no branch, worktree, diff or PR, and nothing is copied or run first. It is told so, and given the profile's `prompt_file`. It runs the agent its spawn or its rule names, else the profile's. Any number can be in one home at once, beside the standing worker, each with its own threads. **They share files**: nothing keeps them apart but being told that others may be there. Telegram and schedules reach only the standing worker, whose name (`home`) no other can have.
+
+nit never removes a home, or anything in it, whichever worker there ends. One is ended by hand for now: with no PR to merge, finishing the issue in Linear does not end it.
 
 ## Whose key
 

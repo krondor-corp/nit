@@ -45,13 +45,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, page: &ReviewsPage) {
             )
         }
         None => {
-            let branch = worker.map_or("", |w| w.branch.as_str());
             let items = page
                 .reviews
                 .iter()
                 .map(|review| ListItem::new(review_line(review, &threads_of(review), worker)))
                 .collect();
-            (tabs::title(branch, Tab::Reviews), items, page.at)
+            (tabs::title(worker, Tab::Reviews), items, page.at)
         }
     };
     let mut items = items;

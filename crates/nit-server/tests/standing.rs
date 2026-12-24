@@ -5,14 +5,15 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::time::sleep;
 
-use common::Server;
+use common::{git, Server};
 
 /// A server whose config has a profile `ada` with a home, another
 /// directory and standing instructions: the server, and the home.
@@ -186,19 +187,80 @@ async fn removing_a_standing_worker_ends_its_session_and_leaves_its_home_as_it_w
     assert_eq!(listed["worktrees"], json!([]), "{listed}");
 }
 
+/// Every file under `dir` that isn't git's own, with what is in it.
+fn contents(dir: &Path) -> BTreeMap<PathBuf, String> {
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().is_some_and(|name| name == ".git") {
+            continue;
+        }
+        match path.is_dir() {
+            true => found.extend(contents(&path)),
+            false => {
+                let text = fs::read_to_string(&path).unwrap();
+                found.insert(path, text);
+            }
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn ending_any_worker_in_a_home_forced_or_not_leaves_the_home_and_all_in_it() {
+    let (server, home) = housed().await;
+    // The worst a home could be: a git repository itself, with changes
+    // not committed, and a worktree where nit would have made the
+    // worker's own.
+    git(&home, &["init", "--quiet", "--initial-branch=main"]);
+    fs::write(home.join("notes.md"), "mine\n").unwrap();
+    git(&home, &["add", "."]);
+    git(&home, &["commit", "--quiet", "-m", "first"]);
+    for name in ["one", "two"] {
+        let at = format!(".nit/{name}");
+        git(&home, &["worktree", "add", "--quiet", "-b", name, &at]);
+        fs::write(home.join(&at).join("draft.md"), "not committed\n").unwrap();
+    }
+    fs::write(home.join("notes.md"), "mine, changed\n").unwrap();
+    let before = contents(&home);
+
+    for name in ["one", "two"] {
+        let spawn = json!({ "repo": "ada", "branch": name, "prompt": "go" });
+        server.ok("worker_spawn", spawn).await;
+        let worker = server.settled("ada", name).await;
+        assert_eq!(worker["state"], "running", "{worker}");
+        assert_eq!(worker["path"], home.to_string_lossy().as_ref(), "{worker}");
+    }
+    say(&server, "hello").await;
+    running(&server, 3).await;
+    for (name, force) in [("one", false), ("two", true), ("home", true)] {
+        let rm = json!({ "repo": "ada", "branch": name, "force": force });
+        server.ok("worktree_rm", rm).await;
+        assert_eq!(contents(&home), before, "ending {name}");
+    }
+    let listed = server.ok("worktree_ls", json!({ "repo": "ada" })).await;
+    assert_eq!(listed["worktrees"], json!([]), "{listed}");
+    let branches = nit_core::git::git(&home, &["branch", "--format=%(refname:short)"]).unwrap();
+    assert_eq!(branches, "main\none\ntwo");
+}
+
 #[tokio::test]
 async fn nothing_of_git_s_is_asked_of_a_home() {
     let (server, _home) = housed().await;
-    let spawn = server
-        .refused("worker_spawn", json!({ "repo": "ada", "branch": "a" }))
-        .await;
-    assert!(spawn.contains("a profile's home"), "{spawn}");
+    let based = json!({ "repo": "ada", "branch": "a", "base": "main" });
+    let based = server.refused("worker_spawn", based).await;
+    assert!(based.contains("nothing to fork from"), "{based}");
     let made = server
         .refused("worktree_create", json!({ "repo": "ada", "branch": "a" }))
         .await;
     assert!(made.contains("a profile's home"), "{made}");
-    let diff = server
-        .refused("worktree_diff", json!({ "repo": "ada", "branch": "home" }))
+    server
+        .ok("worker_spawn", json!({ "repo": "ada", "branch": "a" }))
         .await;
-    assert!(diff.contains("not a checkout"), "{diff}");
+    for name in ["home", "a"] {
+        let diff = server
+            .refused("worktree_diff", json!({ "repo": "ada", "branch": name }))
+            .await;
+        assert!(diff.contains("not a checkout"), "{diff}");
+    }
 }

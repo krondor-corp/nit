@@ -110,7 +110,7 @@ pub fn worker(props: &Props) -> Html {
             { state_line(&live.error, true) }
             { match worker {
                 Some(worker) => summary(worker),
-                None => html! { <p class="muted">{ "Its worktree is gone; its threads stay." }</p> },
+                None => html! { <p class="muted">{ "It has ended; its threads stay." }</p> },
             } }
             <div class="worker__columns">
             <div>

@@ -920,6 +920,10 @@ impl App {
     fn tab(&mut self) {
         match &self.page {
             Page::Threads => self.open_steps(),
+            // In a home there is no diff, and so no reviews of one.
+            Page::Steps(_) if self.worker().is_some_and(|w| w.home_of.is_some()) => {
+                self.page = Page::Threads;
+            }
             Page::Steps(_) => self.open_worker_changes(),
             Page::Changes(ChangesPage {
                 of: DiffOf::Worker, ..
@@ -1422,7 +1426,7 @@ impl App {
 
     /// `D`, twice, on the workers: end the worker under the cursor — its
     /// session and its worktree, uncommitted work and all. Its branch and
-    /// its threads stay.
+    /// its threads stay, and a home whatever worked in it.
     fn prune(&mut self) {
         if !matches!(self.page, Page::Workers) {
             return;
@@ -1432,6 +1436,12 @@ impl App {
         };
         if self.pruning.take().as_ref() != Some(&worker.id) {
             self.pruning = Some(worker.id);
+            if worker.home_of.is_some() {
+                return self.say(format!(
+                    "D again ends {}: its session (the home and all in it, and its threads, stay)",
+                    worker.branch
+                ));
+            }
             return self.say(format!(
                 "D again ends {}: its session and worktree, uncommitted work and all \
                  (the branch and its threads stay)",

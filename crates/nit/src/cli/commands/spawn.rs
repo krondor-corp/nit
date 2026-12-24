@@ -12,15 +12,18 @@ use crate::cli::commands::ServerError;
 use crate::cli::op::{Op, Output, Render};
 use crate::context::{AppCtx, Ctx};
 
-/// Start a worker: a worktree and an agent in it
+/// Start a worker: a worktree and an agent in it, or an agent in a
+/// profile's home
 #[derive(Args, Debug, Clone)]
 pub struct Spawn {
-    /// A registered repo (see `nit repo ls`)
+    /// A registered repo (see `nit repo ls`), or a profile's name, to work
+    /// in its home: no worktree, branch or PR
     pub repo: String,
 
     /// The branch to work on. A worktree nit tracks for it is used;
     /// otherwise one is made. Leave out with --issue to use Linear's
-    /// branch name for the issue
+    /// branch name for the issue. In a home, the worker's name (the
+    /// issue's id, if left out)
     #[arg(required_unless_present = "issue")]
     pub branch: Option<String>,
 
