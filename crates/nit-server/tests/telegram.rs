@@ -13,6 +13,7 @@ use tokio::time::sleep;
 
 use common::{Server, Telegram, TELEGRAM_TOKEN};
 use nit_api::threads::{Author, Source};
+use nit_server::outbox::Outbox;
 use nit_server::repos::Repo;
 use nit_server::tasks::SendTelegram;
 use nit_server::telegram::Listener;
@@ -129,6 +130,21 @@ async fn said(telegram: &Telegram, count: usize) -> Vec<(i64, String)> {
         sleep(Duration::from_millis(25)).await;
     }
     panic!("the bot said only {:?}", telegram.said());
+}
+
+/// Wait until nit has everything in the outbox as `state`. Telegram has
+/// a message (see [`said`]) before nit has kept that it was sent, and
+/// which thread it is in.
+async fn outbox_is(server: &Server, state: &str) {
+    let mut rows = Vec::new();
+    for _ in 0..400 {
+        rows = Outbox::ls(&server.state.db).await.unwrap();
+        if rows.iter().all(|(_, _, now, _)| now == state) {
+            return;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the outbox is not all {state}: {rows:?}");
 }
 
 #[tokio::test]
@@ -297,6 +313,7 @@ async fn a_reply_to_one_of_the_bot_s_messages_goes_on_in_that_message_s_thread()
         // One at a time, so the bot's numbers are in this order.
         said(&telegram, if thread == &main { 1 } else { 2 }).await;
     }
+    outbox_is(&server, "sent").await;
     // The bot's messages are 1001 (main) and 1002 (the run's), and
     // Telegram numbers a chat's messages in the order they come. A reply
     // to the run's answer goes on in the run's thread; a plain message,
@@ -378,6 +395,7 @@ async fn a_long_answer_is_sent_in_parts_and_a_reply_to_any_part_finds_its_thread
     assert_eq!(format!("{}{}", parts[0].1, parts[1].1), long);
     // Only the first is a reply to what it answers.
     assert_eq!(telegram.answering(), [Some(7), None]);
+    outbox_is(&server, "sent").await;
     // The second part is the bot's 1002: a reply to it goes on here.
     telegram.replied(2000, ADA, "the last bit?", 1002);
     listen(&server).await;
@@ -397,19 +415,20 @@ async fn a_part_that_failed_is_sent_again_without_the_parts_before_it() {
         .unwrap()
         .to_string();
     // Telegram takes the first part, and is in trouble for the second.
+    // Nothing is said before it: a job still ending from that could send
+    // the second part again before the test asks.
     let long = format!("{}\n", "x".repeat(99)).repeat(60);
-    answer(&server, &worker, &thread, "short").await;
-    said(&telegram, 1).await;
     telegram.fail(&[0, 500]);
     answer(&server, &worker, &thread, &long).await;
-    said(&telegram, 2).await;
+    said(&telegram, 1).await;
+    outbox_is(&server, "pending").await;
     sleep(Duration::from_millis(300)).await;
-    assert_eq!(telegram.said().len(), 2, "{:?}", telegram.said());
+    assert_eq!(telegram.said().len(), 1, "{:?}", telegram.said());
     // Tried again: the second part arrives, and the first not twice.
     send_again(&server).await;
-    let parts = said(&telegram, 3).await;
-    assert_eq!(parts.len(), 3);
-    assert_eq!(format!("{}{}", parts[1].1, parts[2].1), long);
+    let parts = said(&telegram, 2).await;
+    assert_eq!(parts.len(), 2);
+    assert_eq!(format!("{}{}", parts[0].1, parts[1].1), long);
 }
 
 #[tokio::test]
