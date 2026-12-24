@@ -1,6 +1,6 @@
 //! [`Scheduler`] — enqueues the periodic jobs: a look for issues to pick
-//! up every `NIT_PICKUP_INTERVAL` seconds, a look at workers' PRs every
-//! minute, a look at profiles' schedules twice a minute, and a prune of
+//! up every `NIT_PICKUP_INTERVAL` seconds, a look at workers' PRs and
+//! at their issues every minute, a look at profiles' schedules twice a minute, and a prune of
 //! the job queue every hour. And, too small and
 //! too frequent to be a job, a look at running workers' sessions every
 //! few seconds, so one that ends is heard of with nobody asking; and
@@ -17,11 +17,13 @@ use tokio::time::{interval, interval_at, Instant, MissedTickBehavior};
 
 use crate::runtime::Service;
 use crate::state::AppState;
-use crate::tasks::{PickUp, PruneJobs, RunSchedules, SendOutbox, SendTelegram, WatchPrs};
+use crate::tasks::{
+    PickUp, PruneJobs, RunSchedules, SendOutbox, SendTelegram, WatchIssues, WatchPrs,
+};
 use crate::telegram::Listener;
 use crate::worktrees::Worktree;
 
-/// How often workers' PRs are looked at.
+/// How often workers' PRs, and their issues, are looked at.
 const PRS_EVERY: Duration = Duration::from_secs(60);
 
 /// How often running workers' sessions are looked at.
@@ -71,6 +73,9 @@ impl Service for Scheduler {
                 }
                 _ = prs.tick() => {
                     if let Err(e) = state.tasks.push(WatchPrs {}).await {
+                        tracing::error!("{e}");
+                    }
+                    if let Err(e) = state.tasks.push(WatchIssues {}).await {
                         tracing::error!("{e}");
                     }
                     // What did not post last time is tried again.

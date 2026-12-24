@@ -649,6 +649,37 @@ impl Config {
             .collect()
     }
 
+    /// The profiles an issue of `team` worked in `repo` may be in, by what
+    /// the config says: in a profile's home, that profile; else the one
+    /// of the repo's projects (those in `team` first, where they are in
+    /// more than one); else the only profile, or those the config puts
+    /// `team` in. Every profile, where it says nothing.
+    pub fn profiles_for(&self, repo: &RepoName, team: &TeamKey) -> Vec<&Profile> {
+        if let Some(profile) = self.home_at(repo) {
+            return vec![profile];
+        }
+        let projects = self.projects_in(repo);
+        let in_team: Vec<_> = projects.iter().filter(|p| &p.team == team).collect();
+        let candidates: Vec<&Profile> = match in_team.is_empty() {
+            true => projects.iter().map(|p| &p.profile).collect(),
+            false => in_team.iter().map(|p| &p.profile).collect(),
+        };
+        let mut profiles: Vec<&Profile> = Vec::new();
+        for profile in candidates {
+            if !profiles.contains(&profile) {
+                profiles.push(profile);
+            }
+        }
+        if profiles.len() == 1 {
+            return profiles;
+        }
+        let placed = self.profiles_with_team(team);
+        match (self.profiles.len(), placed.is_empty()) {
+            (0 | 1, _) | (_, true) => self.profiles.iter().collect(),
+            _ => placed,
+        }
+    }
+
     /// Whether any project has rules: if none has, pickup has nothing to
     /// do.
     pub fn picks_up(&self) -> bool {

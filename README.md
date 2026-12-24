@@ -233,8 +233,8 @@ Its setup is not run.
 Its issue is `--issue`, else the one its branch names; its task thread
 opens with `--say`, else with nit telling the agent it is a nit worker
 now. It ends as any worker: when its PR merges, its session, the
-worktree and its local branch go. The main checkout, a detached HEAD
-and a branch nit already tracks are refused. `nit worktree attach
+worktree and its local branch go; or when its issue is closed. The main
+checkout, a detached HEAD and a branch nit already tracks are refused. `nit worktree attach
 <path>` takes one with no agent.
 
 A repo is a checkout on this machine, and is set in the config and
@@ -399,7 +399,8 @@ the work has landed) and its local branch go; its threads stay.
 
 nit holds no GitHub token: it borrows yours, from `gh auth token` (or
 `GH_TOKEN` in its environment). Linear's own GitHub integration moves the
-issue to In Review and Done; nit moves it only to In Progress.
+issue to In Review and Done; nit moves it only to In Progress (and, for
+a worker in a profile's home, which has no PR, to completed).
 
 ## The prompt
 
@@ -605,7 +606,7 @@ an issue or with a name and a prompt:
 ```bash
 nit spawn krondor --issue KRO-400            # called kro-400, the issue's id
 nit spawn krondor letters "Draft the letters in letters/."
-nit wt rm krondor kro-400                    # end it: the home, and all in it, stays
+nit wt rm kro-400 --repo krondor             # end it: the home, and all in it, stays
 ```
 
 Such a worker's session runs in the home itself, with the profile's
@@ -617,9 +618,29 @@ own threads. **They share files**: nothing keeps them apart but being
 told that others may be there. Telegram and schedules reach only the
 standing worker, whose name (`home`) no other can have.
 
-nit never removes a home, or anything in it, whichever worker there
-ends. One is ended by hand for now: with no PR to merge, finishing the
-issue in Linear does not end it.
+With no PR to merge, its issue says when the work is over. Its agent
+closing its task thread as resolved moves the issue to the team's first
+completed state, and the worker ends once the agent stops. An agent that
+wants its work looked at says so and leaves the thread open, and the
+issue stays as it is. Closing the issue in Linear yourself ends the
+worker too (see [When an issue is closed](#when-an-issue-is-closed)). nit
+never removes a home, or anything in it, whichever worker there ends.
+
+### When an issue is closed
+
+Once a minute nit looks at the issues its workers are on, and ends the
+worker of one that has been closed:
+
+| The issue becomes | In a home | In a repo, no open PR | In a repo, open PR |
+|---|---|---|---|
+| completed | ends once its agent has answered and stopped | the same, if nothing is uncommitted | left to the merge |
+| canceled, duplicate | ends now | ends now, if nothing is uncommitted | left, and you are told |
+
+Its worktree goes and its branch and threads stay. Uncommitted work is
+never thrown away: the worker is left, and you are told once in its task
+thread. Only a change counts, so a worker you start on an issue that is
+closed already is left alone. If you put the issue back to Todo, pickup
+starts a new worker on it.
 
 ### Reading and filing issues
 
@@ -737,8 +758,8 @@ The daemon is what picks up: it looks once a minute.
 Picking an issue up starts a worker on it. Any spawn on an issue (by
 pickup, `S` in the TUI, or `nit spawn --issue`) moves it to the team's
 first started state (In Progress), unless it is started or done
-already. Moving it further as the work
-progresses is not built yet.
+already. An issue that is closed ends its worker: see [When an issue is
+closed](#when-an-issue-is-closed).
 
 ## Layout
 

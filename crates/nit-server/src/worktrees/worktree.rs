@@ -10,6 +10,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use nit_api::events::Change;
+use nit_api::linear::IssueState;
 use nit_api::workers::PrMode;
 use nit_api::worktrees::{Activity, Phase, WorktreeState};
 use nit_core::config::{Home, STANDING};
@@ -27,7 +28,7 @@ use crate::steps::Transcript;
 /// two are read as one.
 const SELECT: &str = r#"
     SELECT w.id, r.name AS repo, r.path AS repo_path, r.home_of, w.branch, w.base,
-           p.branch AS parent, w.path, w.issue, w.pr_number, w.pr_url, w.pr_draft,
+           p.branch AS parent, w.path, w.issue, w.issue_state, w.pr_number, w.pr_url, w.pr_draft,
            w.pr_state, w.state, w.phase, w.error,
            s.agent, s.run, s.harness_session,
            COALESCE(s.session_used, 0) AS session_used,
@@ -55,6 +56,7 @@ pub struct Worktree {
     parent: Option<DbText<Branch>>,
     path: Option<String>,
     issue: Option<DbText<IssueId>>,
+    issue_state: Option<DbText<IssueState>>,
     pr_number: Option<i64>,
     pr_url: Option<String>,
     pr_draft: Option<bool>,
@@ -216,6 +218,42 @@ impl Worktree {
     /// The Linear issue it is for.
     pub fn issue(&self) -> Option<&IssueId> {
         self.issue.as_deref()
+    }
+
+    /// Where its issue was when nit last looked: first as the spawn read
+    /// it. A closing nit has yet to act on is not here.
+    pub fn issue_state(&self) -> Option<IssueState> {
+        self.issue_state.as_deref().copied()
+    }
+
+    /// Its issue is now `state`. Whether that is news: of two looks that
+    /// find the same change, one acts on it.
+    pub async fn saw_issue(
+        &mut self,
+        state: IssueState,
+        db: &Database,
+    ) -> Result<bool, sqlx::Error> {
+        let seen = sqlx::query(
+            "UPDATE worktrees SET issue_state = ? WHERE id = ? AND issue_state IS NOT ?",
+        )
+        .bind(state.as_str())
+        .bind(self.id)
+        .bind(state.as_str())
+        .execute(&**db)
+        .await?;
+        self.changed(db).await?;
+        Ok(seen.rows_affected() == 1)
+    }
+
+    /// Every worktree with a worker that is on an issue: what the issue
+    /// watch looks at.
+    pub async fn ls_on_issues(db: &Database) -> Result<Vec<Self>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "{SELECT} WHERE s.worktree_id IS NOT NULL AND w.issue IS NOT NULL \
+             ORDER BY r.name, w.created_at"
+        ))
+        .fetch_all(&**db)
+        .await
     }
 
     /// Its branch's PR, once nit has found it.
@@ -849,10 +887,16 @@ impl Worktree {
         self.touch(db).await
     }
 
-    /// The Linear issue it is for.
-    pub async fn set_issue(&mut self, issue: &IssueId, db: &Database) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE worktrees SET issue = ?, updated_at = ? WHERE id = ?")
+    /// The Linear issue it is for, and the state it was read in.
+    pub async fn set_issue(
+        &mut self,
+        issue: &IssueId,
+        state: IssueState,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE worktrees SET issue = ?, issue_state = ?, updated_at = ? WHERE id = ?")
             .bind(issue.to_string())
+            .bind(state.as_str())
             .bind(Utc::now())
             .bind(self.id)
             .execute(&**db)

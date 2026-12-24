@@ -48,6 +48,10 @@ say its issues are worked in its profile's home. File for it the same
 way, by `project`. Its worker has no branch or pull request, and shares
 the home's files with whoever else is at work there.
 
+Closing an issue ends the worker on it: completed, once its agent stops;
+canceled, at once. So `issue_set` to `canceled` is how to call work off. A
+worker with uncommitted work or an open pull request is left.
+
 ## Threads
 
 What people say to an agent comes as threads: a comment on a diff, a
@@ -57,7 +61,10 @@ review on a pull request, a message in a chat. `thread_ls` lists them,
 A session nit started answers its own threads, and is not let stop with
 one unanswered: `thread_say` to answer or ask back, `thread_close` as
 `resolved` (say what you did) or `ignored` (say why). What you say there
-is what the person reads, wherever they wrote from. A session nit did
+is what the person reads, wherever they wrote from. A worker in a
+profile's home completes its Linear issue, and so ends, by resolving its
+task: one whose work should be looked at first answers and leaves it
+open. A session nit did
 not start can read threads, not answer them.
 
 ## A profile's standing worker
