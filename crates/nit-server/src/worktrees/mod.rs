@@ -12,11 +12,13 @@
 //!   agent's session in it, and that nothing of its harness runs there.
 
 pub mod handover;
+mod issue_told;
 mod run;
 mod session;
 pub mod setup;
 mod worktree;
 
+pub use issue_told::IssueTold;
 pub use run::AgentRun;
 pub use setup::{check_start, choose_run, RemoveError, Want};
 pub use worktree::{Attached, AttachedWorker, NewAgent, NewWorktree, Pr, Worktree, WorktreeError};

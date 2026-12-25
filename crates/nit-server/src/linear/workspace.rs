@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 
+use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 
 use nit_api::linear::IssueState;
@@ -17,7 +18,7 @@ use super::client::mutations::delete_relation::DeleteRelation;
 use super::client::mutations::update_issue::UpdateIssue;
 use super::client::queries::documents::Documents;
 use super::client::queries::find_user::FindUser;
-use super::client::queries::issue_states::{IssueStates, MOST};
+use super::client::queries::issue_news::{IssueNews, MOST};
 use super::client::queries::labels::{ListLabels, RawLabel};
 use super::client::queries::list_issues::ListIssues;
 use super::client::queries::project_by_name::ProjectByName;
@@ -25,6 +26,7 @@ use super::client::queries::team_by_key::TeamByKey;
 use super::client::queries::viewer::Viewer;
 use super::client::queries::workflow_states::ListWorkflowStates;
 use super::client::{Client, LinearError};
+use super::comment::Comment;
 use super::document::{Document, DocumentSlug};
 use super::issue::{Issue, IssueFilter};
 
@@ -105,6 +107,20 @@ pub struct IssueChange {
 pub struct Filed {
     pub identifier: String,
     pub url: String,
+}
+
+/// An issue asked after, and when the newest comment on it that is known
+/// of was written: only those since are wanted, or all if none is.
+pub type Asked = (IssueId, Option<DateTime<Utc>>);
+
+/// An issue as the watch finds it: see [`Linear::news_of`].
+#[derive(Debug, Clone)]
+pub struct News {
+    pub state: IssueState,
+    pub title: String,
+    /// Markdown.
+    pub description: Option<String>,
+    pub comments: Vec<Comment>,
 }
 
 /// Who a key is, as Linear says.
@@ -194,28 +210,48 @@ impl Linear {
         found.into_iter().next().map(Issue::try_from).transpose()
     }
 
-    /// Where each of the issues `ids` is now, in one query. One this
-    /// connection has no such issue as is not in the answer.
-    pub async fn states_of(
-        &self,
-        ids: &[IssueId],
-    ) -> Result<HashMap<IssueId, IssueState>, LinearError> {
-        let mut states = HashMap::new();
-        for ids in ids.chunks(MOST) {
-            let found = self.0.execute(IssueStates { ids }).await?;
-            for issue in found {
-                let id = IssueId::parse(&issue.identifier).map_err(|_| {
-                    LinearError::Other(format!(
-                        "Linear gave an issue id nit can't read: `{}`",
-                        issue.identifier
-                    ))
-                })?;
-                if let Some(state) = issue.state {
-                    states.insert(id, state.r#type);
+    /// Each of the issues `asked` as it is now, with the comments on it
+    /// written after the time given with it (all, if none is), oldest
+    /// first: in one query. One this connection has no such issue as is
+    /// not in the answer.
+    pub async fn news_of(&self, asked: &[Asked]) -> Result<HashMap<IssueId, News>, LinearError> {
+        let parse = |said: &str| {
+            IssueId::parse(said).map_err(|_| {
+                LinearError::Other(format!("Linear gave an issue id nit can't read: `{said}`"))
+            })
+        };
+        let mut news = HashMap::new();
+        for asked in asked.chunks(MOST) {
+            let (issues, comments) = self.0.execute(IssueNews { issues: asked }).await?;
+            for issue in issues {
+                let found = News {
+                    state: issue.state.r#type,
+                    title: issue.title,
+                    description: issue.description.filter(|d| !d.trim().is_empty()),
+                    comments: Vec::new(),
+                };
+                news.insert(parse(&issue.identifier)?, found);
+            }
+            for raw in comments {
+                let on = raw.on().map(parse).transpose()?;
+                if let Some(issue) = on.and_then(|id| news.get_mut(&id)) {
+                    issue.comments.push(Comment::from(raw));
                 }
             }
         }
-        Ok(states)
+        for issue in news.values_mut() {
+            issue.comments.sort_by_key(|comment| comment.at);
+        }
+        Ok(news)
+    }
+
+    /// Everything said on the issue `id`, oldest first.
+    pub async fn comments_on(&self, id: &IssueId) -> Result<Vec<Comment>, LinearError> {
+        let mut news = self.news_of(&[(id.clone(), None)]).await?;
+        Ok(news
+            .remove(id)
+            .map(|issue| issue.comments)
+            .unwrap_or_default())
     }
 
     /// Move `issue` to started: its team's first state of that type (In

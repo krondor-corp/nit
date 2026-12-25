@@ -11,8 +11,7 @@ use nit_api::workers::{PrMode, ResumedSession, WorkerAttached};
 use nit_api::worktrees::WorktreeInfo;
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
-use super::spawn::{start, Task};
-use crate::linear::Issue;
+use super::spawn::{said_on, start, Task, Told};
 use crate::server::procedures::worktrees::attach::given;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::worktrees::handover::{self, SessionChoice};
@@ -111,13 +110,13 @@ impl Procedure for WorkerAttach {
             })
             .transpose()?;
 
-        let issue = issue_of(self.issue.as_deref(), repo.name(), &stray.branch, ctx).await?;
+        let on = issue_of(self.issue.as_deref(), repo.name(), &stray.branch, ctx).await?;
         let pr_mode = self.pr_mode.unwrap_or(PrMode::Ready);
         let attached = Attached {
             repo: &repo,
             branch: &stray.branch,
             path: &stray.path,
-            issue: issue.as_ref().map(|issue| &issue.id),
+            issue: on.as_ref().map(|on| &on.issue.id),
             worker: Some(AttachedWorker {
                 run: &run,
                 session: session.unwrap_or_else(Uuid::new_v4),
@@ -132,11 +131,15 @@ impl Procedure for WorkerAttach {
             (None, Some(_)) => (CARRY_ON, Author::Nit),
             (None, None) => (TAKE_OVER, Author::Nit),
         };
-        let aside = issue.as_ref().map(|issue| {
+        let aside = on.as_ref().map(|Told { issue, comments }| {
             format!(
                 "It is for the Linear issue {}: {}\n{}\n`nit issue get {}` prints the issue and \
-                 the documents it links to.",
-                issue.id, issue.title, issue.url, issue.id
+                 the documents it links to.\n{}",
+                issue.id,
+                issue.title,
+                issue.url,
+                issue.id,
+                said_on(comments)
             )
         });
         let task = Task {
@@ -144,7 +147,7 @@ impl Procedure for WorkerAttach {
             author,
             aside,
         };
-        start(&mut worktree, Some(task), issue.as_ref(), pr_mode, ctx).await?;
+        start(&mut worktree, Some(task), on.as_ref(), pr_mode, ctx).await?;
         Ok(WorkerAttached {
             worker: WorktreeInfo::from(&worktree),
             session: handed.map(|handed| ResumedSession {
@@ -163,28 +166,30 @@ impl Procedure for WorkerAttach {
 
 /// The issue a worktree given to nit is for: the one `asked`, which must
 /// be one Linear has; else the one its branch names, if Linear has it.
-/// Either is refused if another worktree is for it.
+/// Either is refused if another worktree is for it. With what has been
+/// said on it.
 async fn issue_of(
     asked: Option<&str>,
     repo: &RepoName,
     branch: &Branch,
     ctx: &Ctx<'_>,
-) -> Result<Option<Issue>, ProcedureError> {
+) -> Result<Option<Told>, ProcedureError> {
     let find = |id: IssueId| async move {
         let linear = ctx.state.linear_in_repo(repo, id.team()).await?;
-        linear
-            .issue(&id)
-            .await?
-            .ok_or_else(|| ProcedureError::Failed(format!("no issue `{id}` in Linear")))
+        let Some(issue) = linear.issue(&id).await? else {
+            return Err(ProcedureError::Failed(format!("no issue `{id}` in Linear")));
+        };
+        let comments = linear.comments_on(&id).await?;
+        Ok(Told { issue, comments })
     };
-    let issue = match asked {
+    let on = match asked {
         Some(asked) => find(IssueId::parse(asked)?).await?,
         None => {
             let Some(id) = IssueId::in_branch(branch.as_str()) else {
                 return Ok(None);
             };
             match find(id).await {
-                Ok(issue) => issue,
+                Ok(on) => on,
                 Err(e) => {
                     tracing::info!("{repo} {branch}: attached with no issue: {e}");
                     return Ok(None);
@@ -192,13 +197,13 @@ async fn issue_of(
             }
         }
     };
-    if let Some(tracked) = Worktree::find_by_issue(&issue.id, &ctx.state.db).await? {
+    if let Some(tracked) = Worktree::find_by_issue(&on.issue.id, &ctx.state.db).await? {
         return Err(WorktreeError::IssueTaken {
-            issue: issue.id,
+            issue: on.issue.id,
             repo: tracked.repo().clone(),
             branch: tracked.branch().clone(),
         }
         .into());
     }
-    Ok(Some(issue))
+    Ok(Some(on))
 }

@@ -85,11 +85,14 @@ pub fn whose(message: &MessageInfo) -> String {
     }
 }
 
-/// Who said `message`: you, the agent, nit, or a GitHub login.
+/// Who said `message`: you, the agent, nit, a GitHub login, or a
+/// name in Linear.
 pub fn author(message: &MessageInfo) -> String {
     match (message.author, &message.author_name) {
         (Author::Github, Some(login)) => format!("@{login}"),
         (Author::Github, None) => "github".to_string(),
+        (Author::Linear, Some(name)) => name.clone(),
+        (Author::Linear, None) => "linear".to_string(),
         (Author::You, _) => "you".to_string(),
         (Author::Agent, _) => "agent".to_string(),
         (Author::Nit, _) => "nit".to_string(),
