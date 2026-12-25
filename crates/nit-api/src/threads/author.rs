@@ -21,6 +21,10 @@ pub enum Author {
     /// Someone on GitHub, reviewing the worker's PR: who is the message's
     /// `author_name`, their login.
     Github,
+    /// Someone commenting on the worker's Linear issue: who is the
+    /// message's `author_name`. Never `You`, whoever it is: anyone in the
+    /// workspace can.
+    Linear,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +34,7 @@ impl fmt::Display for AuthorParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "`{}` is not one of `you`, `agent`, `nit`, `github`",
+            "`{}` is not one of `you`, `agent`, `nit`, `github`, `linear`",
             self.0
         )
     }
@@ -46,6 +50,7 @@ impl Author {
             Author::Agent => "agent",
             Author::Nit => "nit",
             Author::Github => "github",
+            Author::Linear => "linear",
         }
     }
 }
@@ -65,6 +70,7 @@ impl FromStr for Author {
             "agent" => Ok(Author::Agent),
             "nit" => Ok(Author::Nit),
             "github" => Ok(Author::Github),
+            "linear" => Ok(Author::Linear),
             other => Err(AuthorParseError(other.to_string())),
         }
     }

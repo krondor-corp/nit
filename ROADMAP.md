@@ -124,6 +124,15 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   issue (`CompleteIssue`), since there is no merge to; one that wants its
   work looked at answers and leaves the thread open. The move is queued
   again each minute until Linear takes it.
+- **A worker hears edits to its issue, and comments on it** (2026-12-25,
+  KRO-391): the same query brings them, and each is said once in its task
+  thread, so it reaches the agent as anything said there does. A comment
+  is its Linear author's (`Author::Linear`), never `You`: anyone in the
+  workspace can comment. Bots' and integrations' are left out, and so is
+  what the agent changes itself; what anyone else changes through nit
+  (`nit issue set`) is said. What was there at the start is in the brief,
+  which now has the comments. The agent's answers stay in nit: posting
+  them to Linear is a decision not made.
 - **Telegram is how a standing worker is reached from a phone**
   (2026-12-22, KRO-377, KRO-380): one bot per profile (`telegram =
   { token_file, user }`), held by the daemon, which long-polls
@@ -311,7 +320,8 @@ with their documents; a spawn on an issue takes Linear's branch name and
 gives the agent the issue and its documents; any spawn on an issue moves
 it to In Progress (Linear's GitHub integration moves it on from there;
 for a worker in a home, its agent resolving its task does). An issue that
-is closed ends its worker (KRO-390).
+is closed ends its worker (KRO-390); one changed or commented on is said
+to its agent (KRO-391).
 Pickup: rules defined once by name in the config (`[rules.<name>]`),
 each project (or its profile) listing the ones it uses in the order they are tried
 (rules written in place, and named by number, are gone: KRO-350),

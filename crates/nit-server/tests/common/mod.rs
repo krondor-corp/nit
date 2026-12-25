@@ -589,26 +589,41 @@ pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) ->
                     })
                     .collect();
                 json!({ "issues": { "nodes": nodes } })
-            } else if query.contains("query IssueStates") {
-                // By team and number, several of each: `KRO-1`, `KRO-2`.
-                let wanted: Vec<String> = filter["or"]
-                    .as_array()
-                    .unwrap()
+            } else if query.contains("query IssueNews") {
+                // By team and number, each on its own.
+                let named = |of: &Value| {
+                    let team = of["team"]["key"]["eq"].as_str().unwrap();
+                    format!("{team}-{}", of["number"]["eq"])
+                };
+                let all = issues.lock().unwrap().clone();
+                let wanted = variables["issues"]["or"].as_array().unwrap();
+                let nodes: Vec<&Value> = all
                     .iter()
-                    .flat_map(|of| {
-                        let team = of["team"]["key"]["eq"].as_str().unwrap();
-                        let numbers = of["number"]["in"].as_array().unwrap();
-                        numbers.iter().map(move |n| format!("{team}-{n}"))
-                    })
+                    .filter(|issue| wanted.iter().any(|of| issue["identifier"] == named(of)))
                     .collect();
-                let nodes: Vec<Value> = issues
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|issue| wanted.iter().any(|id| issue["identifier"] == id.as_str()))
-                    .cloned()
-                    .collect();
-                json!({ "issues": { "nodes": nodes } })
+                // A test holds an issue's comments on the issue: each on it
+                // directly, or on a part of its description.
+                let mut comments = Vec::new();
+                for of in variables["comments"]["or"].as_array().unwrap() {
+                    let after = of["createdAt"]["gt"].as_str().unwrap_or_default();
+                    let ways = of["or"].as_array().unwrap();
+                    for issue in &all {
+                        for comment in issue["comments"].as_array().into_iter().flatten() {
+                            let on = if comment["issue"].is_null() {
+                                ways[1]["documentContent"]["issue"].clone()
+                            } else {
+                                ways[0]["issue"].clone()
+                            };
+                            let here = issue["identifier"] == named(&on);
+                            if here && comment["createdAt"].as_str().unwrap() > after {
+                                comments.push(comment.clone());
+                            }
+                        }
+                    }
+                }
+                // Newest first, as Linear has them.
+                comments.sort_by_key(|c| std::cmp::Reverse(c["createdAt"].to_string()));
+                json!({ "issues": { "nodes": nodes }, "comments": { "nodes": comments } })
             } else if query.contains("query TeamByKey") {
                 let key = variables["key"].as_str().unwrap_or_default();
                 let found = workspace.teams.contains(&key);
@@ -730,6 +745,18 @@ pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) ->
                         .retain(|relation| relation["id"] != variables["id"]);
                 }
                 json!({ "issueRelationDelete": { "success": true } })
+            } else if query.contains("mutation AddComment") {
+                // Not nit's: how a test says something on an issue.
+                let mut issues = issues.lock().unwrap();
+                let on = &variables["on"];
+                let issue = issues.iter_mut().find(|i| i["identifier"] == *on);
+                let comments = &mut issue.unwrap()["comments"];
+                if comments.is_null() {
+                    *comments = json!([]);
+                }
+                let comments = comments.as_array_mut().unwrap();
+                comments.push(variables["comment"].clone());
+                json!({ "commentCreate": { "success": true } })
             } else if query.contains("mutation UpdateIssue") {
                 let input = &variables["input"];
                 for issue in issues.lock().unwrap().iter_mut() {

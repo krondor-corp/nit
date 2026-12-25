@@ -25,11 +25,11 @@ pub struct Event {
     at: DateTime<Utc>,
 }
 
-/// Who made a change: you, the agent, nit, or someone on GitHub.
+/// Who made a change: you, the agent, nit, or someone on GitHub or Linear.
 #[derive(Debug, Clone, Copy)]
 pub struct Actor<'a> {
     pub kind: Author,
-    /// Who, when that isn't the kind: a GitHub login.
+    /// Who, when that isn't the kind: a GitHub login, a name in Linear.
     pub name: Option<&'a str>,
 }
 

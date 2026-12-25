@@ -428,6 +428,29 @@ impl Thread {
         .await
     }
 
+    /// Something for `worker`'s agent from outside nit (a failing check, a
+    /// comment on its issue), said in its task thread, reopening it if it
+    /// was closed. A worker started with nothing to do has no task: it is
+    /// told in a thread on the worker.
+    pub async fn say_in_task(
+        worker: &Worktree,
+        said: &Said<'_>,
+        db: &Database,
+    ) -> Result<(), sqlx::Error> {
+        match Self::task_of(worker.id(), db).await? {
+            Some(mut task) => task.follow_up(said, db).await,
+            None => {
+                let new = NewThread {
+                    author_name: said.author_name,
+                    message_id: said.external_id,
+                    ..NewThread::in_nit(worker, Anchor::Worker, said.author, said.body)
+                };
+                Self::create(&new, db).await?;
+                Ok(())
+            }
+        }
+    }
+
     /// It was given to the agent as its session started, with its prompt:
     /// nothing is left to deliver, and it waits on the agent's answer.
     pub async fn given_at_start(&mut self, db: &Database) -> Result<(), sqlx::Error> {
