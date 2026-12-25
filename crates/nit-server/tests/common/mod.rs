@@ -122,6 +122,15 @@ impl Server {
         server
     }
 
+    /// A server that takes `linear` for Linear's API, with the key it
+    /// accepts, and `github` for GitHub's.
+    pub async fn with_linear_and_github(linear: &str, github: &str) -> Self {
+        let mux = Arc::new(Memory::default());
+        let server = Self::build(mux.clone(), mux, linear, Some(LINEAR_KEY), github).await;
+        server.start_tasks();
+        server
+    }
+
     /// A server that takes `url` for Telegram's Bot API.
     pub async fn with_telegram(url: &str) -> Self {
         let mux = Arc::new(Memory::default());
@@ -578,6 +587,26 @@ pub async fn linear_in(workspace: Workspace, issues: Value, documents: Value) ->
                         }
                         issue
                     })
+                    .collect();
+                json!({ "issues": { "nodes": nodes } })
+            } else if query.contains("query IssueStates") {
+                // By team and number, several of each: `KRO-1`, `KRO-2`.
+                let wanted: Vec<String> = filter["or"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|of| {
+                        let team = of["team"]["key"]["eq"].as_str().unwrap();
+                        let numbers = of["number"]["in"].as_array().unwrap();
+                        numbers.iter().map(move |n| format!("{team}-{n}"))
+                    })
+                    .collect();
+                let nodes: Vec<Value> = issues
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|issue| wanted.iter().any(|id| issue["identifier"] == id.as_str()))
+                    .cloned()
                     .collect();
                 json!({ "issues": { "nodes": nodes } })
             } else if query.contains("query TeamByKey") {

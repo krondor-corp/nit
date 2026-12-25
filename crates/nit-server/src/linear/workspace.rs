@@ -1,5 +1,6 @@
 //! [`Linear`] — Linear as one connection sees it: what nit asks of it.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 
@@ -16,6 +17,7 @@ use super::client::mutations::delete_relation::DeleteRelation;
 use super::client::mutations::update_issue::UpdateIssue;
 use super::client::queries::documents::Documents;
 use super::client::queries::find_user::FindUser;
+use super::client::queries::issue_states::{IssueStates, MOST};
 use super::client::queries::labels::{ListLabels, RawLabel};
 use super::client::queries::list_issues::ListIssues;
 use super::client::queries::project_by_name::ProjectByName;
@@ -190,6 +192,30 @@ impl Linear {
         });
         let found = self.0.execute(ListIssues { filter, first: 1 }).await?;
         found.into_iter().next().map(Issue::try_from).transpose()
+    }
+
+    /// Where each of the issues `ids` is now, in one query. One this
+    /// connection has no such issue as is not in the answer.
+    pub async fn states_of(
+        &self,
+        ids: &[IssueId],
+    ) -> Result<HashMap<IssueId, IssueState>, LinearError> {
+        let mut states = HashMap::new();
+        for ids in ids.chunks(MOST) {
+            let found = self.0.execute(IssueStates { ids }).await?;
+            for issue in found {
+                let id = IssueId::parse(&issue.identifier).map_err(|_| {
+                    LinearError::Other(format!(
+                        "Linear gave an issue id nit can't read: `{}`",
+                        issue.identifier
+                    ))
+                })?;
+                if let Some(state) = issue.state {
+                    states.insert(id, state.r#type);
+                }
+            }
+        }
+        Ok(states)
     }
 
     /// Move `issue` to started: its team's first state of that type (In

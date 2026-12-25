@@ -302,14 +302,26 @@ impl Checkout {
             .ok_or_else(|| CheckoutError::NotFound(branch.to_string()))
     }
 
-    /// Remove `branch`'s worktree. The branch itself is kept. git refuses a
-    /// worktree with uncommitted or untracked changes unless `force`.
+    /// Whether `branch`'s worktree has uncommitted or untracked changes:
+    /// what [`Self::remove_worktree`] is refused over. One that is gone
+    /// has none.
+    pub fn has_changes(&self, branch: &Branch) -> Result<bool, CheckoutError> {
+        let worktree = match self.find_worktree(branch.as_str()) {
+            Ok(worktree) if worktree.path.exists() => worktree,
+            Ok(_) | Err(CheckoutError::NotFound(_)) => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        Ok(!git(&worktree.path, &["status", "--porcelain"])?.is_empty())
+    }
+
     /// Delete the local branch, merged or not: for work that has landed.
     pub fn delete_branch(&self, branch: &Branch) -> Result<(), CheckoutError> {
         self.git(&["branch", "-D", branch.as_str()])?;
         Ok(())
     }
 
+    /// Remove `branch`'s worktree. The branch itself is kept. git refuses a
+    /// worktree with uncommitted or untracked changes unless `force`.
     pub fn remove_worktree(
         &self,
         branch: &Branch,

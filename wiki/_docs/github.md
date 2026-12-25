@@ -35,4 +35,4 @@ What nit is to post waits in an outbox and goes up once each, in order. A post G
 
 ## Linear
 
-Linear's own GitHub integration moves the issue to In Review and Done. nit moves it only to In Progress, when a worker starts on it.
+Linear's own GitHub integration moves the issue to In Review and Done. nit moves it to In Progress, when a worker starts on it. An issue completed while the PR is open leaves the worker to the merge; one closed with no open PR [ends its worker](/docs/linear/#when-an-issue-is-closed).

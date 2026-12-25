@@ -130,22 +130,7 @@ impl AppState {
         team: &TeamKey,
     ) -> Result<Linear, ProfileError> {
         let config = self.config().await?;
-        if let Some(profile) = config.home_at(repo) {
-            return self.linear(profile).await;
-        }
-        let projects = config.projects_in(repo);
-        let in_team: Vec<_> = projects.iter().filter(|p| &p.team == team).collect();
-        let candidates: Vec<&Profile> = match in_team.is_empty() {
-            true => projects.iter().map(|p| &p.profile).collect(),
-            false => in_team.iter().map(|p| &p.profile).collect(),
-        };
-        let mut profiles: Vec<&Profile> = Vec::new();
-        for profile in candidates {
-            if !profiles.contains(&profile) {
-                profiles.push(profile);
-            }
-        }
-        match profiles.as_slice() {
+        match config.profiles_for(repo, team).as_slice() {
             [one] => self.linear(one).await,
             _ => self.linear_for_team(team, None).await,
         }

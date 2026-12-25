@@ -210,6 +210,11 @@ Linear specifically (`linear/`): no provider layer.
   only an issue finds it by team (`AppState::linear_for_team`), and is
   refused where two profiles could be meant.
 - **Rules go by a state's kind** (`unstarted`, `started`), not its name.
+- **A closed issue ends its worker** (`issues.rs`): one query a profile a
+  minute (`IssueStates`, apart from the canonical one because it is asked
+  that often). `worktrees.issue_state` is the last state acted on, so a
+  closing that has to wait is seen again by the next look. What ends a
+  worker with an open PR is `prs.rs`, never this.
 - **An issue's documents** are the ones attached to it and the ones its
   description links to (`DocumentSlug::linked_in`).
 
@@ -279,8 +284,10 @@ Apalis over the daemon's own SQLite, as in generic.
   a worktree is: it reads the row, does the work, writes the row. One
   run twice finds the row already moved and does nothing.
 - **Return `Err` only for what trying again could fix** (Linear down, a
-  write that failed). A failure that would repeat is recorded on the row
-  and the job succeeds.
+  write that failed), and only for a moment: Apalis tries again at once,
+  five times at most. What must outlast an outage is queued anew for
+  later (`tasks.push_in`, as `CompleteIssue` does). A failure that
+  would repeat is recorded on the row and the job succeeds.
 - **When is the scheduler's** (`scheduler.rs`): one interval per
   periodic job, which only enqueues.
 - **A job running when the daemon stops is run again** by the next one,

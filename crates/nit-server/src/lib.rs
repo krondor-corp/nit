@@ -11,6 +11,8 @@
 //! * [`daemon`]: running it.
 //! * [`database`]: the connection, and how a model's fields are typed in it.
 //! * [`changes`]: what has changed, said to `GET /events`.
+//! * [`issues`]: ending a worker whose Linear issue is closed; [`prs`]:
+//!   watching its PR.
 //! * [`linear`]: issues, and the documents they link to.
 //! * [`pickup`]: taking issues on without being asked.
 //! * [`mux`]: what nit asks of a terminal multiplexer.
@@ -25,6 +27,7 @@ pub mod daemon;
 pub mod database;
 pub mod environment;
 pub mod github;
+pub mod issues;
 pub mod linear;
 pub mod mux;
 pub mod outbox;

@@ -144,7 +144,7 @@ impl Procedure for WorkerAttach {
             author,
             aside,
         };
-        start(&mut worktree, Some(task), issue.map(|i| i.id), pr_mode, ctx).await?;
+        start(&mut worktree, Some(task), issue.as_ref(), pr_mode, ctx).await?;
         Ok(WorkerAttached {
             worker: WorktreeInfo::from(&worktree),
             session: handed.map(|handed| ResumedSession {

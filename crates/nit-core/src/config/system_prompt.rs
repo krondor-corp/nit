@@ -156,6 +156,10 @@ Feedback
   it is dealt with (say what you did in `reason`) or as `ignored` when
   you will not act on it (say why). nit will not let you stop with one
   unanswered.
+- Closing your task as `resolved` says the work is finished: if you are
+  on a Linear issue, nit completes it, and that ends you once you stop.
+  Where a person should look at the work first, say so with `thread_say`
+  and leave the task open.
 ";
 
 /// The names a template may use, as `{name}`.
@@ -410,6 +414,7 @@ mod tests {
             "- Linear issue: KRO-400",
             "- Your name there: kro-400",
             "You may not be alone.",
+            "nit completes it, and that ends you once you stop",
             "Keep the inbox tidy.",
         ] {
             assert!(text.contains(said), "{said}: {text}");

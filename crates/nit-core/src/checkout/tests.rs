@@ -328,7 +328,9 @@ fn remove_refuses_uncommitted_work_unless_forced() {
     let created = repo
         .add_worktree(&branch("feat"), &CreateOptions::default())
         .unwrap();
+    assert!(!repo.has_changes(&branch("feat")).unwrap());
     fs::write(created.path.join("wip.txt"), "unsaved").unwrap();
+    assert!(repo.has_changes(&branch("feat")).unwrap());
 
     assert!(matches!(
         repo.remove_worktree(&branch("feat"), false),
@@ -337,6 +339,7 @@ fn remove_refuses_uncommitted_work_unless_forced() {
     assert!(created.path.exists());
     repo.remove_worktree(&branch("feat"), true).unwrap();
     assert!(!created.path.exists());
+    assert!(!repo.has_changes(&branch("feat")).unwrap(), "it is gone");
 }
 
 #[test]

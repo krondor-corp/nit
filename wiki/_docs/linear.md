@@ -118,12 +118,23 @@ Its rules are found as any project's are, and an issue one takes gets a worker, 
 ```bash
 nit spawn krondor --issue KRO-400            # called kro-400, the issue's id
 nit spawn krondor letters "Draft the letters in letters/."
-nit wt rm krondor kro-400                    # end it: the home, and all in it, stays
+nit wt rm kro-400 --repo krondor             # end it: the home, and all in it, stays
 ```
 
 Such a worker's session runs in the home itself, with the profile's `dirs`: it has no branch, worktree, diff or PR, and nothing is copied or run first. It is told so, and given the profile's `prompt_file`. It runs the agent its spawn or its rule names, else the profile's. Any number can be in one home at once, beside the standing worker, each with its own threads. **They share files**: nothing keeps them apart but being told that others may be there. Telegram and schedules reach only the standing worker, whose name (`home`) no other can have.
 
-nit never removes a home, or anything in it, whichever worker there ends. One is ended by hand for now: with no PR to merge, finishing the issue in Linear does not end it.
+With no PR to merge, its issue says when the work is over. Its agent closing its task thread as resolved moves the issue to the team's first completed state, and the worker ends once the agent stops. An agent that wants its work looked at says so and leaves the thread open, and the issue stays as it is. Closing the issue in Linear yourself ends the worker too. nit never removes a home, or anything in it, whichever worker there ends.
+
+## When an issue is closed
+
+Once a minute nit looks at the issues its workers are on, and ends the worker of one that has been closed:
+
+| The issue becomes | In a home | In a repo, no open PR | In a repo, open PR |
+|---|---|---|---|
+| completed | ends once its agent has answered and stopped | the same, if nothing is uncommitted | left to the merge |
+| canceled, duplicate | ends now | ends now, if nothing is uncommitted | left, and you are told |
+
+Its worktree goes and its branch and threads stay. Uncommitted work is never thrown away: the worker is left, and you are told once in its task thread. Only a change counts, so a worker you start on an issue that is closed already is left alone. If you put the issue back to Todo, pickup starts a new worker on it.
 
 ## Whose key
 

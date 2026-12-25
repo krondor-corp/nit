@@ -24,7 +24,7 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   someone attached it (2026-12-14, KRO-359). A worktree has at most one
   worker: an agent's session, continued (resumed, never replaced) until
   the worktree is removed. An attached worker ends as any other, when its
-  PR merges; the main checkout is never attached: nit always works in a
+  PR merges or its issue is closed; the main checkout is never attached: nit always works in a
   worktree, and a conversation had in the main checkout comes in through
   a new one (KRO-366). Pack `/nit/roadmap/attaching-worktrees.md`.
 - **Agents**: a provider (an agent command line nit knows: Claude Code,
@@ -106,9 +106,24 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   directory is never removed), and whether it is the standing one
   (`Worktree::standing_for`: Telegram, schedules and its prompt). Linear
   is reached through the profile. They share files, and are told so:
-  nothing isolates one from another. One is ended by hand for now;
-  ending it from Linear is next (pack
-  `/nit/roadmap/closing-workers-from-linear.md`).
+  nothing isolates one from another. One ends with its issue.
+- **A worker follows its Linear issue's status** (2026-12-25, KRO-390,
+  pack `/nit/roadmap/closing-workers-from-linear.md`): once a minute nit
+  asks each profile's Linear, in one query, where the issues its workers
+  are on are, and acts on one that has closed since it last looked
+  (`worktrees.issue_state`, first set by the spawn; so a worker started
+  on a closed issue is left). It polls: a webhook would need a public
+  address. Completed ends the worker once its agent is out of its turn
+  and owes no answer; canceled or duplicate ends it at once. A repo's
+  worker is never ended over uncommitted work, nor with an open PR, which
+  is the PR watch's to end it by (Linear's GitHub integration completes
+  an issue as its PR merges, and only the merge deletes the branch): it
+  is left, and its person told once in its task thread where nothing else
+  will end it. An issue Linear doesn't return is not closed. The other
+  way, an agent in a home that resolves its task thread completes its
+  issue (`CompleteIssue`), since there is no merge to; one that wants its
+  work looked at answers and leaves the thread open. The move is queued
+  again each minute until Linear takes it.
 - **Telegram is how a standing worker is reached from a phone**
   (2026-12-22, KRO-377, KRO-380): one bot per profile (`telegram =
   { token_file, user }`), held by the daemon, which long-polls
@@ -294,7 +309,9 @@ team, refused where two have that team key until one is named
 is not read (KRO-350, 2026-12-14). Issues
 with their documents; a spawn on an issue takes Linear's branch name and
 gives the agent the issue and its documents; any spawn on an issue moves
-it to In Progress (Linear's GitHub integration moves it on from there).
+it to In Progress (Linear's GitHub integration moves it on from there;
+for a worker in a home, its agent resolving its task does). An issue that
+is closed ends its worker (KRO-390).
 Pickup: rules defined once by name in the config (`[rules.<name>]`),
 each project (or its profile) listing the ones it uses in the order they are tried
 (rules written in place, and named by number, are gone: KRO-350),

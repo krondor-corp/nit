@@ -33,7 +33,9 @@ mod worktrees;
 use std::any::type_name;
 use std::time::Duration;
 
-use apalis::prelude::{BackoffConfig, IntervalStrategy, Monitor, StrategyBuilder, TaskSink};
+use apalis::prelude::{
+    BackoffConfig, IntervalStrategy, Monitor, StrategyBuilder, TaskBuilder, TaskSink,
+};
 use apalis_sqlite::{Config, SqliteStorage};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -46,7 +48,7 @@ use crate::state::AppState;
 
 pub use github::{SendOutbox, WatchPrs};
 pub use jobs::PruneJobs;
-pub use linear::StartIssue;
+pub use linear::{CompleteIssue, StartIssue, WatchIssues};
 pub use pickup::PickUp;
 pub use schedules::RunSchedules;
 pub use telegram::SendTelegram;
@@ -112,6 +114,16 @@ pub async fn push<T: Task>(task: T, db: &Database) -> Result<(), TaskError> {
     })
 }
 
+/// Enqueue `task` for its worker to take up once `delay` has passed.
+pub async fn push_in<T: Task>(delay: Duration, task: T, db: &Database) -> Result<(), TaskError> {
+    let mut storage = SqliteStorage::new_with_config(db, &config::<T>());
+    let later = TaskBuilder::new(task).run_after(delay).build();
+    storage.push_task(later).await.map_err(|e| TaskError::Push {
+        task: short_name::<T>(),
+        error: e.to_string(),
+    })
+}
+
 /// `SetUpWorktree`, not `nit_server::tasks::worktrees::…`.
 fn short_name<T>() -> &'static str {
     let name = type_name::<T>();
@@ -132,6 +144,10 @@ impl TaskProducer {
     pub async fn push<T: Task>(&self, task: T) -> Result<(), TaskError> {
         push(task, &self.db).await
     }
+
+    pub async fn push_in<T: Task>(&self, delay: Duration, task: T) -> Result<(), TaskError> {
+        push_in(delay, task, &self.db).await
+    }
 }
 
 /// Registers each task type's worker and runs the Apalis monitor.
@@ -151,6 +167,8 @@ impl Service for TaskWorker {
         let monitor = Monitor::new();
         let monitor = SetUpWorktree::register(monitor, state.clone());
         let monitor = StartIssue::register(monitor, state.clone());
+        let monitor = CompleteIssue::register(monitor, state.clone());
+        let monitor = WatchIssues::register(monitor, state.clone());
         let monitor = PickUp::register(monitor, state.clone());
         let monitor = DeliverThreads::register(monitor, state.clone());
         let monitor = WatchPrs::register(monitor, state.clone());

@@ -12,6 +12,7 @@ use nit_core::names::CommitId;
 
 use super::{answerable, info, mirror, snapshot_now, thread_id};
 use crate::server::procedures::{input_schema_of, Caller, Ctx, Procedure, ProcedureError};
+use crate::tasks::CompleteIssue;
 use crate::threads::Thread;
 use crate::worktrees::Worktree;
 
@@ -23,7 +24,8 @@ impl Procedure for ThreadClose {
         "Closes a thread, as whoever calls: `resolved` (dealt with) or `ignored` (not to be \
          acted on). The agent (only in its own worker's threads) must give a `reason`: what \
          it did, and for resolved the `commit` that did it when one did (a short id is fine); \
-         or why it won't. A person may say why. A person reopens a closed thread by saying \
+         or why it won't. For a worker in a profile's home, resolving its task completes the \
+         Linear issue it is on, which ends the worker once it stops. A person may say why. A person reopens a closed thread by saying \
          something in it."
     }
 
@@ -72,10 +74,37 @@ impl Procedure for ThreadClose {
                     Outcome::Ignored => thread.ignore(reason, snapshot.as_ref(), db).await?,
                 }
                 mirror(&thread, ctx).await?;
+                if self.outcome == Outcome::Resolved {
+                    complete_issue(&thread, ctx).await?;
+                }
             }
         }
         info(&thread, db).await
     }
+}
+
+/// A worker in a home has no PR to merge: its agent resolving its task is
+/// what completes the issue it is on, if it is on one.
+async fn complete_issue(thread: &Thread, ctx: &Ctx<'_>) -> Result<(), ProcedureError> {
+    let (true, Some(worker)) = (thread.task(), thread.worktree()) else {
+        return Ok(());
+    };
+    let Some(worker) = Worktree::find_by_id(worker, &ctx.state.db).await? else {
+        return Ok(());
+    };
+    let (Some(_), Some(issue)) = (worker.home_of(), worker.issue()) else {
+        return Ok(());
+    };
+    let move_it = CompleteIssue {
+        repo: worker.repo().clone(),
+        issue: issue.clone(),
+        thread: thread.id(),
+    };
+    ctx.state
+        .tasks
+        .push(move_it)
+        .await
+        .map_err(ProcedureError::internal)
 }
 
 /// The full id of the commit `raw` names, in the thread's worktree.

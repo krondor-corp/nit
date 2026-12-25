@@ -62,7 +62,7 @@ impl Procedure for WorkerSpawn {
         let mut branch = self.branch.as_deref().map(Branch::parse).transpose()?;
 
         // An issue brings its branch and the start of the prompt.
-        let mut issue_id = None;
+        let mut on = None;
         let mut prompt = self.prompt.clone();
         if let Some(asked) = &self.issue {
             let id = IssueId::parse(asked)?;
@@ -90,7 +90,7 @@ impl Procedure for WorkerSpawn {
                 branch = Some(Branch::parse(&named)?);
             }
             prompt = Some(brief(&issue, &documents, self.prompt.as_deref()));
-            issue_id = Some(issue.id);
+            on = Some(issue);
         }
         let Some(branch) = branch else {
             return Err(ProcedureError::InvalidParams(
@@ -139,7 +139,7 @@ impl Procedure for WorkerSpawn {
                     repo: &repo,
                     branch: &branch,
                     base: self.base.as_deref(),
-                    issue: issue_id.as_ref(),
+                    issue: on.as_ref().map(|issue| &issue.id),
                 };
                 match Worktree::create(&new, db).await {
                     // A home is there already: straight to the session.
@@ -166,14 +166,14 @@ impl Procedure for WorkerSpawn {
         worktree.want_agent(&wanted, from, db).await?;
         let task = prompt.as_deref().map(|text| Task {
             text,
-            author: if issue_id.is_some() {
+            author: if on.is_some() {
                 Author::Nit
             } else {
                 Author::You
             },
             aside: None,
         });
-        start(&mut worktree, task, issue_id, pr_mode, ctx).await?;
+        start(&mut worktree, task, on.as_ref(), pr_mode, ctx).await?;
         Ok(WorktreeInfo::from(&worktree))
     }
 }
@@ -225,7 +225,7 @@ pub(super) struct Task<'a> {
 pub(super) async fn start(
     worktree: &mut Worktree,
     task: Option<Task<'_>>,
-    issue: Option<IssueId>,
+    issue: Option<&Issue>,
     pr_mode: PrMode,
     ctx: &Ctx<'_>,
 ) -> Result<(), ProcedureError> {
@@ -252,8 +252,8 @@ pub(super) async fn start(
         if let Some(thread) = &mut thread {
             thread.given_at_start(db).await?;
         }
-        if let Some(issue) = &issue {
-            worktree.set_issue(issue, db).await?;
+        if let Some(issue) = issue {
+            worktree.set_issue(&issue.id, issue.state, db).await?;
         }
         worktree
             .queue_set_up(Want::Agent { prompt }, ctx.state)
@@ -276,7 +276,7 @@ pub(super) async fn start(
     if let Some(issue) = issue {
         let move_it = StartIssue {
             repo: worktree.repo().clone(),
-            issue,
+            issue: issue.id.clone(),
         };
         if let Err(e) = ctx.state.tasks.push(move_it).await {
             tracing::warn!("a worker is on it, but it will not be moved in Linear: {e}");
