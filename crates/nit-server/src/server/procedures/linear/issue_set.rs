@@ -7,10 +7,43 @@ use nit_api::linear::IssueInfo;
 use nit_core::names::{IssueId, ProfileName};
 
 use super::{blockers, from_wire, issue_ids, linear_for, Found};
-use crate::linear::IssueChange;
-use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
+use crate::linear::{Issue, IssueChange};
+use crate::server::procedures::{input_schema_of, Caller, Ctx, Procedure, ProcedureError};
+
+use crate::worktrees::{IssueTold, Worktree};
 
 pub use nit_api::linear::IssueSet;
+
+/// `issue` now has the title or description its own worker gave it: that
+/// agent has nothing to be told. Anyone else's change is news to it.
+async fn own_change(
+    issue: &Issue,
+    titled: bool,
+    described: bool,
+    ctx: &Ctx<'_>,
+) -> Result<(), ProcedureError> {
+    let Caller::Agent(Some(worker)) = ctx.caller else {
+        return Ok(());
+    };
+    let db = &ctx.state.db;
+    let Some(mut worker) = Worktree::find_by_id(worker, db).await? else {
+        return Ok(());
+    };
+    if worker.issue() != Some(&issue.id) {
+        return Ok(());
+    }
+    let Some(mut told) = worker.issue_told() else {
+        return Ok(());
+    };
+    let now = IssueTold::of(&issue.title, issue.description.as_deref(), &[]);
+    if titled {
+        told.title = now.title;
+    }
+    if described {
+        told.description = now.description;
+    }
+    Ok(worker.told_issue(&told, db).await?)
+}
 
 /// The names in `labels`, trimmed; a blank one is refused, as `field`.
 fn named(field: &str, labels: &[String]) -> Result<Vec<String>, ProcedureError> {
@@ -131,6 +164,10 @@ impl Procedure for IssueSet {
         };
         linear.change(&issue, &change).await?;
         let (issue, documents) = Found::find(&linear, &id).await?;
+        let (titled, described) = (change.title.is_some(), change.description.is_some());
+        if titled || described {
+            own_change(&issue, titled, described, ctx).await?;
+        }
         Ok(Found::info(issue, documents))
     }
 }

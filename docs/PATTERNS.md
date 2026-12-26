@@ -211,10 +211,15 @@ Linear specifically (`linear/`): no provider layer.
   refused where two profiles could be meant.
 - **Rules go by a state's kind** (`unstarted`, `started`), not its name.
 - **A closed issue ends its worker** (`issues.rs`): one query a profile a
-  minute (`IssueStates`, apart from the canonical one because it is asked
+  minute (`IssueNews`, apart from the canonical one because it is asked
   that often). `worktrees.issue_state` is the last state acted on, so a
   closing that has to wait is seen again by the next look. What ends a
   worker with an open PR is `prs.rs`, never this.
+- **A worker hears its issue** by the same query: comments and edits go
+  in its task thread (`Thread::say_in_task`). `IssueTold`, on the
+  worktree's row, is what its agent was last told: set by the brief, by
+  each look, and by the agent's own `issue_set`. It is written after what
+  is new is said, so a look that fails is made up for by the next.
 - **An issue's documents** are the ones attached to it and the ones its
   description links to (`DocumentSlug::linked_in`).
 

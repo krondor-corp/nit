@@ -10,13 +10,15 @@ use nit_api::worktrees::{Phase, WorktreeInfo};
 use nit_core::config::Home;
 use nit_core::names::{AgentName, Branch, IssueId, RepoName};
 
-use crate::linear::{Document, Issue};
+use crate::linear::{Comment, Document, Issue};
 use crate::repos::{Declarations, Repo};
 use crate::server::procedures::linear::Found;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::tasks::StartIssue;
 use crate::threads::{Anchor, NewThread, Said, Thread};
-use crate::worktrees::{check_start, NewAgent, NewWorktree, Want, Worktree, WorktreeError};
+use crate::worktrees::{
+    check_start, IssueTold, NewAgent, NewWorktree, Want, Worktree, WorktreeError,
+};
 
 pub use nit_api::workers::WorkerSpawn;
 
@@ -68,6 +70,7 @@ impl Procedure for WorkerSpawn {
             let id = IssueId::parse(asked)?;
             let linear = ctx.state.linear_in_repo(repo.name(), id.team()).await?;
             let (issue, documents) = Found::find(&linear, &id).await?;
+            let comments = linear.comments_on(&id).await?;
             // It is worked in one place: the worktree it already has.
             if let Some(tracked) = Worktree::find_by_issue(&issue.id, db).await? {
                 let same = tracked.repo() == repo.name()
@@ -89,8 +92,8 @@ impl Procedure for WorkerSpawn {
                 let named = named.unwrap_or_else(|| issue.id.to_string().to_lowercase());
                 branch = Some(Branch::parse(&named)?);
             }
-            prompt = Some(brief(&issue, &documents, self.prompt.as_deref()));
-            on = Some(issue);
+            prompt = Some(brief(&issue, &documents, &comments, self.prompt.as_deref()));
+            on = Some(Told { issue, comments });
         }
         let Some(branch) = branch else {
             return Err(ProcedureError::InvalidParams(
@@ -139,7 +142,7 @@ impl Procedure for WorkerSpawn {
                     repo: &repo,
                     branch: &branch,
                     base: self.base.as_deref(),
-                    issue: on.as_ref().map(|issue| &issue.id),
+                    issue: on.as_ref().map(|on| &on.issue.id),
                 };
                 match Worktree::create(&new, db).await {
                     // A home is there already: straight to the session.
@@ -218,14 +221,21 @@ pub(super) struct Task<'a> {
     pub aside: Option<String>,
 }
 
+/// The issue a worker is started on, and what had been said on it: what
+/// its agent is told as it starts.
+pub(super) struct Told {
+    pub issue: Issue,
+    pub comments: Vec<Comment>,
+}
+
 /// Start the agent of a worker just taken (`starting`), told `task` if
-/// there is one, on `issue`: its task thread, its setup job, and Linear
+/// there is one, `on` an issue: its task thread, its setup job, and Linear
 /// told someone is on the issue. A worker whose setup could not be queued
 /// has failed: nothing would ever move it on.
 pub(super) async fn start(
     worktree: &mut Worktree,
     task: Option<Task<'_>>,
-    issue: Option<&Issue>,
+    on: Option<&Told>,
     pr_mode: PrMode,
     ctx: &Ctx<'_>,
 ) -> Result<(), ProcedureError> {
@@ -252,8 +262,11 @@ pub(super) async fn start(
         if let Some(thread) = &mut thread {
             thread.given_at_start(db).await?;
         }
-        if let Some(issue) = issue {
-            worktree.set_issue(&issue.id, issue.state, db).await?;
+        if let Some(Told { issue, comments }) = on {
+            let told = IssueTold::of(&issue.title, issue.description.as_deref(), comments);
+            worktree
+                .set_issue(&issue.id, issue.state, &told, db)
+                .await?;
         }
         worktree
             .queue_set_up(Want::Agent { prompt }, ctx.state)
@@ -273,7 +286,7 @@ pub(super) async fn start(
     }
     // Someone is on it now: Linear says so. Queued once the worker is, so
     // an issue is never left started with nobody on it.
-    if let Some(issue) = issue {
+    if let Some(Told { issue, .. }) = on {
         let move_it = StartIssue {
             repo: worktree.repo().clone(),
             issue: issue.id.clone(),
@@ -333,8 +346,14 @@ fn task_line(thread: &Thread) -> String {
 }
 
 /// What an agent is told when it is started on an issue: the issue, the
-/// documents it links to, then whatever the spawn added.
-fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
+/// documents it links to, what people have said on it, then whatever the
+/// spawn added.
+fn brief(
+    issue: &Issue,
+    documents: &[Document],
+    comments: &[Comment],
+    extra: Option<&str>,
+) -> String {
     let mut text = format!(
         "You are working on the Linear issue {}: {}\n{}\n",
         issue.id, issue.title, issue.url
@@ -350,6 +369,7 @@ fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
             document.content.trim()
         ));
     }
+    text.push_str(&said_on(comments));
     text.push_str(&format!(
         "\n`nit issue get {}` prints the issue and its documents again.\n",
         issue.id
@@ -360,15 +380,33 @@ fn brief(issue: &Issue, documents: &[Document], extra: Option<&str>) -> String {
     text
 }
 
+/// What people have said on an issue, oldest first, for its agent; empty
+/// if nobody has. Bots and integrations are left out.
+pub(super) fn said_on(comments: &[Comment]) -> String {
+    let mut text = String::new();
+    for comment in comments {
+        if let Some(by) = &comment.by {
+            text.push_str(&format!(
+                "\n--- Comment by {by} ({}) ---\n{}\n",
+                comment.at.format("%Y-%m-%d %H:%M UTC"),
+                comment.text()
+            ));
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
+    use chrono::{TimeZone, Utc};
     use nit_api::linear::IssueState;
     use nit_core::names::TeamKey;
 
     use super::*;
 
     #[test]
-    fn an_agent_started_on_an_issue_is_told_the_issue_its_documents_and_what_was_added() {
+    fn an_agent_started_on_an_issue_is_told_the_issue_its_documents_its_comments_and_what_was_added(
+    ) {
         let issue = Issue {
             uuid: "uuid".to_string(),
             id: IssueId::parse("KRO-12").unwrap(),
@@ -392,12 +430,31 @@ mod tests {
             url: "https://linear.app/k/document/sync-plan-abc".to_string(),
             content: "Use a log.".to_string(),
         }];
-        let text = brief(&issue, &documents, Some("Start with a failing test."));
+        let comment = |by: Option<&str>, body: &str, quoted: Option<&str>| Comment {
+            id: body.to_string(),
+            by: by.map(str::to_string),
+            body: body.to_string(),
+            quoted: quoted.map(str::to_string),
+            at: Utc.with_ymd_and_hms(2026, 12, 24, 9, 30, 0).unwrap(),
+        };
+        let comments = [
+            comment(Some("Bob"), "Only on Android.", None),
+            comment(None, "A PR was linked.", None),
+            comment(Some("Ada"), "All of them?", Some("Edits made offline")),
+        ];
+        let text = brief(
+            &issue,
+            &documents,
+            &comments,
+            Some("Start with a failing test."),
+        );
         let order = [
             "Linear issue KRO-12: Sync loses edits",
             "Edits made offline vanish.",
             "--- Linked document: Sync plan",
             "Use a log.",
+            "--- Comment by Bob (2026-12-24 09:30 UTC) ---\nOnly on Android.",
+            "--- Comment by Ada (2026-12-24 09:30 UTC) ---\n> Edits made offline\n\nAll of them?",
             "nit issue get KRO-12",
             "Start with a failing test.",
         ];
@@ -408,5 +465,6 @@ mod tests {
                 .unwrap_or_else(|| panic!("{part}: {text}"));
             from += at;
         }
+        assert!(!text.contains("A PR was linked."), "{text}");
     }
 }

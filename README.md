@@ -415,7 +415,7 @@ nit config prompt reset     # back to the one nit ships
 ```
 
 A worker keeps the system prompt it started with. The task itself (your
-prompt, or a Linear issue and its documents) is given after it.
+prompt, or a Linear issue with its documents and comments) is given after it.
 
 ### Skills
 
@@ -641,6 +641,23 @@ never thrown away: the worker is left, and you are told once in its task
 thread. Only a change counts, so a worker you start on an issue that is
 closed already is left alone. If you put the issue back to Todo, pickup
 starts a new worker on it.
+
+### When an issue is changed or commented on
+
+A worker hears its issue as it hears its PR. An agent starts with the
+issue, the documents it links to and the comments people have made on
+it. After that, in the same look once a minute:
+
+- **a new comment** is said in the worker's task thread, once, under the
+  name of whoever wrote it in Linear;
+- **a new title or description** is said there too, with its text.
+
+Either goes to the agent as anything said to it does: when it next
+stops, straight away if it is idle, and by resuming its session if that
+has ended; a closed task is reopened. Comments by bots and integrations
+are left out, as are changes to labels, priority and assignee, and what
+the agent itself changes on its issue (`issue_set`). The agent answers
+in nit: nothing it says is posted to Linear.
 
 ### Reading and filing issues
 

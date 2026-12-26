@@ -31,7 +31,7 @@ pub struct Message {
 /// Who says a message, what, and where the worktree was.
 pub struct Said<'a> {
     pub author: Author,
-    /// Who, when that isn't the kind: a GitHub login.
+    /// Who, when that isn't the kind: a GitHub login, a name in Linear.
     pub author_name: Option<&'a str>,
     /// Its id where it was written, or mirrored to.
     pub external_id: Option<&'a str>,
@@ -67,7 +67,8 @@ impl Message {
         *self.author
     }
 
-    /// Where it was written, or mirrored to: a GitHub comment's id.
+    /// Where it was written, or mirrored to: a GitHub or Linear
+    /// comment's id.
     pub fn external_id(&self) -> Option<&str> {
         self.external_id.as_deref()
     }

@@ -16,6 +16,7 @@ use nit_api::worktrees::{Activity, Phase, WorktreeState};
 use nit_core::config::{Home, STANDING};
 use nit_core::names::{AgentName, Branch, IssueId, ProfileName, RepoName};
 
+use super::issue_told::IssueTold;
 use super::run::AgentRun;
 use crate::database::{Database, DbText, DbUuid};
 use crate::repos::Repo;
@@ -28,7 +29,8 @@ use crate::steps::Transcript;
 /// two are read as one.
 const SELECT: &str = r#"
     SELECT w.id, r.name AS repo, r.path AS repo_path, r.home_of, w.branch, w.base,
-           p.branch AS parent, w.path, w.issue, w.issue_state, w.pr_number, w.pr_url, w.pr_draft,
+           p.branch AS parent, w.path, w.issue, w.issue_state, w.issue_title,
+           w.issue_description, w.issue_comments_to, w.pr_number, w.pr_url, w.pr_draft,
            w.pr_state, w.state, w.phase, w.error,
            s.agent, s.run, s.harness_session,
            COALESCE(s.session_used, 0) AS session_used,
@@ -57,6 +59,10 @@ pub struct Worktree {
     path: Option<String>,
     issue: Option<DbText<IssueId>>,
     issue_state: Option<DbText<IssueState>>,
+    /// What its agent was last told of the issue: [`IssueTold`].
+    issue_title: Option<String>,
+    issue_description: Option<String>,
+    issue_comments_to: Option<DateTime<Utc>>,
     pr_number: Option<i64>,
     pr_url: Option<String>,
     pr_draft: Option<bool>,
@@ -243,6 +249,31 @@ impl Worktree {
         .await?;
         self.changed(db).await?;
         Ok(seen.rows_affected() == 1)
+    }
+
+    /// What its agent was last told of its issue; `None` when that is
+    /// not known (a worker from before nit kept it).
+    pub fn issue_told(&self) -> Option<IssueTold> {
+        Some(IssueTold {
+            title: self.issue_title.clone()?,
+            description: self.issue_description.clone()?,
+            comments_to: self.issue_comments_to,
+        })
+    }
+
+    /// Its agent has now been told `told` of its issue.
+    pub async fn told_issue(&mut self, told: &IssueTold, db: &Database) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE worktrees SET issue_title = ?, issue_description = ?, issue_comments_to = ? \
+             WHERE id = ?",
+        )
+        .bind(&told.title)
+        .bind(&told.description)
+        .bind(told.comments_to)
+        .bind(self.id)
+        .execute(&**db)
+        .await?;
+        self.changed(db).await
     }
 
     /// Every worktree with a worker that is on an issue: what the issue
@@ -887,11 +918,13 @@ impl Worktree {
         self.touch(db).await
     }
 
-    /// The Linear issue it is for, and the state it was read in.
+    /// The Linear issue it is for, the state it was read in, and what its
+    /// agent is told of it.
     pub async fn set_issue(
         &mut self,
         issue: &IssueId,
         state: IssueState,
+        told: &IssueTold,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE worktrees SET issue = ?, issue_state = ?, updated_at = ? WHERE id = ?")
@@ -901,7 +934,7 @@ impl Worktree {
             .bind(self.id)
             .execute(&**db)
             .await?;
-        self.changed(db).await
+        self.told_issue(told, db).await
     }
 
     /// Pickup started this one's agent: it counts against the cap.
