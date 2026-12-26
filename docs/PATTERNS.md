@@ -278,6 +278,11 @@ Apalis over the daemon's own SQLite, as in generic.
 - **One file per task type**, `tasks/<subject>/<verb>.rs`: a serde
   struct, `impl Task` (`WORKER_NAME`, `register`), and
   `handler(task, Data<AppState>)`. Add a line to `TaskWorker::run`.
+- **A worker that ends is started again** (`tasks/keep.rs`), under a new
+  name, with a wait that grows, once the jobs it had in hand have
+  finished (`InHand`). Apalis ends one at the first write of its own that
+  fails. One that can't be kept running stops the daemon with an error,
+  for a service manager to start it again.
 - **Enqueue with `state.tasks.push(…)`.** Storage is always built with
   `tasks::config::<T>()`, so a job and its worker agree on the queue.
 - **The row is the truth; the job moves it.** A job never decides what
@@ -289,10 +294,11 @@ Apalis over the daemon's own SQLite, as in generic.
   later (`tasks.push_in`, as `CompleteIssue` does). A failure that
   would repeat is recorded on the row and the job succeeds.
 - **When is the scheduler's** (`scheduler.rs`): one interval per
-  periodic job, which only enqueues.
+  periodic job, which only enqueues, and only if none is waiting
+  (`push_periodic`).
 - **A job running when the daemon stops is run again** by the next one,
   once its worker has been silent `ORPHANED_AFTER`. Workers are named per
-  run of the daemon for that reason. So a job's work must be safe to
+  start for that reason. So a job's work must be safe to
   repeat: a worktree's setup is resumed (`Checkout::resume_worktree`),
   and runs `on_create` again.
 - **The Apalis migrations are copied** into `migrations/`, unchanged,

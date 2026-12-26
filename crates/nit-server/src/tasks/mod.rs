@@ -13,7 +13,7 @@
 //! itself (storage, `WorkerBuilder`, handler) with the Apalis `Monitor`.
 //! Enqueueing is the same for every type, so [`push`] is a free function
 //! and [`TaskProducer`] is the handle on [`AppState`]. [`TaskWorker`]
-//! registers every task type and runs the monitor.
+//! keeps every task type's worker running, starting again one that ends.
 //!
 //! When a job runs is not a task's business: the
 //! [`Scheduler`](crate::scheduler::Scheduler) enqueues the periodic ones.
@@ -22,7 +22,9 @@
 //! migrator runs both.
 
 mod github;
+mod in_hand;
 mod jobs;
+mod keep;
 mod linear;
 mod pickup;
 mod schedules;
@@ -40,13 +42,19 @@ use apalis_sqlite::{Config, SqliteStorage};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::database::Database;
 use crate::outbox::Outbox;
 use crate::runtime::Service;
 use crate::state::AppState;
 
+use keep::keep_running;
+
 pub use github::{SendOutbox, WatchPrs};
+pub use in_hand::InHand;
 pub use jobs::PruneJobs;
 pub use linear::{CompleteIssue, StartIssue, WatchIssues};
 pub use pickup::PickUp;
@@ -77,9 +85,9 @@ pub trait Task: Serialize + DeserializeOwned + Send + Sync + Unpin + 'static {
     const WORKER_NAME: &'static str;
 
     /// Register this task's worker with the monitor. Each impl makes its
-    /// own storage and `WorkerBuilder`, with [`config`] and
-    /// [`worker_name`].
-    fn register(monitor: Monitor, state: AppState) -> Monitor;
+    /// own storage and `WorkerBuilder`, with [`config`], [`worker_name`]
+    /// and the layer `in_hand`. Called for each start of the worker.
+    fn register(monitor: Monitor, state: AppState, in_hand: &InHand) -> Monitor;
 }
 
 /// NOTE(canonical): how every task's storage is configured, for its
@@ -94,15 +102,15 @@ pub fn config<T: Task>() -> Config {
         .set_reenqueue_orphaned_after(ORPHANED_AFTER)
 }
 
-/// The worker's name for this run of the daemon.
+/// The worker's name, for one start of it.
 ///
 /// Apalis refuses to register a worker under a name seen alive within
-/// its keep-alive, so a daemon restarted quickly could not start its
-/// workers under the last run's names. And the last run's jobs are
-/// taken up again once its workers fall silent, which they only do if
-/// the new ones are someone else.
-pub fn worker_name<T: Task>(state: &AppState) -> String {
-    format!("{}-{}", T::WORKER_NAME, state.run)
+/// its keep-alive, so neither a daemon restarted quickly nor a worker
+/// started again could have the last one's name. And the last one's
+/// jobs are taken up again once it falls silent, which it only does if
+/// the new one is someone else.
+pub fn worker_name<T: Task>() -> String {
+    format!("{}-{}", T::WORKER_NAME, Uuid::new_v4())
 }
 
 /// Enqueue `task` for its worker.
@@ -112,6 +120,25 @@ pub async fn push<T: Task>(task: T, db: &Database) -> Result<(), TaskError> {
         task: short_name::<T>(),
         error: e.to_string(),
     })
+}
+
+/// Enqueue the periodic `task`, unless one is waiting already: that one
+/// will do, and while the worker is away the queue does not grow.
+pub async fn push_periodic<T: Task>(task: T, db: &Database) -> Result<(), TaskError> {
+    let waiting: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM Jobs WHERE job_type = ? AND status = 'Pending')",
+    )
+    .bind(T::WORKER_NAME)
+    .fetch_one(&**db)
+    .await
+    .map_err(|e| TaskError::Push {
+        task: short_name::<T>(),
+        error: e.to_string(),
+    })?;
+    if waiting {
+        return Ok(());
+    }
+    push(task, db).await
 }
 
 /// Enqueue `task` for its worker to take up once `delay` has passed.
@@ -145,12 +172,16 @@ impl TaskProducer {
         push(task, &self.db).await
     }
 
+    pub async fn push_periodic<T: Task>(&self, task: T) -> Result<(), TaskError> {
+        push_periodic(task, &self.db).await
+    }
+
     pub async fn push_in<T: Task>(&self, delay: Duration, task: T) -> Result<(), TaskError> {
         push_in(delay, task, &self.db).await
     }
 }
 
-/// Registers each task type's worker and runs the Apalis monitor.
+/// Keeps every task type's worker running.
 pub struct TaskWorker;
 
 #[async_trait::async_trait]
@@ -159,44 +190,39 @@ impl Service for TaskWorker {
 
     const NAME: &'static str = "tasks";
 
-    async fn run(state: AppState, shutdown_rx: watch::Receiver<()>) {
+    /// Until `shutdown_rx` fires, or a worker is given up on: the daemon
+    /// then stops with an error, rather than live on half working. A job
+    /// still running then stays in `Jobs`, and is run again by the next
+    /// daemon.
+    async fn run(state: AppState, mut shutdown_rx: watch::Receiver<()>) {
         // What a stopped daemon left mid-post is to be sent again.
         if let Err(e) = Outbox::recover(&state.db).await {
             tracing::warn!("outbox: {e}");
         }
-        let monitor = Monitor::new();
-        let monitor = SetUpWorktree::register(monitor, state.clone());
-        let monitor = StartIssue::register(monitor, state.clone());
-        let monitor = CompleteIssue::register(monitor, state.clone());
-        let monitor = WatchIssues::register(monitor, state.clone());
-        let monitor = PickUp::register(monitor, state.clone());
-        let monitor = DeliverThreads::register(monitor, state.clone());
-        let monitor = WatchPrs::register(monitor, state.clone());
-        let monitor = SendOutbox::register(monitor, state.clone());
-        let monitor = SendTelegram::register(monitor, state.clone());
-        let monitor = RunSchedules::register(monitor, state.clone());
-        let monitor = PruneJobs::register(monitor, state);
-        run_monitor(monitor, shutdown_rx).await;
-    }
-}
+        let cut = CancellationToken::new();
+        let _cut_when_done = cut.clone().drop_guard();
+        let mut workers = JoinSet::new();
+        workers.spawn(keep_running::<SetUpWorktree>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<StartIssue>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<CompleteIssue>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<WatchIssues>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<PickUp>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<DeliverThreads>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<WatchPrs>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<SendOutbox>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<SendTelegram>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<RunSchedules>(state.clone(), cut.clone()));
+        workers.spawn(keep_running::<PruneJobs>(state, cut));
+        tracing::info!("task workers started");
 
-/// Run a fully-registered monitor until `shutdown_rx` fires. A job still
-/// running then stays in `Jobs`, and is run again by the next daemon.
-async fn run_monitor(monitor: Monitor, mut shutdown_rx: watch::Receiver<()>) {
-    let monitor = monitor.on_event(|ctx, event| {
-        tracing::debug!(worker = ctx.name(), ?event, "worker event");
-    });
-
-    tracing::info!("task workers started");
-
-    tokio::select! {
-        result = monitor.run() => {
-            if let Err(e) = result {
-                tracing::error!("task monitor error: {e}");
+        tokio::select! {
+            ended = workers.join_next() => {
+                if let Some(Err(e)) = ended {
+                    tracing::error!("a task worker could not be kept running: {e}");
+                }
             }
+            _ = shutdown_rx.changed() => tracing::info!("shutting down task workers"),
         }
-        _ = shutdown_rx.changed() => {
-            tracing::info!("shutting down task workers");
-        }
+        workers.shutdown().await;
     }
 }

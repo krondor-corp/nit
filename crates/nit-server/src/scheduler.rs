@@ -67,22 +67,22 @@ impl Service for Scheduler {
         loop {
             tokio::select! {
                 _ = pickup.tick() => {
-                    if let Err(e) = state.tasks.push(PickUp {}).await {
+                    if let Err(e) = state.tasks.push_periodic(PickUp {}).await {
                         tracing::error!("{e}");
                     }
                 }
                 _ = prs.tick() => {
-                    if let Err(e) = state.tasks.push(WatchPrs {}).await {
+                    if let Err(e) = state.tasks.push_periodic(WatchPrs {}).await {
                         tracing::error!("{e}");
                     }
-                    if let Err(e) = state.tasks.push(WatchIssues {}).await {
+                    if let Err(e) = state.tasks.push_periodic(WatchIssues {}).await {
                         tracing::error!("{e}");
                     }
                     // What did not post last time is tried again.
-                    if let Err(e) = state.tasks.push(SendOutbox {}).await {
+                    if let Err(e) = state.tasks.push_periodic(SendOutbox {}).await {
                         tracing::error!("{e}");
                     }
-                    if let Err(e) = state.tasks.push(SendTelegram {}).await {
+                    if let Err(e) = state.tasks.push_periodic(SendTelegram {}).await {
                         tracing::error!("{e}");
                     }
                 }
@@ -102,12 +102,12 @@ impl Service for Scheduler {
                     });
                 }
                 _ = schedules.tick() => {
-                    if let Err(e) = state.tasks.push(RunSchedules {}).await {
+                    if let Err(e) = state.tasks.push_periodic(RunSchedules {}).await {
                         tracing::error!("{e}");
                     }
                 }
                 _ = prune.tick() => {
-                    if let Err(e) = state.tasks.push(PruneJobs {}).await {
+                    if let Err(e) = state.tasks.push_periodic(PruneJobs {}).await {
                         tracing::error!("{e}");
                     }
                 }
