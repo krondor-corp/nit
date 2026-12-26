@@ -250,7 +250,9 @@ keeps that open.
 started on demand (`nit daemon status | restart | stop`, `nit serve`);
 background jobs on Apalis in the daemon's SQLite (a worktree's setup,
 deliveries, moving an issue, pickup, PR watching, mirroring, pruning the
-queue), finished by the next daemon if one stops mid-job. A client
+queue), finished by the next daemon if one stops mid-job. A job worker
+that ends is started again; one that can't be kept running stops the
+daemon with an error (2026-12-26). A client
 refuses a daemon serving another `API_VERSION`.
 
 **Repos and worktrees.** Repos registered by name: declared in the
@@ -407,7 +409,8 @@ iteration first: no root, no service.
   first-run questions on a fresh config.
 - **Staying up**: a systemd *user* unit (`systemctl --user`, with
   `loginctl enable-linger` for the user) when a host must survive logout
-  or reboot. No root. Laid down by Ansible, or by a `nit daemon
+  or reboot, with `Restart=on-failure`: the daemon exits with an error
+  when it can't keep its job workers running. No root. Laid down by Ansible, or by a `nit daemon
   install`: not decided.
 - **What a host needs**: `gh auth login`, Claude logged in (or an API
   key), `nit config agent setup`, the Linear key file. Worth a `nit
