@@ -524,6 +524,18 @@ impl Agent {
         self.try_sh(command).unwrap()
     }
 
+    /// A shell command one of its subagents runs.
+    pub fn subagent_sh(&self, subagent: &str, command: &str) {
+        self.ask(json!({ "op": "sh", "subagent": subagent, "command": command }))
+            .unwrap();
+    }
+
+    /// One of its subagents stops on a permission prompt.
+    pub fn subagent_asks(&self, subagent: &str) {
+        self.ask(json!({ "op": "subagent_asks", "subagent": subagent }))
+            .unwrap();
+    }
+
     /// A shell command that may fail: what it printed, or its error.
     pub fn try_sh(&self, command: &str) -> Result<String, String> {
         self.ask(json!({ "op": "sh", "command": command }))

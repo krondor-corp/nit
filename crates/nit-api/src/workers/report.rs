@@ -18,6 +18,15 @@ pub struct WorkerReport {
     /// that (its conversation compacted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<Activity>,
+    /// The subagent the hook ran in, by its harness's id for it; left out
+    /// for the worker's own agent. What a subagent does is not what the
+    /// worker is doing, except while it waits on a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<String>,
+    /// The ids of what still runs in the background, when the hook was
+    /// told: a subagent not among them waits on nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Vec<String>>,
     /// The session the hook ran in, when its harness, not nit, gave the
     /// session its id: what the worker is resumed by from then on.
     #[serde(default, skip_serializing_if = "Option::is_none")]

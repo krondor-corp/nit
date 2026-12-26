@@ -10,10 +10,11 @@ use uuid::Uuid;
 use nit_api::workers::WorkerReportOutput;
 use nit_api::worktrees::Activity;
 
+use crate::server::procedures::threads::deliver;
 use crate::server::procedures::{input_schema_of, Ctx, Procedure, ProcedureError};
 use crate::steps::{Secrets, Step, Transcript};
 use crate::threads::Delivery;
-use crate::worktrees::{Worktree, WorktreeError};
+use crate::worktrees::{Heard, Worktree, WorktreeError};
 
 pub use nit_api::workers::WorkerReport;
 
@@ -25,7 +26,8 @@ impl Procedure for WorkerReport {
          from the session's `transcript`, when its harness keeps one nit reads. Called by the agent's hooks (`nit \
          hook`), not by hand. When the agent is stopping (`idle`) and has threads it was given \
          and has not answered, or threads are waiting for it, `hold` says what it is to do \
-         first, and the hook keeps it going. A harness that gives its sessions their ids says \
+         first, and the hook keeps it going. What a `subagent` of the agent's reports changes what \
+         the worker is doing only while it waits on a person. A harness that gives its sessions their ids says \
          the `session` the hook ran in, and the worker is resumed by it."
     }
 
@@ -72,12 +74,25 @@ impl Procedure for WorkerReport {
             Some(_) => Some(Activity::Working),
             None => self.activity,
         };
-        worker.report(activity, session, db).await?;
+        let was = worker.activity();
+        let heard = Heard {
+            activity,
+            subagent: self.subagent.as_deref(),
+            background: self.background.as_deref(),
+        };
+        worker.report(&heard, session, db).await?;
+        // A subagent's prompt was answered with the agent out of its turn:
+        // it has no stop coming to be given what arrived meanwhile.
+        let idle = Some(Activity::Idle);
+        if self.subagent.is_some() && was != idle && worker.activity() == idle {
+            deliver(worker.id(), ctx).await?;
+        }
         // A tool waits for its PreToolUse hook, so what a report costs is
         // what every tool call is slowed by: logged, to be seen.
         tracing::info!(
             worker = %worker.branch(),
             activity = activity.map(Activity::as_str).unwrap_or("-"),
+            subagent = self.subagent.as_deref().unwrap_or("-"),
             step = self.step.as_ref().map(|s| s.kind.as_str()).unwrap_or("-"),
             status = self
                 .step
