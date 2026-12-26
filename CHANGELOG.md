@@ -3,6 +3,17 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.3.3 (2026-12-26)
+
+### Added
+
+- **linear**: A worker hears edits to its issue, and comments on it (KRO-391) (#54)
+
+### Fixed
+
+- **tasks**: A job worker that ends is started again (KRO-402) (#56)
+- **worker**: A message reaches an idle agent while its subagent works (KRO-401) (#55)
+
 ## 0.3.2 (2026-12-25)
 
 ### Added
