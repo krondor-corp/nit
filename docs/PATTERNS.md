@@ -211,10 +211,15 @@ Linear specifically (`linear/`): no provider layer.
   refused where two profiles could be meant.
 - **Rules go by a state's kind** (`unstarted`, `started`), not its name.
 - **A closed issue ends its worker** (`issues.rs`): one query a profile a
-  minute (`IssueStates`, apart from the canonical one because it is asked
+  minute (`IssueNews`, apart from the canonical one because it is asked
   that often). `worktrees.issue_state` is the last state acted on, so a
   closing that has to wait is seen again by the next look. What ends a
   worker with an open PR is `prs.rs`, never this.
+- **A worker hears its issue** by the same query: comments and edits go
+  in its task thread (`Thread::say_in_task`). `IssueTold`, on the
+  worktree's row, is what its agent was last told: set by the brief, by
+  each look, and by the agent's own `issue_set`. It is written after what
+  is new is said, so a look that fails is made up for by the next.
 - **An issue's documents** are the ones attached to it and the ones its
   description links to (`DocumentSlug::linked_in`).
 
@@ -283,6 +288,11 @@ Apalis over the daemon's own SQLite, as in generic.
 - **One file per task type**, `tasks/<subject>/<verb>.rs`: a serde
   struct, `impl Task` (`WORKER_NAME`, `register`), and
   `handler(task, Data<AppState>)`. Add a line to `TaskWorker::run`.
+- **A worker that ends is started again** (`tasks/keep.rs`), under a new
+  name, with a wait that grows, once the jobs it had in hand have
+  finished (`InHand`). Apalis ends one at the first write of its own that
+  fails. One that can't be kept running stops the daemon with an error,
+  for a service manager to start it again.
 - **Enqueue with `state.tasks.push(…)`.** Storage is always built with
   `tasks::config::<T>()`, so a job and its worker agree on the queue.
 - **The row is the truth; the job moves it.** A job never decides what
@@ -294,10 +304,11 @@ Apalis over the daemon's own SQLite, as in generic.
   later (`tasks.push_in`, as `CompleteIssue` does). A failure that
   would repeat is recorded on the row and the job succeeds.
 - **When is the scheduler's** (`scheduler.rs`): one interval per
-  periodic job, which only enqueues.
+  periodic job, which only enqueues, and only if none is waiting
+  (`push_periodic`).
 - **A job running when the daemon stops is run again** by the next one,
   once its worker has been silent `ORPHANED_AFTER`. Workers are named per
-  run of the daemon for that reason. So a job's work must be safe to
+  start for that reason. So a job's work must be safe to
   repeat: a worktree's setup is resumed (`Checkout::resume_worktree`),
   and runs `on_create` again.
 - **The Apalis migrations are copied** into `migrations/`, unchanged,

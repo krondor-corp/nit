@@ -1,5 +1,5 @@
 //! [`Message`] — one thing said in a thread, as a chat bubble: yours on
-//! the right, the agent's, GitHub's and nit's on the left.
+//! the right, the agent's, GitHub's, Linear's and nit's on the left.
 
 use nit_api::threads::{Author, MessageInfo};
 use yew::prelude::*;
@@ -28,6 +28,13 @@ pub fn message(props: &Props) -> Html {
                 .author_name
                 .clone()
                 .unwrap_or_else(|| "github".into()),
+        ),
+        Author::Linear => (
+            "theirs",
+            message
+                .author_name
+                .clone()
+                .unwrap_or_else(|| "linear".into()),
         ),
     };
     let quote = message.quote.as_ref().map(|quote| {

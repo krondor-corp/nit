@@ -124,6 +124,15 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   issue (`CompleteIssue`), since there is no merge to; one that wants its
   work looked at answers and leaves the thread open. The move is queued
   again each minute until Linear takes it.
+- **A worker hears edits to its issue, and comments on it** (2026-12-25,
+  KRO-391): the same query brings them, and each is said once in its task
+  thread, so it reaches the agent as anything said there does. A comment
+  is its Linear author's (`Author::Linear`), never `You`: anyone in the
+  workspace can comment. Bots' and integrations' are left out, and so is
+  what the agent changes itself; what anyone else changes through nit
+  (`nit issue set`) is said. What was there at the start is in the brief,
+  which now has the comments. The agent's answers stay in nit: posting
+  them to Linear is a decision not made.
 - **Telegram is how a standing worker is reached from a phone**
   (2026-12-22, KRO-377, KRO-380): one bot per profile (`telegram =
   { token_file, user }`), held by the daemon, which long-polls
@@ -258,7 +267,9 @@ keeps that open.
 started on demand (`nit daemon status | restart | stop`, `nit serve`);
 background jobs on Apalis in the daemon's SQLite (a worktree's setup,
 deliveries, moving an issue, pickup, PR watching, mirroring, pruning the
-queue), finished by the next daemon if one stops mid-job. A client
+queue), finished by the next daemon if one stops mid-job. A job worker
+that ends is started again; one that can't be kept running stops the
+daemon with an error (2026-12-26). A client
 refuses a daemon serving another `API_VERSION`.
 
 **Repos and worktrees.** Repos registered by name: declared in the
@@ -319,7 +330,8 @@ with their documents; a spawn on an issue takes Linear's branch name and
 gives the agent the issue and its documents; any spawn on an issue moves
 it to In Progress (Linear's GitHub integration moves it on from there;
 for a worker in a home, its agent resolving its task does). An issue that
-is closed ends its worker (KRO-390).
+is closed ends its worker (KRO-390); one changed or commented on is said
+to its agent (KRO-391).
 Pickup: rules defined once by name in the config (`[rules.<name>]`),
 each project (or its profile) listing the ones it uses in the order they are tried
 (rules written in place, and named by number, are gone: KRO-350),
@@ -415,7 +427,8 @@ iteration first: no root, no service.
   first-run questions on a fresh config.
 - **Staying up**: a systemd *user* unit (`systemctl --user`, with
   `loginctl enable-linger` for the user) when a host must survive logout
-  or reboot. No root. Laid down by Ansible, or by a `nit daemon
+  or reboot, with `Restart=on-failure`: the daemon exits with an error
+  when it can't keep its job workers running. No root. Laid down by Ansible, or by a `nit daemon
   install`: not decided.
 - **What a host needs**: `gh auth login`, Claude logged in (or an API
   key), `nit config agent setup`, the Linear key file. Worth a `nit

@@ -2,7 +2,7 @@
 
 pub mod documents;
 pub mod find_user;
-pub mod issue_states;
+pub mod issue_news;
 pub mod labels;
 pub mod list_issues;
 pub mod project_by_name;

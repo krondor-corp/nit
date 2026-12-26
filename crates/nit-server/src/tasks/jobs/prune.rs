@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::database::Database;
 use crate::schedules::Run;
 use crate::state::AppState;
-use crate::tasks::{config, worker_name, Task};
+use crate::tasks::{config, worker_name, InHand, Task};
 
 /// How long the record of a finished job, or of a worker no longer
 /// running, is kept, in seconds.
@@ -23,13 +23,15 @@ pub struct PruneJobs {}
 impl Task for PruneJobs {
     const WORKER_NAME: &'static str = "prune-jobs";
 
-    fn register(monitor: Monitor, state: AppState) -> Monitor {
+    fn register(monitor: Monitor, state: AppState, in_hand: &InHand) -> Monitor {
         let storage = SqliteStorage::new_with_config(&state.db, &config::<Self>());
-        let name = worker_name::<Self>(&state);
+        let name = worker_name::<Self>();
+        let in_hand = in_hand.clone();
         monitor.register(move |_| {
             WorkerBuilder::new(&name)
                 .backend(storage.clone())
                 .data(state.clone())
+                .layer(in_hand.clone())
                 .build(handler)
         })
     }

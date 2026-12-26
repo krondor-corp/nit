@@ -3,6 +3,17 @@
 nit's releases, newest first. Written by the release PR from the
 conventional commits since the last release, and edited there.
 
+## 0.3.2 (2026-12-25)
+
+### Added
+
+- **profiles**: Workers in a profile's home, on issues that belong to no repo (KRO-389) (#50)
+- **linear**: A worker follows its issue's status: closing the issue ends the worker (KRO-390) (#53)
+
+### Tests
+
+- **telegram**: Wait for nit to have kept a send, not only for Telegram to have it (KRO-393) (#52)
+
 ## 0.3.1 (2026-12-23)
 
 ### Fixed

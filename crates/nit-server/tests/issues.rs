@@ -1,7 +1,8 @@
 //! Workers following their Linear issues, through the real router and job
 //! workers, against a stand-in Linear and GitHub: closing an issue ends
 //! its worker, but never mid-answer, over uncommitted work or in place of
-//! a merge; and a worker in a home closes its issue by its task thread.
+//! a merge; a worker in a home closes its issue by its task thread; and
+//! what people change and say on an issue reaches its worker's agent.
 
 mod common;
 
@@ -34,7 +35,7 @@ enum Linear {
 }
 
 /// A stand-in Linear holding KRO-1 to KRO-3 that a test can take down, and
-/// that counts how often it was asked where issues are.
+/// that counts how often it was asked how issues are.
 struct Switched {
     url: String,
     how: Arc<Mutex<Linear>>,
@@ -54,7 +55,7 @@ impl Switched {
         let (is, count) = (how.clone(), asked.clone());
         let answer = move |headers: HeaderMap, Json(body): Json<Value>| {
             let (behind, how) = (behind.clone(), *is.lock().unwrap());
-            let states = body["query"].as_str().unwrap().contains("IssueStates");
+            let states = body["query"].as_str().unwrap().contains("IssueNews");
             if states {
                 *count.lock().unwrap() += 1;
             }
@@ -62,7 +63,9 @@ impl Switched {
                 match how {
                     Linear::Down => return Json(json!({ "errors": [{ "message": "down" }] })),
                     Linear::Bare if states => {
-                        return Json(json!({ "data": { "issues": { "nodes": [] } } }))
+                        return Json(
+                            json!({ "data": { "issues": { "nodes": [] }, "comments": { "nodes": [] } } }),
+                        )
                     }
                     _ => {}
                 }
@@ -561,6 +564,261 @@ async fn a_profile_is_asked_once_about_all_its_workers_issues() {
         server.ok("worker_spawn", another).await;
         server.settled(repo, "b").await;
     }
+    // Each spawn asked too, for what had been said on its issue.
+    *linear.asked.lock().unwrap() = 0;
     look(&server).await;
     assert_eq!(*linear.asked.lock().unwrap(), 1);
+}
+
+/// Ask the stand-in at `linear` for `query`, as a person's Linear app
+/// does: nothing nit made.
+async fn in_linear(linear: &Switched, query: &str, variables: Value) {
+    let answer: Value = reqwest::Client::new()
+        .post(&linear.url)
+        .header(AUTHORIZATION, LINEAR_KEY)
+        .json(&json!({ "query": query, "variables": variables }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(answer["errors"].is_null(), "{answer}");
+}
+
+/// A comment `id` by `by` on `issue`, the `minute`th of an hour.
+fn comment_by(by: &str, issue: &str, id: &str, minute: u32) -> Value {
+    json!({
+        "id": id,
+        "body": format!("{id}, says {by}"),
+        "quotedText": null,
+        "createdAt": format!("2026-12-24T09:{minute:02}:00.000Z"),
+        "user": { "name": by, "app": false },
+        "botActor": null,
+        "issue": { "identifier": issue },
+        "documentContent": null,
+    })
+}
+
+async fn comments(linear: &Switched, issue: &str, comment: Value) {
+    let variables = json!({ "on": issue, "comment": comment });
+    in_linear(linear, "mutation AddComment", variables).await;
+}
+
+/// A person changes `issue` in Linear.
+async fn edits(linear: &Switched, issue: &str, input: Value) {
+    let variables = json!({ "issueId": format!("uuid-{issue}"), "input": input });
+    in_linear(linear, "mutation UpdateIssue", variables).await;
+}
+
+fn heard(comments: usize, edits: usize) -> Watched {
+    Watched {
+        comments,
+        edits,
+        ..Watched::default()
+    }
+}
+
+/// What was last said in the worker's task.
+async fn last_said(server: &Server) -> Value {
+    let task = task(server).await;
+    task["messages"].as_array().unwrap().last().unwrap().clone()
+}
+
+/// The worker's task, once it has been given to its agent.
+async fn delivered(server: &Server) -> Value {
+    for _ in 0..200 {
+        let task = task(server).await;
+        if task["state"] == "delivered" {
+            return task;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never delivered: {}", task(server).await);
+}
+
+#[tokio::test]
+async fn a_comment_on_the_issue_is_said_once_in_the_task_by_who_wrote_it_and_reopens_it() {
+    let linear = Switched::start().await;
+    let (server, _home) = on(&linear).await;
+    let worker = spawn(&server, "app", "KRO-1").await;
+    let done = json!({ "outcome": "resolved", "reason": "did it" });
+    answers(&server, &worker, "thread_close", done).await;
+    is(&server, &worker, "idle").await;
+    assert_eq!(look(&server).await, Watched::default());
+
+    // The key's own user is named as anyone is.
+    comments(&linear, "KRO-1", comment_by("Ada", "KRO-1", "c1", 1)).await;
+    comments(&linear, "KRO-1", comment_by("Bob", "KRO-1", "c2", 2)).await;
+    // On another issue, it is not this worker's.
+    comments(&linear, "KRO-2", comment_by("Bob", "KRO-2", "c3", 3)).await;
+    assert_eq!(look(&server).await, heard(2, 0));
+    let given = delivered(&server).await;
+    let messages = given["messages"].as_array().unwrap();
+    let said: Vec<(&Value, &Value, &Value)> = messages[2..]
+        .iter()
+        .map(|m| (&m["author"], &m["author_name"], &m["body"]))
+        .collect();
+    assert_eq!(
+        json!(said),
+        json!([
+            ["linear", "Ada", "c1, says Ada"],
+            ["linear", "Bob", "c2, says Bob"],
+        ])
+    );
+    assert_eq!(look(&server).await, Watched::default(), "said twice");
+
+    // A later one is said, and what it is on is quoted.
+    let mut inline = comment_by("Bob", "KRO-1", "c4", 4);
+    inline["issue"] = Value::Null;
+    inline["documentContent"] = json!({ "issue": { "identifier": "KRO-1" } });
+    inline["quotedText"] = json!("the first line");
+    comments(&linear, "KRO-1", inline).await;
+    assert_eq!(look(&server).await, heard(1, 0));
+    let body = last_said(&server).await["body"].clone();
+    assert_eq!(body, "> the first line\n\nc4, says Bob");
+}
+
+#[tokio::test]
+async fn a_comment_on_an_issue_whose_worker_s_session_has_ended_resumes_it() {
+    let linear = Switched::start().await;
+    for repo in ["app", "ada"] {
+        let (server, _home) = on(&linear).await;
+        let worker = spawn(&server, repo, "KRO-1").await;
+        finishes(&server, &worker).await;
+        server.mux.end(&server.mux.sessions()[0].id);
+        assert_eq!(server.settled(repo, "a").await["state"], "exited");
+
+        let id = format!("again-{repo}");
+        let minute = if repo == "app" { 1 } else { 2 };
+        comments(&linear, "KRO-1", comment_by("Bob", "KRO-1", &id, minute)).await;
+        assert_eq!(look(&server).await, heard(1, 0), "{repo}");
+        delivered(&server).await;
+        let resumed = server.settled(repo, "a").await;
+        assert_eq!(resumed["state"], "running", "{resumed}");
+        assert_eq!(resumed["id"], worker["id"]);
+        assert_eq!(alive(&server), 1, "{repo}");
+    }
+}
+
+#[tokio::test]
+async fn a_new_title_or_description_is_said_once_with_its_text() {
+    let linear = Switched::start().await;
+    let (server, _home) = on(&linear).await;
+    let worker = spawn(&server, "app", "KRO-1").await;
+    finishes(&server, &worker).await;
+    let said = |message: Value| message["body"].as_str().unwrap().to_string();
+
+    edits(&linear, "KRO-1", json!({ "title": "Do it well" })).await;
+    assert_eq!(look(&server).await, heard(0, 1));
+    let message = last_said(&server).await;
+    assert_eq!(message["author"], "nit");
+    let body = said(message);
+    assert!(body.contains("KRO-1 was changed in Linear"), "{body}");
+    assert!(body.contains("Its title is now: Do it well"), "{body}");
+    assert!(!body.contains("description is"), "{body}");
+    assert_eq!(look(&server).await, Watched::default(), "said twice");
+    delivered(&server).await;
+
+    edits(&linear, "KRO-1", json!({ "description": "In two steps." })).await;
+    assert_eq!(look(&server).await, heard(0, 1));
+    let body = said(last_said(&server).await);
+    assert!(body.contains("now:\n\nIn two steps."), "{body}");
+    assert!(!body.contains("title"), "{body}");
+
+    // Put back as it was, that is a change too.
+    edits(&linear, "KRO-1", json!({ "description": "" })).await;
+    assert_eq!(look(&server).await, heard(0, 1));
+    let body = said(last_said(&server).await);
+    assert!(body.contains("description is now empty"), "{body}");
+}
+
+#[tokio::test]
+async fn bots_comments_other_changes_and_the_agent_s_own_are_not_said() {
+    let linear = Switched::start().await;
+    let (server, _home) = on(&linear).await;
+    let worker = spawn(&server, "app", "KRO-1").await;
+    finishes(&server, &worker).await;
+
+    let mut integration = comment_by("x", "KRO-1", "link", 1);
+    integration["user"] = Value::Null;
+    integration["botActor"] = json!({ "type": "integration" });
+    let mut credited = comment_by("Ada", "KRO-1", "workflow", 2);
+    credited["botActor"] = json!({ "type": "workflow" });
+    let mut app = comment_by("An App", "KRO-1", "app", 3);
+    app["user"]["app"] = json!(true);
+    for comment in [integration, credited, app] {
+        comments(&linear, "KRO-1", comment).await;
+    }
+    let other = json!({ "priority": 1, "addedLabelIds": ["label-docs"], "assigneeId": "u-bob" });
+    edits(&linear, "KRO-1", other).await;
+    assert_eq!(look(&server).await, Watched::default());
+
+    // What the agent itself makes of its issue it knows. What someone
+    // else changed meanwhile it does not.
+    edits(&linear, "KRO-1", json!({ "title": "Renamed" })).await;
+    let set = json!({ "issue": "KRO-1", "description": "The plan: …" });
+    let id = worker["id"].as_str().unwrap();
+    server.as_agent(id, "issue_set", set).await.unwrap();
+    assert_eq!(look(&server).await, heard(0, 1));
+    let body = last_said(&server).await["body"].to_string();
+    assert!(body.contains("Renamed"), "{body}");
+    assert!(!body.contains("The plan"), "{body}");
+}
+
+#[tokio::test]
+async fn comments_from_before_the_worker_started_are_in_its_brief_and_not_said_again() {
+    let linear = Switched::start().await;
+    let (server, _home) = on(&linear).await;
+    comments(&linear, "KRO-1", comment_by("Bob", "KRO-1", "early", 1)).await;
+    let mut link = comment_by("x", "KRO-1", "a-link", 2);
+    link["user"] = Value::Null;
+    comments(&linear, "KRO-1", link).await;
+
+    let worker = spawn(&server, "app", "KRO-1").await;
+    let brief = last_said(&server).await["body"].to_string();
+    assert!(brief.contains("Comment by Bob"), "{brief}");
+    assert!(brief.contains("early, says Bob"), "{brief}");
+    assert!(!brief.contains("a-link"), "{brief}");
+    finishes(&server, &worker).await;
+    assert_eq!(look(&server).await, Watched::default());
+
+    // Nor to a worker from before nit kept what its agent was told, which
+    // hears what comes next.
+    let forget = "UPDATE worktrees SET issue_title = NULL, issue_description = NULL, \
+                  issue_comments_to = NULL";
+    let db = &server.state.db;
+    sqlx::query(forget).execute(&**db).await.unwrap();
+    assert_eq!(look(&server).await, Watched::default());
+    comments(&linear, "KRO-1", comment_by("Bob", "KRO-1", "late", 3)).await;
+    assert_eq!(look(&server).await, heard(1, 0));
+}
+
+#[tokio::test]
+async fn what_is_said_while_linear_is_down_is_heard_once_it_is_back() {
+    let linear = Switched::start().await;
+    let (server, _home) = on(&linear).await;
+    let worker = spawn(&server, "app", "KRO-1").await;
+    finishes(&server, &worker).await;
+    comments(&linear, "KRO-1", comment_by("Bob", "KRO-1", "c1", 1)).await;
+    linear.is(Linear::Down);
+    let watched = Watch::look(&server.state).await.unwrap();
+    assert_eq!(watched.comments, 0, "{watched:?}");
+    linear.is(Linear::Up);
+    assert_eq!(look(&server).await, heard(1, 0));
+}
+
+#[tokio::test]
+async fn a_comment_on_an_issue_being_canceled_does_not_keep_its_worker() {
+    let linear = Switched::start().await;
+    let (server, _home) = on(&linear).await;
+    spawn(&server, "app", "KRO-1").await;
+    comments(
+        &linear,
+        "KRO-1",
+        comment_by("Bob", "KRO-1", "never-mind", 1),
+    )
+    .await;
+    move_to(&server, "KRO-1", "canceled").await;
+    assert_eq!(look(&server).await, ended());
 }

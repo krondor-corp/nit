@@ -6,7 +6,6 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tokio::sync::{Mutex, Notify};
 use tokio::task::spawn_blocking;
-use uuid::Uuid;
 
 use nit_core::config::{Config, ConfigError, Profile};
 use nit_core::names::{ProfileName, RepoName, TeamKey};
@@ -55,8 +54,6 @@ pub struct AppState {
     /// What the daemon was started with.
     pub environment: Arc<Environment>,
     pub started_at: DateTime<Utc>,
-    /// This run of the daemon: what its job workers are named by.
-    pub run: Uuid,
     /// Where workers' sessions are started.
     pub mux: Arc<dyn Multiplexer>,
     /// Told when the daemon has been asked to stop.
@@ -91,7 +88,6 @@ impl AppState {
             paths: Arc::new(paths),
             environment: Arc::new(environment),
             started_at: Utc::now(),
-            run: Uuid::new_v4(),
             mux,
             stop: Arc::new(Notify::new()),
             picking_up: Arc::new(Mutex::new(())),

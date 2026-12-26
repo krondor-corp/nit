@@ -330,18 +330,9 @@ impl Watch {
         watched.reports += lines.len();
         let body = lines.join("\n\n");
         let in_task = Said::just(Author::Nit, &body);
-        match Thread::task_of(worker.id(), db)
+        Thread::say_in_task(worker, &in_task, db)
             .await
-            .map_err(|e| said(&e))?
-        {
-            Some(mut task) => task.follow_up(&in_task, db).await.map_err(|e| said(&e))?,
-            // A worker started with nothing to do has no task thread: it
-            // is told on the worker.
-            None => {
-                let new = NewThread::in_nit(worker, Anchor::Worker, Author::Nit, &body);
-                Thread::create(&new, db).await.map_err(|e| said(&e))?;
-            }
-        }
+            .map_err(|e| said(&e))?;
         Ok(true)
     }
 }
