@@ -258,6 +258,52 @@ async fn an_idle_agent_is_told_in_its_session_as_soon_as_a_thread_is_started() {
 }
 
 #[tokio::test]
+async fn a_message_reaches_an_idle_agent_at_once_whatever_its_subagent_does_but_a_prompt() {
+    let (server, worker) = worker().await;
+    let subagent =
+        |activity: &str| json!({ "worker": id(&worker), "subagent": "s1", "activity": activity });
+    let comment = |body: &str| json!({ "repo": "app", "branch": "a", "body": body });
+    let typed = |thread: &str| {
+        let sent = &server.mux.sessions()[0].sent;
+        sent.iter().any(|line| line.contains(thread))
+    };
+    // In the agent's turn, its subagent's work is in the turn too.
+    work(&server, &worker).await;
+    let said = server.ok("worker_report", subagent("working")).await;
+    assert_eq!(said["activity"], "working");
+
+    assert!(stop(&server, &worker).await["hold"].is_null());
+    let said = server.ok("worker_report", subagent("working")).await;
+    assert_eq!(said["activity"], "idle");
+    let first = server.ok("thread_comment", comment("still there?")).await;
+    for _ in 0..200 {
+        if typed(id(&first)) {
+            break;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    assert!(typed(id(&first)), "{:?}", server.mux.sessions());
+
+    // Typed at a permission prompt, it would answer the prompt.
+    let said = server.ok("worker_report", subagent("waiting")).await;
+    assert_eq!(said["activity"], "waiting");
+    let second = server.ok("thread_comment", comment("and now?")).await;
+    sleep(Duration::from_millis(500)).await;
+    assert!(!typed(id(&second)), "typed into a permission prompt");
+
+    // Once the prompt is answered nothing else says so: it is given then.
+    let said = server.ok("worker_report", subagent("working")).await;
+    assert_eq!(said["activity"], "idle");
+    for _ in 0..200 {
+        if typed(id(&second)) {
+            return;
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never told: {:?}", server.mux.sessions());
+}
+
+#[tokio::test]
 async fn a_thread_that_cannot_be_typed_in_waits_untouched_and_is_given_at_the_agent_s_stop() {
     let (server, worker) = worker().await;
     assert!(stop(&server, &worker).await["hold"].is_null());

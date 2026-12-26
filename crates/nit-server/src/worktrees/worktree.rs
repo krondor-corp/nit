@@ -16,6 +16,7 @@ use nit_api::worktrees::{Activity, Phase, WorktreeState};
 use nit_core::config::{Home, STANDING};
 use nit_core::names::{AgentName, Branch, IssueId, ProfileName, RepoName};
 
+use super::doing::{Doing, Heard};
 use super::run::AgentRun;
 use crate::database::{Database, DbText, DbUuid};
 use crate::repos::Repo;
@@ -852,7 +853,7 @@ impl Worktree {
             "INSERT INTO sessions (worktree_id, parent_id, agent, pr_mode) \
              VALUES (?, ?, ?, COALESCE(?, 'ready')) \
              ON CONFLICT (worktree_id) DO UPDATE SET parent_id = excluded.parent_id, \
-             agent = excluded.agent, activity = NULL, mux_session = NULL, picked_up = 0, \
+             agent = excluded.agent, activity = NULL, turn = NULL, asking = '[]', mux_session = NULL, picked_up = 0, \
              pr_mode = COALESCE(?, sessions.pr_mode)",
         )
         .bind(self.id)
@@ -956,12 +957,12 @@ impl Worktree {
         self.changed(db).await
     }
 
-    /// What the agent's hook says it is doing (`None`: what it was), and
-    /// the session it says it from, when its harness gave the session its
+    /// What a hook in its session says of what it is doing ([`Doing`]),
+    /// and the session it says it from, when its harness gave the session its
     /// id: nit's own for it is replaced.
     pub async fn report(
         &mut self,
-        activity: Option<Activity>,
+        heard: &Heard<'_>,
         session: Option<Uuid>,
         db: &Database,
     ) -> Result<(), sqlx::Error> {
@@ -971,16 +972,33 @@ impl Worktree {
         let used = self.session_used()
             || session.is_some()
             || !self.run().is_some_and(|run| run.provider.names_sessions());
+        // Subagents report at the same time as each other: what is heard is
+        // added to what is there now.
+        let mut tx = db.begin_write().await?;
+        let row: Option<(Option<DbText<Activity>>, String)> =
+            sqlx::query_as("SELECT turn, asking FROM sessions WHERE worktree_id = ?")
+                .bind(self.id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let (turn, asking) = row.unwrap_or_default();
+        let mut doing = Doing {
+            turn: turn.as_deref().copied(),
+            asking: serde_json::from_str(&asking).unwrap_or_default(),
+        };
+        doing.hear(heard);
         sqlx::query(
-            "UPDATE sessions SET activity = COALESCE(?, activity), session_used = ?, \
+            "UPDATE sessions SET activity = ?, turn = ?, asking = ?, session_used = ?, \
              harness_session = COALESCE(?, harness_session) WHERE worktree_id = ?",
         )
-        .bind(activity.map(Activity::as_str))
+        .bind(doing.activity().map(Activity::as_str))
+        .bind(doing.turn.map(Activity::as_str))
+        .bind(serde_json::to_string(&doing.asking).expect("a list of ids is JSON"))
         .bind(i64::from(used))
         .bind(session.map(|id| id.to_string()))
         .bind(self.id)
-        .execute(&**db)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         self.touch(db).await
     }
 
@@ -1050,10 +1068,13 @@ impl Worktree {
             .bind(WorktreeState::Running.as_str())
             .execute(&**db)
             .await?;
-            sqlx::query("UPDATE sessions SET activity = NULL WHERE worktree_id = ?")
-                .bind(self.id)
-                .execute(&**db)
-                .await?;
+            sqlx::query(
+                "UPDATE sessions SET activity = NULL, turn = NULL, asking = '[]' \
+                 WHERE worktree_id = ?",
+            )
+            .bind(self.id)
+            .execute(&**db)
+            .await?;
             self.changed(db).await
         };
         match marked.await {
