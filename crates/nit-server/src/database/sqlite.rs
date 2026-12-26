@@ -4,9 +4,10 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::time::Duration;
 
 use sqlx::migrate::{MigrateError, Migrator};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::SqlitePool;
 
 /// Every migration, embedded at compile time.
@@ -14,6 +15,11 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// How many connections the daemon keeps to its database file.
 const MAX_CONNECTIONS: u32 = 8;
+
+/// How long a write waits for another's to finish before it fails with
+/// "database is locked". Short enough that a job worker whose keep-alive
+/// waits this long is not yet taken for dead (`tasks::ORPHANED_AFTER`).
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
 pub enum DatabaseSetupError {
@@ -44,6 +50,12 @@ pub(super) async fn open(path: &Path) -> Result<SqlitePool, DatabaseSetupError> 
         .filename(path)
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
+        // Synced to disk at a checkpoint, not at every commit, which holds
+        // the write lock for as long as a busy disk takes. The database is
+        // whole either way; a machine that loses power (not a daemon that
+        // dies) can lose its last commits.
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(BUSY_TIMEOUT)
         .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
         .max_connections(MAX_CONNECTIONS)

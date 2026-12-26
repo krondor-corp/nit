@@ -21,7 +21,7 @@ use crate::database::{Database, DatabaseSetupError};
 use crate::environment::Environment;
 use crate::mux::{self, MuxError};
 use crate::repos::Reconciler;
-use crate::runtime::{Service, ShutdownHandle};
+use crate::runtime::{Ended, Service, ShutdownHandle};
 use crate::scheduler::Scheduler;
 use crate::server::{bind_socket, SocketError, SocketServer};
 use crate::state::AppState;
@@ -40,6 +40,8 @@ pub enum DaemonError {
     Database(#[from] DatabaseSetupError),
     #[error(transparent)]
     Mux(#[from] MuxError),
+    #[error(transparent)]
+    Ended(#[from] Ended),
 }
 
 /// The daemon's lock on its data: an exclusive lock on `daemon.lock`,
@@ -104,7 +106,8 @@ impl Lock {
     }
 }
 
-/// Serve until a signal or a request to stop.
+/// Serve until a signal or a request to stop, or until a service ends on
+/// its own, which is an error.
 pub async fn run(paths: AppPaths, environment: Environment) -> Result<(), DaemonError> {
     // Held until this returns: after every service has stopped.
     let _lock = Lock::take(&paths)?;
@@ -157,6 +160,6 @@ pub async fn run(paths: AppPaths, environment: Environment) -> Result<(), Daemon
     handle.push(Reconciler::spawn(state.clone(), shutdown_rx.clone()));
     handle.push(Listener::spawn(state.clone(), shutdown_rx.clone()));
     handle.push(Scheduler::spawn(state, shutdown_rx));
-    handle.wait(&stop).await;
+    handle.wait(&stop).await?;
     Ok(())
 }

@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::linear::IssueChange;
 use crate::state::AppState;
-use crate::tasks::{config, worker_name, Task};
+use crate::tasks::{config, worker_name, InHand, Task};
 use crate::threads::Thread;
 
 /// How long after a move that failed it is tried again.
@@ -39,13 +39,15 @@ pub struct CompleteIssue {
 impl Task for CompleteIssue {
     const WORKER_NAME: &'static str = "complete-issue";
 
-    fn register(monitor: Monitor, state: AppState) -> Monitor {
+    fn register(monitor: Monitor, state: AppState, in_hand: &InHand) -> Monitor {
         let storage = SqliteStorage::new_with_config(&state.db, &config::<Self>());
-        let name = worker_name::<Self>(&state);
+        let name = worker_name::<Self>();
+        let in_hand = in_hand.clone();
         monitor.register(move |_| {
             WorkerBuilder::new(&name)
                 .backend(storage.clone())
                 .data(state.clone())
+                .layer(in_hand.clone())
                 .build(handler)
         })
     }

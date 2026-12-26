@@ -42,6 +42,11 @@ pub trait Service: Send + 'static {
     }
 }
 
+/// A service ended with nobody having asked the daemon to stop.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0} stopped on its own")]
+pub struct Ended(&'static str);
+
 /// Broadcasts shutdown to every service on SIGINT or SIGTERM and waits for
 /// them.
 pub struct ShutdownHandle {
@@ -68,7 +73,9 @@ impl ShutdownHandle {
 
     /// Block until a signal arrives, `stop` is notified, or a service ends
     /// on its own; then give the rest [`SHUTDOWN_TIMEOUT`] to finish.
-    pub async fn wait(mut self, stop: &Notify) {
+    /// The last of these is an error, for whatever runs the daemon to
+    /// start it again.
+    pub async fn wait(mut self, stop: &Notify) -> Result<(), Ended> {
         let mut sigint = signal(SignalKind::interrupt()).expect("SIGINT handler");
         let mut sigterm = signal(SignalKind::terminate()).expect("SIGTERM handler");
         let mut ended = None;
@@ -81,10 +88,15 @@ impl ShutdownHandle {
                 index = any_ended => ended = Some(index),
             }
         }
-        if let Some(index) = ended {
-            let (name, _) = self.handles.remove(index);
-            tracing::error!("{name} stopped on its own: shutting down");
-        }
+        let outcome = match ended {
+            Some(index) => {
+                let (name, _) = self.handles.remove(index);
+                let ended = Ended(name);
+                tracing::error!("{ended}: shutting down");
+                Err(ended)
+            }
+            None => Ok(()),
+        };
         let _ = self.tx.send(());
         let drain = async {
             for (name, handle) in self.handles {
@@ -96,6 +108,7 @@ impl ShutdownHandle {
         if tokio::time::timeout(SHUTDOWN_TIMEOUT, drain).await.is_err() {
             tracing::error!("services still running after {SHUTDOWN_TIMEOUT:?}: exiting anyway");
         }
+        outcome
     }
 }
 
@@ -110,4 +123,32 @@ async fn futures_any(handles: &mut [(&'static str, JoinHandle<()>)]) -> usize {
         Poll::Pending
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_service_that_ends_on_its_own_stops_the_others_and_is_an_error() {
+        let (mut handle, mut shutdown_rx) = ShutdownHandle::new();
+        let told = tokio::spawn(async move {
+            let _ = shutdown_rx.changed().await;
+        });
+        handle.push(("steady", told));
+        handle.push(("brief", tokio::spawn(async {})));
+        assert_eq!(handle.wait(&Notify::new()).await, Err(Ended("brief")));
+    }
+
+    #[tokio::test]
+    async fn a_daemon_asked_to_stop_stops_without_an_error() {
+        let (mut handle, mut shutdown_rx) = ShutdownHandle::new();
+        let told = tokio::spawn(async move {
+            let _ = shutdown_rx.changed().await;
+        });
+        handle.push(("steady", told));
+        let stop = Notify::new();
+        stop.notify_one();
+        assert_eq!(handle.wait(&stop).await, Ok(()));
+    }
 }
