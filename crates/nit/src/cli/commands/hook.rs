@@ -110,6 +110,11 @@ impl Given {
         provider.transcript_of(&self.0).map(str::to_string)
     }
 
+    /// The subagent it ran in, if not the worker's own agent.
+    fn subagent(&self, provider: Provider) -> Option<String> {
+        provider.subagent_of(&self.0).map(str::to_string)
+    }
+
     /// The step it describes.
     fn step(&self, provider: Provider) -> Option<Step> {
         provider.step_of(&self.0)
@@ -150,6 +155,8 @@ impl Op for Hook {
                 let report = WorkerReport {
                     worker,
                     activity: reported.activity(),
+                    subagent: given.subagent(provider),
+                    background: provider.background_of(&given.0),
                     session: given.session(provider),
                     step,
                     transcript: given.transcript(provider),

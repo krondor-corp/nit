@@ -86,6 +86,9 @@ struct Hook {
 /// NOTE(canonical): the whole of what nit asks Claude Code to tell it.
 /// Each also gives the daemon its step (`Provider::step_of`): a tool call
 /// is recorded as it starts, and the same step finished as it ends.
+/// Claude Code runs them for its subagents too, saying which
+/// (`Provider::subagent_of`): a subagent's report is of itself, and only
+/// its waiting on a person is the worker's.
 const HOOKS: &[Hook] = &[
     Hook {
         event: "UserPromptSubmit",
@@ -115,6 +118,21 @@ const HOOKS: &[Hook] = &[
         event: "Stop",
         matcher: None,
         reported: Reported::Idle,
+    },
+    // A subagent has finished, so it has no permission prompt open: one
+    // refused its last tool call says so no other way.
+    Hook {
+        event: "SubagentStop",
+        matcher: None,
+        reported: Reported::Working,
+    },
+    // As a permission prompt opens, and whose it is. The notification of
+    // it doesn't say whose, and comes seconds later: a message typed in
+    // between would answer the prompt.
+    Hook {
+        event: "PermissionRequest",
+        matcher: None,
+        reported: Reported::Waiting,
     },
     Hook {
         event: "Notification",

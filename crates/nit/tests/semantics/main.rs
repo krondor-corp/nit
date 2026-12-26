@@ -104,6 +104,7 @@ tests![
     a_manual_session_reaches_the_non_default_daemon_that_ran_setup,
     comments_in_a_review_are_held_until_it_is_sent_then_given_together,
     a_permission_prompt_is_waiting_on_you_until_a_tool_runs,
+    a_comment_reaches_an_idle_agent_while_its_subagent_works_but_not_into_its_prompt,
     an_agent_cannot_answer_another_worker_s_thread,
     an_agent_lists_only_its_own_worker_s_threads,
     a_nudge_is_the_next_message_in_the_task_and_is_answered_there,
@@ -611,6 +612,39 @@ fn a_permission_prompt_is_waiting_on_you_until_a_tool_runs() {
     );
     agent.sh("true");
     world.activity_is(&agent, "working");
+}
+
+fn a_comment_reaches_an_idle_agent_while_its_subagent_works_but_not_into_its_prompt() {
+    let world = World::new();
+    let agent = world.spawn("feat", "go");
+    answer_task(&world, &agent);
+    agent.stop();
+    world.activity_is(&agent, "idle");
+    agent.subagent_sh("s1", "true");
+    assert_eq!(world.worker(&agent.worker)["activity"], "idle");
+
+    agent.subagent_asks("s1");
+    world.activity_is(&agent, "waiting");
+    let thread = world.comment(&agent, "why two?");
+    a_moment();
+    assert_eq!(agent.prompts().len(), 1, "typed into a permission prompt");
+
+    // The prompt is answered, and the subagent goes on.
+    agent.subagent_sh("s1", "true");
+    let typed = agent.prompt(2);
+    assert_eq!(typed["via"], "typed", "{typed}");
+    assert!(names(&typed, &thread), "{typed}");
+
+    let thread = {
+        agent
+            .call("thread_say", json!({ "thread": thread, "body": "typo" }))
+            .unwrap();
+        agent.stop();
+        world.activity_is(&agent, "idle");
+        agent.subagent_sh("s1", "true");
+        world.comment(&agent, "fixed?")
+    };
+    assert!(names(&agent.prompt(3), &thread));
 }
 
 fn an_agent_cannot_answer_another_worker_s_thread() {

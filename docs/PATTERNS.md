@@ -257,6 +257,11 @@ or lines of a file as they were in a snapshot.
   as the prompt its session is resumed with when that has ended. A
   working agent gets them when it stops. Delivering is a job
   (`DeliverThreads`).
+- **What a worker is doing is its own agent's turn** (`Doing`). Its
+  subagents' hooks run in its session, and may after its turn has ended:
+  what they do is kept as steps, and changes nothing but while one has a
+  permission prompt open, when the worker is waiting and nothing is typed
+  (it would answer the prompt).
 - **Every thread given is answered.** A stop with unanswered threads is
   held, up to `MAX_HELD` times in a row; then nit hands them back
   to you as answered, saying so.

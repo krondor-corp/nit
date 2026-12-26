@@ -369,6 +369,32 @@ impl Provider {
         }
     }
 
+    /// The subagent a hook was run in; `None` for the session's own
+    /// agent. (Claude Code's `agent_type` doesn't tell them apart: a
+    /// session started with `--agent` has one too.)
+    pub fn subagent_of(self, input: &Value) -> Option<&str> {
+        match self {
+            Provider::ClaudeCode => input["agent_id"].as_str().filter(|id| !id.is_empty()),
+            Provider::Antigravity => None,
+        }
+    }
+
+    /// The ids of what still runs in the background of a session (its
+    /// subagents among them), from a hook that is told: Claude Code's
+    /// `Stop`.
+    pub fn background_of(self, input: &Value) -> Option<Vec<String>> {
+        match self {
+            Provider::ClaudeCode => Some(
+                input["background_tasks"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|task| task["id"].as_str().map(str::to_string))
+                    .collect(),
+            ),
+            Provider::Antigravity => None,
+        }
+    }
+
     /// The `sh` words that give the agent its first prompt, last on its
     /// command line. Claude Code's `--mcp-config` takes every value that
     /// follows it, so the prompt comes after `--`, which ends the flags.
@@ -778,6 +804,30 @@ mod tests {
             Provider::Antigravity.sessions_in(Some(cc.path()), cwd),
             None
         );
+    }
+
+    #[test]
+    fn a_hook_says_which_subagent_it_ran_in_and_a_stop_what_still_runs() {
+        let claude = Provider::ClaudeCode;
+        let call = json!({
+            "hook_event_name": "PreToolUse",
+            "agent_id": "a58004e8c9bea549b",
+            "agent_type": "general-purpose",
+        });
+        assert_eq!(claude.subagent_of(&call), Some("a58004e8c9bea549b"));
+        assert_eq!(claude.background_of(&call), None);
+        // A session started with `--agent` has a type, and is no subagent.
+        assert_eq!(
+            claude.subagent_of(&json!({ "agent_type": "reviewer" })),
+            None
+        );
+
+        let stop = json!({
+            "hook_event_name": "Stop",
+            "background_tasks": [{ "id": "a58", "type": "subagent", "status": "running" }],
+        });
+        assert_eq!(claude.subagent_of(&stop), None);
+        assert_eq!(claude.background_of(&stop), Some(vec!["a58".to_string()]));
     }
 
     #[test]

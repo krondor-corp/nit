@@ -198,6 +198,14 @@ how to use what is built; `docs/PATTERNS.md` says how the code is kept.
   is seen as it starts; the daemon logs each report's time, and if it
   costs too much, steps start at `PostToolUse` instead. Design: pack
   `/nit/roadmap/live-activity.md`.
+- **A subagent's work is not its worker's turn** (2026-12-26, KRO-401):
+  Claude Code runs a subagent's hooks in the same session, saying whose
+  they are (`agent_id`), and a background one works on after the agent
+  has stopped. The worker is then `idle`, and a message is typed in at
+  once. A subagent's permission prompt still makes it `waiting`
+  (`PermissionRequest`, which says whose it is, where the notification
+  doesn't), until that subagent goes on or ends. Its steps are kept, as
+  before; that background work is running is not said apart from them.
 - **A Claude Code session's transcript is read, and kept** (2026-12-16,
   KRO-361): its hooks say where it is (`transcript_path`); on each
   report the daemon reads it from where it stopped, keeping what the
@@ -644,7 +652,8 @@ you, stale reads, and its copy. Left, in the order I would take them:
   its `PATH` and `CLAUDE_CONFIG_DIR`.
 - **Only the hook events chosen**: Claude Code's `UserPromptSubmit`,
   `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`,
-  `Notification` for a permission prompt, and `PreCompact`; Antigravity's `SessionStart` (told the system prompt, having no
+  `SubagentStop`, `PermissionRequest`, `Notification` for a permission
+  prompt, and `PreCompact`; Antigravity's `SessionStart` (told the system prompt, having no
   argument for it), `PreInvocation` and `Stop`. Antigravity gives a
   session its id itself: its hooks say it, and until one has, the worker
   is started again, not resumed.

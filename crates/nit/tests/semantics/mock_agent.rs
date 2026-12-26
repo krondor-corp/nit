@@ -8,7 +8,9 @@
 //!   UserPromptSubmit on a prompt, PreToolUse before a tool and
 //!   PostToolUse (PostToolUseFailure, if it failed) after it, Stop when
 //!   it stops (and carries on with the reason when a Stop hook blocks),
-//!   and Notification on a permission prompt;
+//!   and PermissionRequest then Notification on a permission prompt; a
+//!   subagent's tool calls and prompts run them too, with its `agent_id`,
+//!   which the Notification leaves out;
 //! - it starts the MCP server its `--mcp-config` names and makes tool
 //!   calls through it;
 //! - a line typed into its session is a prompt;
@@ -362,6 +364,7 @@ fn hooks(
 /// PostToolUse with its result or PostToolUseFailure with its error.
 fn tool_call<T>(
     state: &Arc<Mutex<State>>,
+    subagent: Option<&str>,
     tool: &str,
     input: Value,
     run: impl FnOnce() -> Result<T, String>,
@@ -372,7 +375,11 @@ fn tool_call<T>(
         s.calls += 1;
         format!("toolu_{}", s.calls)
     };
-    let call = json!({ "tool_name": tool, "tool_input": input, "tool_use_id": id });
+    let mut call = json!({ "tool_name": tool, "tool_input": input, "tool_use_id": id });
+    if let Some(subagent) = subagent {
+        call["agent_id"] = json!(subagent);
+        call["agent_type"] = json!("general-purpose");
+    }
     hooks(state, "PreToolUse", Some(tool), call.clone());
     let result = run();
     let mut ended = call;
@@ -459,6 +466,7 @@ fn act(state: &Arc<Mutex<State>>, mcp: &mut Option<Mcp>, request: &Value) -> (Va
                 let name = request["tool"].as_str().unwrap_or_default();
                 tool_call(
                     state,
+                    None,
                     &format!("mcp__nit__{name}"),
                     request["args"].clone(),
                     || {
@@ -475,11 +483,34 @@ fn act(state: &Arc<Mutex<State>>, mcp: &mut Option<Mcp>, request: &Value) -> (Va
                 Err(e) => err(e),
             }
         }
-        // A shell command in its worktree, as its Bash tool would.
+        // A permission prompt opens, for a subagent's tool call.
+        "subagent_asks" => {
+            hooks(
+                state,
+                "PermissionRequest",
+                Some("Bash"),
+                json!({
+                    "agent_id": request["subagent"],
+                    "agent_type": "general-purpose",
+                    "tool_name": "Bash",
+                    "tool_input": { "command": "true" },
+                }),
+            );
+            hooks(
+                state,
+                "Notification",
+                Some("permission_prompt"),
+                json!({ "notification_type": "permission_prompt", "message": "?" }),
+            );
+            ok(Value::Null)
+        }
+        // A shell command in its worktree, as its Bash tool would, or a
+        // subagent's.
         "sh" => {
             let command = request["command"].as_str().unwrap_or("true");
             let ran = tool_call(
                 state,
+                request["subagent"].as_str(),
                 "Bash",
                 json!({ "command": command }),
                 || {
